@@ -1,0 +1,26 @@
+{
+  "identifier": "main",
+  "description": "Versit main window",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-repository-choices",
+    "allow-choose-repository",
+    "allow-open-repository",
+    "allow-close-repository",
+    "allow-detach-tab",
+    "allow-focus-tab",
+    "allow-dock-project",
+    "allow-floating-tabs",
+    "allow-get-git-version",
+    "allow-refresh-repository",
+    "allow-project-snapshot",
+    "allow-read-diff",
+    "allow-list-branches",
+    "allow-git-log",
+    "allow-commit-details",
+    "allow-file-version",
+    "allow-commit-diff"
+  ]
+}

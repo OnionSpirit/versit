@@ -1,0 +1,45 @@
+mod history;
+mod windows;
+use history::*;
+use windows::*;
+mod repository;
+use repository::*;
+use tauri::Manager;
+#[tauri::command]
+async fn get_git_version() -> Result<String, versit_git_cli::GitError> {
+    versit_git_cli::git_version().await
+}
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            app.manage(Repositories::new(app.handle()));
+            Ok(())
+        })
+        .manage(Windows::default())
+        .on_window_event(windows::handle)
+        .invoke_handler(tauri::generate_handler![
+            repository_choices,
+            choose_repository,
+            open_repository,
+            close_repository,
+            detach_tab,
+            focus_tab,
+            dock_project,
+            floating_tabs,
+            get_git_version,
+            refresh_repository,
+            project_snapshot,
+            read_diff,
+            list_branches,
+            git_log,
+            commit_details,
+            commit_diff,
+            file_version,
+            window_tab,
+            save_window_state,
+            open_main_tab
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to run Versit");
+}

@@ -1,0 +1,362 @@
+.live-header .project,
+.live-header .branch {
+  min-width: 0;
+  max-width: 28vw;
+}
+.live-header .project span,
+.live-header .branch span,
+.root-path,
+.file-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-header svg,
+.live-header .theme,
+.live-header .brand,
+footer span:not(.root-path),
+.file-row svg,
+.file-row small {
+  flex-shrink: 0;
+}
+.live-header .project,
+.close-repo {
+  padding: 5px;
+  border-radius: 5px;
+}
+.welcome {
+  grid-row: 2/4;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 30px;
+}
+.welcome > div {
+  width: min(480px, 95vw);
+}
+.welcome h1 {
+  font-size: 26px;
+  margin: 12px 0 0;
+  letter-spacing: -0.6px;
+}
+.welcome p,
+dialog p,
+.show-demo {
+  color: var(--muted);
+}
+.welcome p {
+  margin: 8px 0 22px;
+}
+.welcome > div > svg,
+dialog > svg {
+  color: var(--blue);
+}
+.primary {
+  background: var(--blue);
+  color: var(--base);
+  font-weight: 600;
+  padding: 10px 16px;
+  border-radius: 7px;
+}
+.primary:hover,
+.primary:focus-visible {
+  background: var(--mauve);
+  outline-offset: 3px;
+}
+.welcome [role="alert"],
+.repo-nav [role="alert"] {
+  color: var(--red);
+  font-size: 13px;
+  margin: 10px 0;
+}
+.show-demo {
+  margin-top: 24px;
+  padding: 5px 0;
+}
+.show-demo:hover,
+.empty button:hover {
+  color: var(--blue);
+  background: transparent;
+}
+.recent {
+  margin-top: 32px;
+  border-top: var(--edge);
+}
+.recent h2 {
+  font-size: 14px;
+  margin: 15px 0 6px;
+}
+.recent button {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.recent span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent svg:last-child {
+  margin-left: auto;
+}
+dialog {
+  background: var(--base);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  width: min(460px, 90vw);
+  padding: 24px;
+}
+dialog::backdrop {
+  background: color-mix(in srgb, var(--crust) 75%, transparent);
+}
+dialog h2 {
+  font-size: 19px;
+  margin: 10px 0;
+}
+dialog code {
+  display: block;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font: 13px monospace;
+}
+dialog > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 24px;
+}
+dialog button {
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+.repo-nav {
+  padding: 0 12px;
+  gap: 10px;
+}
+.repo-nav > span,
+.repo-nav > div,
+.empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.repo-nav > span {
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.repo-nav > div {
+  margin-left: auto;
+  height: 100%;
+}
+.repo-nav [role="alert"] {
+  overflow: auto;
+  font-size: 12px;
+}
+.repo-nav button {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.repo-nav button:disabled {
+  opacity: 0.6;
+}
+.file-row {
+  width: 100%;
+  border-radius: 5px;
+  gap: 8px;
+  padding: 7px 10px 7px 20px;
+  font-size: 13px;
+}
+.file-row[aria-current="true"] {
+  background: var(--active);
+}
+.file-row span {
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: plaintext;
+}
+.file-row svg {
+  color: var(--lavender);
+}
+.file-row small {
+  margin-left: auto;
+  font: 12px monospace;
+}
+.empty {
+  flex-direction: column;
+  justify-content: center;
+  color: var(--muted);
+}
+.empty svg {
+  color: var(--green);
+}
+.head-info {
+  padding: 12px 16px;
+  font: 12px monospace;
+  border-top: var(--edge);
+  color: var(--muted);
+}
+.live .real-diff {
+  min-height: 0;
+}
+.live .real-diff .line code {
+  min-width: 0;
+}
+footer {
+  overflow: hidden;
+}
+.tab-strip,
+.project-tab,
+.add-project,
+.repo-name {
+  display: flex;
+  align-items: center;
+}
+.tab-strip {
+  background: var(--mantle);
+  border-bottom: var(--edge);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.project-tab {
+  height: 100%;
+  border-right: var(--edge);
+  padding: 0 6px 0 10px;
+  gap: 3px;
+  flex-shrink: 0;
+  border-bottom: 2px solid transparent;
+}
+.project-tab.active {
+  background: var(--base);
+  border-color: var(--blue);
+}
+.project-tab.away {
+  color: var(--muted);
+  font-style: italic;
+  opacity: 0.76;
+}
+.project-tab button,
+.new-tab,
+.add-project {
+  border-radius: 5px;
+  padding: 5px;
+}
+.project-tab .activate-tab {
+  height: 100%;
+  font-size: 13px;
+}
+.project-tab .activate-tab span,
+.floating-shell header strong {
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-tab.active .activate-tab svg,
+.repo-name small,
+.add-project svg {
+  color: var(--blue);
+}
+.new-tab {
+  margin: 0 8px;
+}
+.welcome.with-tabs {
+  grid-row: 3;
+}
+.tab-body,
+.changes-panel,
+.floating-shell {
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+}
+.changes-panel,
+.floating-shell {
+  display: grid;
+  grid-template-rows: 40px minmax(0, 1fr);
+}
+.floating-shell {
+  grid-row: 1/-1;
+  grid-template-rows: 58px minmax(0, 1fr) 30px;
+}
+.repo-name {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 8px;
+  background: var(--crust);
+  font-size: 13px;
+  border-radius: 4px;
+}
+.repo-name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.root-group + .root-group {
+  margin-top: 8px;
+}
+.tree [role="alert"] {
+  overflow-wrap: anywhere;
+  color: var(--red);
+}
+.live .tree {
+  min-height: 0;
+}
+dialog ul {
+  max-height: 23vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-left: 22px;
+}
+dialog details {
+  margin: 12px 0;
+  font-size: 13px;
+}
+dialog summary {
+  cursor: pointer;
+}
+@media (max-width: 980px) {
+  .file-log span {
+    display: none;
+  }
+  .repo-nav {
+    gap: 4px;
+  }
+  .repo-nav button {
+    padding: 0 8px;
+  }
+}
+.recent-menu {
+  position: relative;
+  font-size: 13px;
+  color: var(--muted);
+}
+.recent-menu button {
+  padding: 6px;
+  border-radius: 4px;
+}
+.dismiss-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+}
+.recent-list {
+  position: absolute;
+  top: 36px;
+  background: var(--mantle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  z-index: 6;
+  padding: 6px;
+  max-width: 60vw;
+  width: max-content;
+}
+.recent-list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}

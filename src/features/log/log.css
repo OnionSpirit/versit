@@ -1,0 +1,332 @@
+.git-log {
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 200px minmax(340px, 1fr) minmax(290px, 40%);
+  grid-template-rows: 40px minmax(0, 1fr);
+  background: var(--base);
+}
+.log-toolbar {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  border-bottom: var(--edge);
+  background: var(--mantle);
+}
+.log-toolbar span {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.log-toolbar button {
+  padding: 5px;
+  border-radius: 4px;
+}
+.log-branches {
+  overflow: auto;
+  display: block;
+  font-size: 12px;
+}
+.log-branches h3 {
+  font-size: 12px;
+  padding: 0 12px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.log-branches button {
+  width: 100%;
+  padding: 6px 12px;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.log-branches .root-heading {
+  font-weight: 600;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.log-branches .root-heading small {
+  font-weight: 400;
+  width: 100%;
+  padding-left: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.log-branches button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--blue);
+}
+.log-branches details button {
+  padding-left: 25px;
+}
+.log-branches summary {
+  padding: 5px 12px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.log-center {
+  display: grid;
+  grid-template-rows: auto minmax(100px, 1fr) minmax(100px, 32%);
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-right: var(--edge);
+}
+.log-filters {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px;
+  background: var(--mantle);
+  font-size: 11px;
+}
+.log-filters label {
+  gap: 4px;
+}
+.log-filters input {
+  min-width: 0;
+  width: 130px;
+  border: 1px solid var(--surface);
+  background: var(--base);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 12px;
+  cursor: text;
+}
+.log-filters input[type="date"] {
+  width: 115px;
+}
+.log-filters button {
+  font-size: 11px;
+  padding: 3px 6px;
+  color: var(--blue);
+}
+.log-table {
+  overflow: auto;
+  min-height: 0;
+  position: relative;
+}
+.log-row {
+  position: absolute;
+  height: 34px;
+  width: 100%;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding-right: 10px;
+  font-size: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--surface) 30%, transparent);
+  text-align: left;
+}
+.log-row svg {
+  flex-shrink: 0;
+  max-width: 40%;
+}
+.log-row[aria-pressed="true"],
+.commit-files button[aria-pressed="true"] {
+  background: var(--active);
+}
+.log-subject {
+  flex: 1;
+  min-width: 80px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.log-row code {
+  color: var(--mauve);
+  font: 11px monospace;
+  flex-shrink: 0;
+}
+.log-author {
+  max-width: 85px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.log-row time {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.log-ref {
+  font-size: 10px;
+  background: var(--surface);
+  color: var(--green);
+  padding: 1px 5px;
+  border-radius: 3px;
+  margin-right: 5px;
+}
+.load-log {
+  padding: 10px;
+  width: 100%;
+  justify-content: center;
+  color: var(--blue);
+  font-size: 12px;
+}
+.load-log:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.log-details {
+  overflow: auto;
+  border-top: var(--edge);
+  font-size: 12px;
+}
+.commit-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+.commit-heading code {
+  color: var(--mauve);
+  font-family: monospace;
+}
+.commit-heading label {
+  margin-left: auto;
+  font-size: 11px;
+}
+.commit-heading select {
+  background: var(--base);
+  color: var(--text);
+  border: 1px solid var(--surface);
+  max-width: 140px;
+  padding: 3px;
+}
+.log-details pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 4px 12px 12px;
+  font: 12px/1.5 system-ui;
+}
+.commit-files > div {
+  display: flex;
+  align-items: center;
+}
+.commit-files button:first-child {
+  flex: 1;
+  padding: 5px 12px;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: block;
+  text-align: left;
+}
+.commit-files small {
+  color: var(--peach);
+  padding-right: 7px;
+}
+.commit-files button:last-child {
+  padding: 6px 10px;
+  color: var(--blue);
+}
+.log-preview {
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+.log-preview .diff {
+  grid-template-rows: 42px 31px minmax(0, 1fr);
+}
+.log-preview .diffbar {
+  gap: 5px;
+  padding: 0 8px;
+}
+.log-preview .views {
+  gap: 0;
+}
+.log-preview .views button {
+  padding: 5px;
+}
+.log-preview .source {
+  font-size: 11px;
+}
+.log-empty {
+  padding: 20px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.log-error {
+  position: absolute;
+  z-index: 2;
+  top: 78px;
+  background: var(--base);
+  color: var(--red);
+  margin: 0;
+  padding: 8px;
+  max-width: 100%;
+  font-size: 12px;
+}
+@media (max-width: 1050px) {
+  .git-log {
+    grid-template-columns: 155px minmax(300px, 1fr);
+    grid-template-rows: 40px minmax(0, 1fr) minmax(200px, 42%);
+  }
+  .log-toolbar {
+    grid-column: 1/-1;
+  }
+  .log-branches {
+    grid-row: 2/4;
+  }
+  .log-preview {
+    grid-column: 2;
+  }
+  .log-center {
+    border-bottom: var(--edge);
+  }
+  .log-author,
+  .log-row time {
+    display: none;
+  }
+}
+.log-filters .empty-date:not(:focus) {
+  color: var(--muted);
+  opacity: 0.7;
+}
+.log-branches .root-heading {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.log-toolbar .pin-compare,
+.log-toolbar .show-version {
+  flex-shrink: 0;
+  font-size: 12px;
+  padding: 4px 8px;
+}
+.log-toolbar button[aria-pressed="true"] {
+  color: var(--blue);
+  background: var(--active);
+}
+.historical-file {
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.historical-file strong {
+  font-size: 13px;
+  border-bottom: var(--edge);
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.historical-file pre {
+  overflow: auto;
+  margin: 0;
+  padding: 16px;
+  font: 13px/1.6 monospace;
+  tab-size: 4;
+}

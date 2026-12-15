@@ -1,0 +1,43 @@
+.real-diff {
+  min-width: 0;
+}
+.real-diff .diffbar > strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.real-diff .views {
+  flex-shrink: 0;
+}
+.real-diff .source {
+  padding-top: 0;
+}
+.real-diff .views button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.patch-hunk {
+  background: var(--mantle);
+  color: var(--muted);
+  padding: 5px 12px;
+  border-top: var(--edge);
+  border-bottom: var(--edge);
+  overflow-wrap: anywhere;
+}
+.patch-message {
+  padding: 16px;
+  margin: 0;
+  color: var(--muted);
+  font: 13px/1.6 system-ui;
+  overflow-wrap: anywhere;
+}
+.patch-message pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.6 monospace;
+}
+.patch-note {
+  color: var(--muted);
+  font-style: italic;
+}

@@ -1,0 +1,21 @@
+{
+  "identifier": "floating",
+  "description": "Versit floating window",
+  "windows": [
+    "tab-*"
+  ],
+  "permissions": [
+    "allow-window-tab",
+    "allow-save-window-state",
+    "allow-open-main-tab",
+    "allow-get-git-version",
+    "allow-refresh-repository",
+    "allow-project-snapshot",
+    "allow-read-diff",
+    "allow-list-branches",
+    "allow-git-log",
+    "allow-commit-details",
+    "allow-file-version",
+    "allow-commit-diff"
+  ]
+}

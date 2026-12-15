@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-get-git-version"
+description = "Read the installed Git executable version."
+commands.allow = ["get_git_version"]
