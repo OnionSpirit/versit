@@ -10,7 +10,7 @@ fn err() -> GitError {
         message: "Некорректный запрос истории или ревизия.",
     }
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Branch {
     pub name: String,
@@ -18,6 +18,11 @@ pub struct Branch {
     pub oid: String,
     pub kind: String,
     pub current: bool,
+    pub upstream: Option<String>,
+    pub worktree: Option<String>,
+    pub read_only: bool,
+    #[serde(skip)]
+    raw_ref: Vec<u8>,
 }
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -82,7 +87,7 @@ pub async fn branches(root: &Path) -> Result<Vec<Branch>, GitError> {
         root,
         args(&[
             "for-each-ref",
-            "--format=%(refname)%00%(objectname)%00%(HEAD)",
+            "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(upstream)%00%(worktreepath)%00%(symref)%00",
             "refs/heads",
             "refs/remotes",
             "refs/tags",
@@ -90,12 +95,24 @@ pub async fn branches(root: &Path) -> Result<Vec<Branch>, GitError> {
     )
     .await?;
     let mut out = vec![];
-    for row in bytes.split(|b| *b == b'\n').filter(|r| !r.is_empty()) {
-        let fields: Vec<_> = row.split(|b| *b == 0).collect();
-        if fields.len() != 3 {
-            return Err(err());
+    let mut fields = bytes.split(|b| *b == 0);
+    while let Some(first) = fields.next() {
+        let first = first.strip_prefix(b"\n").unwrap_or(first);
+        if first.is_empty() {
+            break;
         }
-        let full = text(fields[0]);
+        let mut row = vec![first];
+        for _ in 0..5 {
+            row.push(fields.next().ok_or_else(err)?);
+        }
+        let fields = row;
+        // A colon is forbidden in a Git ref. Use it to distinguish opaque
+        // byte names from every possible UTF-8 ref, including literal U+FFFD.
+        let ref_name = |raw: &[u8]| match std::str::from_utf8(raw) {
+            Ok(value) => value.to_owned(),
+            Err(_) => format!("{}:{}", text(raw), hex(raw)),
+        };
+        let full = ref_name(fields[0]);
         let (kind, name) = if let Some(v) = full.strip_prefix("refs/heads/") {
             ("local", v)
         } else if let Some(v) = full.strip_prefix("refs/remotes/") {
@@ -109,6 +126,10 @@ pub async fn branches(root: &Path) -> Result<Vec<Branch>, GitError> {
             oid: text(fields[1]),
             kind: kind.into(),
             current: fields[2] == b"*",
+            upstream: (!fields[3].is_empty()).then(|| ref_name(fields[3])),
+            raw_ref: fields[0].to_vec(),
+            read_only: full.contains(':') || !fields[5].is_empty() || name == "@",
+            worktree: (!fields[4].is_empty()).then(|| text(fields[4])),
         });
     }
     Ok(out)
@@ -188,18 +209,20 @@ pub async fn log(root: &Path, q: LogQuery) -> Result<LogPage, GitError> {
                 return Err(err());
             }
             if !q.branch.is_empty() {
-                let matching = run(
-                    root,
-                    args(&[
-                        "for-each-ref",
-                        "--format=%(refname)",
-                        "--contains",
-                        &resolved_oid,
-                        &q.branch,
-                    ]),
-                )
-                .await?;
-                if !text(&matching).lines().any(|name| name == q.branch) {
+                let raw = &refs
+                    .iter()
+                    .find(|r| r.ref_name == q.branch)
+                    .ok_or_else(err)?
+                    .raw_ref;
+                let mut filter = args(&[
+                    "for-each-ref",
+                    "--format=%(refname)",
+                    "--contains",
+                    &resolved_oid,
+                ]);
+                filter.push(OsString::from_vec(raw.clone()));
+                let matching = run(root, filter).await?;
+                if !matching.split(|b| *b == b'\n').any(|name| name == raw) {
                     return Ok(LogPage {
                         commits: vec![],
                         has_more: false,

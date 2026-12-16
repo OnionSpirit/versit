@@ -6,6 +6,9 @@ export type Branch = {
   oid: string;
   kind: "local" | "remote" | "tag";
   current: boolean;
+  readOnly?: boolean;
+  upstream?: string | null;
+  worktree?: string | null;
 };
 export type Commit = {
   oid: string;
@@ -35,7 +38,34 @@ export type ChangedFile = {
   status: string;
 };
 export type Details = { message: string; files: ChangedFile[] };
+export type BranchAction =
+  | { kind: "create"; name: string; oid: string; switch: boolean }
+  | { kind: "switch"; name: string; oid: string }
+  | { kind: "rename"; name: string; oid: string; newName: string }
+  | { kind: "delete"; name: string; oid: string }
+  | {
+      kind: "track";
+      name: string;
+      oid: string;
+      upstream: string | null;
+      upstreamOid: string | null;
+    };
+export type Comparison = { base: string; tip: string; mergeBase: string };
 export const history = {
+  changeBranch: (
+    repoId: string,
+    generation: string,
+    head: string | null,
+    branch: string,
+    action: BranchAction,
+  ) =>
+    invoke<void>("change_branch", {
+      repoId,
+      generation,
+      request: { head, branch, action },
+    }),
+  compareBranches: (repoId: string, base: string, tip: string) =>
+    invoke<Comparison>("compare_branches", { repoId, base, tip }),
   branches: (repoId: string) => invoke<Branch[]>("list_branches", { repoId }),
   log: (repoId: string, query: Query) =>
     invoke<LogPage>("git_log", { repoId, query }),

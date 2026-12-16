@@ -16,7 +16,7 @@
   border-bottom: var(--edge);
   background: var(--mantle);
 }
-.log-toolbar span {
+.log-toolbar > span {
   margin-left: auto;
   color: var(--muted);
   font-size: 12px;
@@ -24,7 +24,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.log-toolbar button {
+.log-toolbar > button {
   padding: 5px;
   border-radius: 4px;
 }
@@ -329,4 +329,88 @@
   padding: 16px;
   font: 13px/1.6 monospace;
   tab-size: 4;
+}
+.branch-tools {
+  width: min(590px, 92vw);
+  max-height: 88vh;
+  overflow: auto;
+}
+.branch-tools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.branch-tools select,
+.branch-tools input,
+.log-branches > input {
+  background: var(--base);
+  color: var(--text);
+  border: 1px solid var(--surface);
+  padding: 5px;
+  border-radius: 4px;
+  max-width: 100%;
+}
+.branch-tools p {
+  overflow-wrap: anywhere;
+}
+.branch-tools [role="alert"],
+.branch-warning {
+  color: var(--peach);
+}
+.branch-comparison .real-diff {
+  height: 360px;
+  min-height: 240px;
+}
+.log-branches button small {
+  display: block;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.log-branches > input {
+  width: calc(100% - 20px);
+  margin: 0 10px 10px;
+}
+.branch-tools:has(.branch-comparison) {
+  width: min(1050px, 92vw);
+}
+.branch-tools hr {
+  border: none;
+  border-top: var(--edge);
+  margin: 18px 0;
+}
+.branch-tools select,
+.branch-tools input:not([type="checkbox"]) {
+  flex: 1;
+  min-width: 0;
+  padding: 7px;
+  background: var(--mantle);
+  border-color: var(--border);
+}
+.branch-tools h3 {
+  font-size: 15px;
+}
+.branch-tools p {
+  margin: 6px 0;
+  font-size: 13px;
+}
+.branch-tools .branch-root {
+  user-select: text;
+}
+.branch-tools button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.branch-tools .branch-compare {
+  background: var(--surface);
+}
+.branch-comparison > button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--blue);
+}
+.branch-comparison .real-diff {
+  border: var(--edge);
+  margin: 8px 0;
 }

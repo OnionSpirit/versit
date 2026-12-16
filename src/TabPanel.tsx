@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { GitFork, GitBranch } from "lucide-react";
 import { Workspace } from "./features/Workspace";
@@ -52,6 +53,10 @@ export function TabPanel({
   ) : (
     <Log
       roots={project.roots}
+      branchRevision={project.branchRevision}
+      onBranchesChanged={async () =>
+        update(await repositories.refresh(tab.projectId))
+      }
       initialPath={tab.path ?? undefined}
       initialOid={tab.oid}
       initialRepo={tab.repoId ?? undefined}
@@ -75,6 +80,19 @@ export function DetachedWindow() {
       })
       .catch((e) => setError(errorText(e)));
   }, []);
+  useEffect(() => {
+    if (!tab) return;
+    const subscription = listen<string>("branches-changed", ({ payload }) => {
+      if (payload === tab.projectId)
+        void repositories
+          .snapshot(payload)
+          .then(setProject)
+          .catch((e) => setError(errorText(e)));
+    });
+    return () => {
+      void subscription.then((dispose) => dispose());
+    };
+  }, [tab]);
   return (
     <div className="floating-shell">
       <header data-tauri-drag-region className="live-header">

@@ -169,7 +169,7 @@ pub async fn git_dir(root: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(OsString::from_vec(bytes)))
 }
 
-fn check_operation(dir: &Path) -> Result<()> {
+pub(crate) fn check_operation(dir: &Path) -> Result<()> {
     if dir.join("versit-pending").try_exists().map_err(io_error)? {
         return Err(recovery());
     }

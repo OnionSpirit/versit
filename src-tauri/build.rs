@@ -19,6 +19,8 @@ fn main() {
             "project_snapshot",
             "read_diff",
             "list_branches",
+            "change_branch",
+            "compare_branches",
             "git_log",
             "commit_details",
             "commit_diff",

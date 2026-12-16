@@ -6,7 +6,12 @@ export type Part = {
   patch: string;
 };
 export type Selection = Record<string, "all" | Part>;
-export type Drafts = { message: string; amend: string; head: string | null };
+export type Drafts = {
+  branch?: string | null;
+  message: string;
+  amend: string;
+  head: string | null;
+};
 export type Info = {
   canCommit: boolean;
   reason: string | null;

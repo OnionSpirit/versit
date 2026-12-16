@@ -247,6 +247,12 @@ function Panel({
           Коммит уже известен удалённой ветке. Amend перепишет его историю.
         </p>
       )}
+      {!amend &&
+        draft.message &&
+        draft.branch &&
+        draft.branch !== root.branch && (
+          <p className="commit-warning">Черновик из ветки {draft.branch}</p>
+        )}
       <textarea
         aria-label="Сообщение коммита"
         placeholder="Сообщение коммита"
@@ -254,7 +260,9 @@ function Panel({
         disabled={busy || !!preview || !ready}
         onChange={(e) =>
           change(
-            amend ? { amend: e.target.value } : { message: e.target.value },
+            amend
+              ? { amend: e.target.value }
+              : { message: e.target.value, branch: root.branch },
           )
         }
       />

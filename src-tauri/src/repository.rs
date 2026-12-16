@@ -112,6 +112,7 @@ pub struct Snapshot {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
+    pub branch_revision: u64,
     pub repo_id: String,
     pub roots: Vec<Snapshot>,
     pub warnings: Vec<String>,
@@ -122,6 +123,7 @@ struct Active {
     snapshot: Snapshot,
 }
 struct OpenProject {
+    branch_revision: u64,
     trusted: Vec<(String, Root)>,
     discovery_warnings: Vec<String>,
     id: String,
@@ -131,6 +133,7 @@ struct OpenProject {
 impl OpenProject {
     fn snapshot(&self) -> Project {
         Project {
+            branch_revision: self.branch_revision,
             repo_id: self.id.clone(),
             roots: self.roots.iter().map(|a| a.snapshot.clone()).collect(),
             warnings: self.warnings.clone(),
@@ -519,6 +522,7 @@ pub async fn open_repository(
         }
     }
     let project = OpenProject {
+        branch_revision: SERIAL.fetch_add(1, Ordering::Relaxed),
         trusted,
         discovery_warnings,
         id: roots[0].snapshot.repo_id.clone(),
@@ -561,33 +565,59 @@ pub async fn refresh_repository(
         return Err(stale());
     }
     let _guard = state.updates.lock().await;
-    let (active, mut warnings) = {
-        let registry = state.registry.lock().await;
+    state.refresh_locked(&repo_id, false).await
+}
+
+impl Repositories {
+    /// Caller holds updates across mutation and publication of the new snapshot.
+    pub(crate) async fn refresh_locked(
+        &self,
+        repo_id: &str,
+        branches_changed: bool,
+    ) -> Result<Project> {
+        let (active, mut warnings) = {
+            let registry = self.registry.lock().await;
+            let project = registry
+                .projects
+                .iter()
+                .find(|p| p.id == repo_id)
+                .ok_or_else(stale)?;
+            (project.trusted.clone(), project.discovery_warnings.clone())
+        };
+        let all: Vec<_> = active.iter().map(|(_, root)| root.clone()).collect();
+        let mut roots = vec![];
+        for (index, (id, root)) in active.into_iter().enumerate() {
+            match read_active(root.clone(), id, &all).await {
+                Ok(root) => roots.push(root),
+                Err(e) if index == 0 => return Err(e),
+                Err(e) => warnings.push(format!("{} · {}", root.path.display(), e.message)),
+            }
+        }
+        let mut registry = self.registry.lock().await;
         let project = registry
             .projects
-            .iter()
+            .iter_mut()
             .find(|p| p.id == repo_id)
             .ok_or_else(stale)?;
-        (project.trusted.clone(), project.discovery_warnings.clone())
-    };
-    let all: Vec<_> = active.iter().map(|(_, root)| root.clone()).collect();
-    let mut roots = vec![];
-    for (index, (id, root)) in active.into_iter().enumerate() {
-        match read_active(root.clone(), id, &all).await {
-            Ok(root) => roots.push(root),
-            Err(e) if index == 0 => return Err(e),
-            Err(e) => warnings.push(format!("{} · {}", root.path.display(), e.message)),
+        if branches_changed {
+            project.branch_revision = SERIAL.fetch_add(1, Ordering::Relaxed);
+        } else {
+            // A detached project tab polls periodically. An unchanged scan must
+            // not expire a dialog in another window. Writes still verify Git.
+            for root in &mut roots {
+                if let Some(old) = project.roots.iter().find(|old| {
+                    old.root == root.root && old.snapshot.status == root.snapshot.status
+                }) {
+                    root.snapshot
+                        .generation
+                        .clone_from(&old.snapshot.generation);
+                }
+            }
         }
+        project.roots = roots;
+        project.warnings = warnings;
+        Ok(project.snapshot())
     }
-    let mut registry = state.registry.lock().await;
-    let project = registry
-        .projects
-        .iter_mut()
-        .find(|p| p.id == repo_id)
-        .ok_or_else(stale)?;
-    project.roots = roots;
-    project.warnings = warnings;
-    Ok(project.snapshot())
 }
 #[derive(Serialize)]
 pub struct WorkingPatch {

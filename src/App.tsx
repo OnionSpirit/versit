@@ -124,6 +124,20 @@ export function App() {
       .finally(() => setBusy(false));
     if (!isTauri()) return;
     const listeners = [
+      listen<string>("branches-changed", ({ payload }) => {
+        void repositories
+          .snapshot(payload)
+          .then((project) => {
+            setProjects((prev) =>
+              prev[payload] &&
+              (prev[payload].branchRevision ?? 0) <=
+                (project.branchRevision ?? 0)
+                ? { ...prev, [payload]: project }
+                : prev,
+            );
+          })
+          .catch(fail);
+      }),
       listen<Floating>("tab-returned", (event) =>
         actions.current.returned(event.payload),
       ),
@@ -140,7 +154,12 @@ export function App() {
       ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [active]);
   function update(project: Project) {
-    setProjects((prev) => ({ ...prev, [project.repoId]: project }));
+    setProjects((prev) =>
+      (prev[project.repoId]?.branchRevision ?? 0) >
+      (project.branchRevision ?? 0)
+        ? prev
+        : { ...prev, [project.repoId]: project },
+    );
   }
   function open(next: Tab) {
     const match = tabs.find(

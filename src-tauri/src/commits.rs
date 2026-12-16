@@ -48,13 +48,15 @@ static SERIAL: AtomicU64 = AtomicU64::new(1);
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Drafts {
+    branch: Option<String>,
     message: String,
     amend: String,
     head: Option<String>,
 }
 impl Drafts {
     fn validate(&self) -> Result<()> {
-        if self.message.len() > 65536
+        if self.branch.as_ref().is_some_and(|s| s.len() > 4096)
+            || self.message.len() > 65536
             || self.amend.len() > 65536
             || self.head.as_ref().is_some_and(|s| s.len() > 128)
         {
@@ -402,6 +404,7 @@ mod tests {
         fs::create_dir(&dir).unwrap();
         let path = dir.join("draft.json");
         let draft = Drafts {
+            branch: Some("main".into()),
             message: "normal".into(),
             amend: "amended".into(),
             head: Some("abc".into()),
@@ -410,6 +413,7 @@ mod tests {
         assert_eq!(read_draft(&path).unwrap().message, "normal");
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
         let mut restored = read_draft(&path).unwrap();
+        assert_eq!(restored.branch.as_deref(), Some("main"));
         restored.amend.clear();
         restored.head = None;
         write_draft(&path, &restored).unwrap();

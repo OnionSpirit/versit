@@ -5,7 +5,12 @@ export type Choice = {
   nested: string[];
   warnings: string[];
 };
-export type Project = { repoId: string; roots: Snapshot[]; warnings: string[] };
+export type Project = {
+  branchRevision?: number;
+  repoId: string;
+  roots: Snapshot[];
+  warnings: string[];
+};
 type Choices = { recent: Choice[]; startup: Choice | null };
 export type Entry = {
   id: string;

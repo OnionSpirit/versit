@@ -120,3 +120,24 @@ it("keeps the message after a rejected commit", async () => {
     (screen.getByLabelText("Сообщение коммита") as HTMLTextAreaElement).value,
   ).toBe("Draft");
 });
+
+it("identifies the source branch of a restored message until it is edited", async () => {
+  vi.mocked(commits.drafts).mockResolvedValue({
+    message: "Continue work",
+    branch: "topic",
+    amend: "",
+    head: null,
+  });
+  render(view());
+  await screen.findByText("Черновик из ветки topic");
+  fireEvent.change(screen.getByLabelText("Сообщение коммита"), {
+    target: { value: "Edited here" },
+  });
+  expect(screen.queryByText("Черновик из ветки topic")).toBeNull();
+  await waitFor(() =>
+    expect(commits.saveDrafts).toHaveBeenCalledWith(
+      root,
+      expect.objectContaining({ message: "Edited here", branch: "main" }),
+    ),
+  );
+});

@@ -13,7 +13,7 @@ const LIMIT: u64 = 2 * 1024 * 1024;
 fn error(code: &'static str, message: &'static str) -> GitError {
     GitError { code, message }
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct File {
     pub id: String,
@@ -25,7 +25,7 @@ pub struct File {
     #[serde(skip)]
     pub(crate) old: Option<Vec<u8>>,
 }
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub branch: String,

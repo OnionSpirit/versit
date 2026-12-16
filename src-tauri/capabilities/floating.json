@@ -13,6 +13,8 @@
     "allow-project-snapshot",
     "allow-read-diff",
     "allow-list-branches",
+    "allow-change-branch",
+    "allow-compare-branches",
     "allow-git-log",
     "allow-commit-details",
     "allow-file-version",

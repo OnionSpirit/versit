@@ -125,6 +125,7 @@ pub use repository::{File, Layer, Patch, Status, diff, status};
 mod history;
 pub use history::*;
 
+pub mod branches;
 pub mod commit;
 mod prepare;
 

@@ -19,8 +19,11 @@ import { useTabState } from "../../tabs";
 import { PatchViewer } from "../PatchViewer";
 import { graph } from "./graph";
 import "./log.css";
+import { BranchTools } from "./BranchTools";
 type Props = {
   roots: Snapshot[];
+  onBranchesChanged?: () => Promise<void>;
+  branchRevision?: number;
   initialPath?: string;
   initialOid?: string;
   initialRepo?: string;
@@ -39,6 +42,8 @@ const empty: Query = {
 const colors = ["--blue", "--mauve", "--green", "--peach", "--teal", "--red"];
 export function Log({
   roots,
+  onBranchesChanged,
+  branchRevision,
   initialPath,
   initialOid,
   initialRepo,
@@ -68,6 +73,7 @@ export function Log({
   const [pinned, setPinned] = useTabState(tabId, "pinned", "");
   const [version, setVersion] = useTabState(tabId, "version", false);
   const [content, setContent] = useState<string | null>(null);
+  const [branchSearch, setBranchSearch] = useState("");
   const [branches, setBranches] = useState<Record<string, Branch[]>>({});
   const [commits, setCommits] = useState<Commit[]>([]);
   const [hasMore, setHasMore] = useState(false),
@@ -111,7 +117,7 @@ export function Log({
     return () => {
       live = false;
     };
-  }, [fingerprint, revision]);
+  }, [fingerprint, revision, branchRevision]);
   useEffect(() => {
     let live = true;
     setLoading(true);
@@ -166,7 +172,7 @@ export function Log({
       live = false;
       clearTimeout(timer);
     };
-  }, [repo, query, revision]);
+  }, [repo, query, revision, branchRevision]);
   const commit = commits.find((c) => c.oid === selected) ?? commits[0];
   const comparing = !!pinned && pinned !== commit?.oid;
   const comparison = comparing
@@ -290,10 +296,27 @@ export function Log({
         <button
           title="Обновить историю"
           aria-label="Обновить историю"
-          onClick={() => setRevision(revision + 1)}
+          onClick={() => {
+            setRevision(revision + 1);
+            void onBranchesChanged?.().catch((e) => setError(errorText(e)));
+          }}
         >
           <RefreshCw size={15} />
         </button>
+        {active && (
+          <BranchTools
+            key={repo}
+            root={active}
+            branches={branches[repo] ?? []}
+            oid={commit?.oid}
+            changed={async () => {
+              setQuery(empty);
+              setPinned("");
+              setRevision((r) => r + 1);
+              await onBranchesChanged?.();
+            }}
+          />
+        )}
         {commit && (
           <button
             className="pin-compare"
@@ -317,6 +340,12 @@ export function Log({
       </div>
       <aside className="log-branches">
         <h3>Репозитории и ветки</h3>
+        <input
+          aria-label="Поиск ветки"
+          placeholder="Поиск ветки"
+          value={branchSearch}
+          onChange={(e) => setBranchSearch(e.target.value)}
+        />
         {roots.map((root) => (
           <section key={root.repoId}>
             <button
@@ -333,10 +362,16 @@ export function Log({
             </button>
             {(["local", "remote", "tag"] as const).map((kind) => {
               const values =
-                branches[root.repoId]?.filter((b) => b.kind === kind) ?? [];
+                branches[root.repoId]?.filter(
+                  (b) =>
+                    b.kind === kind &&
+                    b.name
+                      .toLocaleLowerCase()
+                      .includes(branchSearch.toLocaleLowerCase()),
+                ) ?? [];
               return (
                 values.length > 0 && (
-                  <details key={kind} open={kind === "local"}>
+                  <details key={kind} open={kind === "local" || !!branchSearch}>
                     <summary>
                       {kind === "local"
                         ? "Локальные"
@@ -364,6 +399,22 @@ export function Log({
                         }}
                       >
                         {branch.current ? "●" : "⑂"} {branch.name}
+                        {branch.readOnly && <small>Только чтение</small>}
+                        {branch.upstream && (
+                          <small>
+                            {" "}
+                            ↑ {branch.upstream.replace("refs/remotes/", "")}
+                          </small>
+                        )}
+                        {branch.worktree && (
+                          <small title={branch.worktree}>
+                            {" "}
+                            ·{" "}
+                            {branch.current
+                              ? "Здесь"
+                              : "В другой рабочей копии"}
+                          </small>
+                        )}
                       </button>
                     ))}
                   </details>

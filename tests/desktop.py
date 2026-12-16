@@ -82,12 +82,12 @@ impl Cache {{
     driver = subprocess.Popen(["WebKitWebDriver", f"--port={port}"], env=env)
     session = None
 
-    def request(method, path, body=None):
+    def request(method, path, body=None, timeout=20):
         data = json.dumps(body).encode() if body is not None else None
         req = Request(f"http://127.0.0.1:{port}{path}", data,
                       {"Content-Type": "application/json"}, method=method)
         try:
-            with urlopen(req, timeout=20) as res:
+            with urlopen(req, timeout=timeout) as res:
                 return json.load(res)["value"]
         except URLError as error:
             if hasattr(error, "read"):
@@ -96,6 +96,19 @@ impl Cache {{
 
     def run(script):
         return request("POST", session + "/execute/sync", {"script": script, "args": []})
+
+    def select(label, value):
+        run("const el=document.querySelector('select[aria-label=\"' + " + json.dumps(label) + " + '\"]'); el.value=" + json.dumps(value) + "; el.dispatchEvent(new Event('change',{bubbles:true}))")
+
+    def close_branches():
+        run("Array.from(document.querySelectorAll('.branch-tools button')).find(e=>e.textContent==='Закрыть').click()")
+        wait("document.querySelector('.branch-tools') === null")
+
+    def switch_original():
+        run("document.querySelector('.branch-tools-open').click()")
+        select("Действие с веткой", "switch")
+        select("Локальная ветка", "refs/heads/feature/cache")
+        run("document.querySelector('.branch-apply').click()")
 
     def keys(value):
         request("POST", session + "/actions", {"actions": [
@@ -120,7 +133,9 @@ impl Cache {{
                 time.sleep(.05)
         binary = str(Path("target/debug/versit").resolve())
         caps = {"alwaysMatch": {"webkitgtk:browserOptions": {"binary": binary, "args": [str(root)]}}}
-        result = request("POST", "/session", {"capabilities": caps})
+        print("Creating WebKit session", flush=True)
+        result = request("POST", "/session", {"capabilities": caps}, timeout=90)
+        print("WebKit session created", flush=True)
         session = "/session/" + result["sessionId"]
         wait("document.querySelector('footer')?.innerText.includes('Git ')")
         # Avoid compositor-dependent animation timing in WebKit automation.
@@ -227,6 +242,7 @@ impl Cache {{
             wait("window.floated?.length===1")
             run("window.__TAURI_INTERNALS__.invoke('dock_project',{projectId:window.floated[0].projectId})")
             wait("!document.querySelector('.project-tab.away')")
+        print("Testing Commit and Amend", flush=True)
         # Select a complete new file using the keyboard. Existing staged and
         # unstaged changes in other paths must survive both Commit and Amend.
         run("document.querySelector('.project-tab .activate-tab').click()")
@@ -287,6 +303,30 @@ impl Cache {{
         assert git("show", "-s", "--format=%an%x00%ae%x00%at", "HEAD") == committed_author
         assert git("ls-files", "--stage", "-z") == staged_before_amend
         assert source.read_text() == content(1024)
+        print("Testing branches and partial commit", flush=True)
+        origin_oid = git("rev-parse", "HEAD").decode().strip()
+        bare = Path(profile) / "fixture.git"
+        git("init", "--bare", "-q", str(bare))
+        git("remote", "add", "origin", str(bare))
+        git("update-ref", "refs/remotes/origin/tracking-test", origin_oid)
+        git("branch", "merged-test", origin_oid)
+        run("document.querySelector('.open-log').click()")
+        run("document.querySelector('button[aria-label=\"Обновить историю\"]').click()")
+        wait("document.querySelector('.log-row')?.innerText.includes('Rename explicit new file commit')")
+        run("document.querySelector('.log-row').click()")
+        run("document.querySelector('.branch-tools-open').click()")
+        select("Действие с веткой", "create")
+        run("document.querySelector('input[aria-label=\"Имя ветки\"]').focus()")
+        keys("local-alpha")
+        run("document.querySelector('.branch-apply').focus()")
+        keys("\ue007")
+        wait("document.querySelector('.branch-tools') === null")
+        wait("document.querySelector('.branch')?.innerText.includes('local-alpha')")
+        assert git("branch", "--show-current").strip() == b"local-alpha"
+        assert git("rev-parse", "HEAD").decode().strip() == origin_oid
+        assert git("ls-files", "--stage", "-z") == staged_before_amend
+        assert source.read_text() == content(1024)
+        run("document.querySelector('.project-tab .activate-tab').click()")
         # Select only B. A is staged, B and C exist only on disk.
         def selected(size):
             return content(size).replace("// line 10\n", "// chosen B\n")
@@ -312,6 +352,80 @@ impl Cache {{
         assert source.read_text() == working
         run("document.querySelector('.commit-success').click()")
         wait("document.querySelector('.log-details pre')?.innerText.includes('Include only B')")
+        partial_oid = git("rev-parse", "HEAD").decode().strip()
+        run("document.querySelector('.branch-tools-open').click()")
+        select("База сравнения", "refs/heads/feature/cache")
+        select("Вершина сравнения", "refs/heads/local-alpha")
+        run("document.querySelector('.branch-compare').click()")
+        wait("document.querySelector('.branch-comparison')?.innerText.includes('" + origin_oid + "')")
+        wait("document.querySelector('.branch-comparison .source')?.innerText.includes('chosen B')")
+        assert "remaining C" not in run("return document.querySelector('.branch-comparison .source').innerText")
+        close_branches()
+        before_refusal = git("ls-files", "--stage", "-z")
+        switch_original()
+        wait("document.querySelector('.branch-tools [role=alert]') !== null")
+        assert git("rev-parse", "HEAD").decode().strip() == partial_oid
+        assert git("ls-files", "--stage", "-z") == before_refusal
+        assert source.read_text() == working
+        close_branches()
+        # Explicitly commit the remaining cache edits, retaining independent
+        # README and nested worktree edits throughout the return journey.
+        run("document.querySelector('.project-tab .activate-tab').click()")
+        wait("!document.querySelector('.repo-nav button').disabled")
+        run("document.querySelector('.repo-nav button').click()")
+        wait("!document.querySelector('.repo-nav button').disabled")
+        run("document.querySelector('input[aria-label=\"Включить src/cache.rs\"]').focus()")
+        keys(" ")
+        run("document.querySelector('.real-commit textarea').focus()")
+        keys("Preserve remaining cache work")
+        wait("!document.querySelector('.commit-action').disabled")
+        run("document.querySelector('.commit-action').click()")
+        wait("document.querySelector('.commit-confirm[open]') !== null")
+        run("document.querySelector('.commit-confirm .primary').click()")
+        wait("document.querySelector('.commit-success') !== null && document.querySelector('.commit-confirm') === null")
+        assert git("show", "HEAD:src/cache.rs").decode() == working
+        assert (root / "README.md").read_text() == "# Orbit cache"
+        run("document.querySelector('.commit-success').click()")
+        wait("document.querySelector('.log-details pre')?.innerText.includes('Preserve remaining cache work')")
+        switch_original()
+        wait("document.querySelector('.branch-tools') === null")
+        wait("document.querySelector('.branch')?.innerText.includes('feature/cache')")
+        assert git("rev-parse", "HEAD").decode().strip() == origin_oid
+        assert source.read_text() == content(80)
+        assert git("diff", "--cached", "--name-only") == b""
+        assert git("diff", "--name-only").splitlines() == [b"README.md"]
+        assert (root / "README.md").read_text() == "# Orbit cache"
+        assert (nested / "nested.txt").read_text() == "nested edit"
+        assert git("show", "local-alpha:src/cache.rs").decode() == working
+        print("Testing branch search, upstream, rename and safe deletion", flush=True)
+        run("document.querySelector('.log-branches > input').focus()")
+        keys("tracking-test")
+        wait("document.querySelector('button[title=\"refs/remotes/origin/tracking-test\"]')?.offsetHeight > 0")
+        assert run("return document.querySelector('button[title=\"refs/heads/local-alpha\"]') === null")
+        def branch_action(kind, name):
+            run("document.querySelector('.branch-tools-open').click()")
+            select("Действие с веткой", kind)
+            select("Локальная ветка", "refs/heads/" + name)
+
+        def apply_branch():
+            run("document.querySelector('.branch-apply').click()")
+            wait("document.querySelector('.branch-tools') === null")
+
+        branch_action("track", "merged-test")
+        select("Upstream", "refs/remotes/origin/tracking-test")
+        apply_branch()
+        assert git("rev-parse", "--symbolic-full-name", "merged-test@{upstream}").strip() == b"refs/remotes/origin/tracking-test"
+        branch_action("rename", "merged-test")
+        run("document.querySelector('input[aria-label=\"Имя ветки\"]').focus()")
+        keys("merged-renamed")
+        apply_branch()
+        assert git("rev-parse", "refs/heads/merged-renamed").decode().strip() == origin_oid
+        wait("document.querySelector('.branch-tools-open') !== null")
+        branch_action("delete", "merged-renamed")
+        apply_branch()
+        assert not git("branch", "--list", "merged-renamed")
+        assert git("rev-parse", "HEAD").decode().strip() == origin_oid
+        assert (root / "README.md").read_text() == "# Orbit cache"
         run("document.querySelector('.project-tab .activate-tab').click()")
         run("document.querySelector('.close-repo').click()")
         wait("document.querySelector('.recent button') !== null")
