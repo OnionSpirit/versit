@@ -15,7 +15,18 @@
     "test:e2e": "pnpm tauri build --debug --no-bundle && python3 tests/desktop.py"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/lang-rust": "^6.0.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
     "@tauri-apps/api": "~2.11.1",
+    "codemirror": "^6.0.2",
     "lucide-react": "^0.544.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

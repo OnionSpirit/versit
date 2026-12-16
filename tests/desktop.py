@@ -444,6 +444,86 @@ impl Cache {{
         assert git("rev-parse", "HEAD").decode().strip() == origin_oid
         assert (root / "README.md").read_text() == "# Orbit cache"
         run("document.querySelector('.project-tab .activate-tab').click()")
+        print("Testing working-file editor and concurrent save", flush=True)
+        wait("document.querySelector('.file-row') !== null")
+        run("Array.from(document.querySelectorAll('.file-row')).find(el=>el.innerText.includes('README.md')).click()")
+        wait("document.querySelector('.edit-working:enabled') !== null")
+        run("document.querySelector('.edit-working').click()")
+        wait("document.querySelector('.file-editor .cm-content') !== null")
+        def replace_editor(value):
+            run("document.querySelector('.file-editor .cm-content').focus()")
+            request("POST", session + "/actions", {"actions": [
+                {"id": "editor-select", "type": "key", "actions": [
+                    {"type": "keyDown", "value": "\ue009"},
+                    {"type": "keyDown", "value": "a"},
+                    {"type": "keyUp", "value": "a"},
+                    {"type": "keyUp", "value": "\ue009"}]}]})
+            keys(value)
+            wait("document.querySelector('.editor-save:enabled') !== null")
+
+        readme = root / "README.md"
+        index_before_edit = git("ls-files", "--stage", "-z")
+        replace_editor("# Edited with Versit")
+        run("document.querySelector('.editor-save').click()")
+        wait("document.querySelector('.editor-save').disabled && !document.querySelector('.editor-heading').innerText.includes('•')")
+        assert readme.read_bytes() == b"# Edited with Versit"
+        assert git("ls-files", "--stage", "-z") == index_before_edit
+        replace_editor("# Unsaved local buffer")
+        readme.write_text("# Changed in another editor")
+        run("document.querySelector('.editor-save').click()")
+        wait("document.querySelector('.editor-conflict') !== null")
+        assert readme.read_bytes() == b"# Changed in another editor"
+        assert "Unsaved local buffer" in run("return document.querySelector('.editor-buffer .cm-content').innerText")
+        run("Array.from(document.querySelectorAll('.file-editor button')).find(e=>e.textContent==='Сравнить с диском').click()")
+        wait("document.querySelector('.editor-disk pre')?.innerText.includes('Changed in another editor')")
+        run("Array.from(document.querySelectorAll('.editor-disk button')).find(e=>e.textContent==='Перечитать и заменить буфер').click()")
+        wait("document.querySelector('.editor-conflict') === null && document.querySelector('.editor-buffer .cm-content').innerText.includes('Changed in another editor')")
+        run("document.querySelector('.editor-heading button').click()")
+        wait("document.querySelector('.file-editor') === null")
+        assert readme.read_bytes() == b"# Changed in another editor"
+
+        print("Testing stash preview, apply and confirmed drop", flush=True)
+        new_stash_file = root / "stash new file.txt"
+        new_stash_file.write_text("explicit stash file")
+        run("document.querySelector('.open-stash').click()")
+        wait("document.querySelector('.stash-message:enabled') !== null")
+        assert run("return !document.querySelector('.stash-untracked').checked")
+        run("document.querySelector('.stash-message').focus()")
+        keys("Preserve editor work")
+        run("document.querySelector('.stash-untracked').click()")
+        wait("document.querySelector('.stash-push:enabled') !== null")
+        run("document.querySelector('.stash-push').click()")
+        wait("document.querySelector('.stash-entry') !== null")
+        stash_oid = git("rev-parse", "refs/stash").decode().strip()
+        assert readme.read_bytes() == b"# Orbit"
+        assert not new_stash_file.exists()
+        assert (nested / "nested.txt").read_text() == "nested edit"
+        run("document.querySelector('.stash-entry').click()")
+        wait("document.querySelector('.stash-apply:enabled') !== null")
+        wait("document.querySelector('.stash-content .source')?.innerText.includes('Changed in another editor')")
+        wait("document.querySelector('.stash-content .source')?.innerText.includes('explicit stash file')")
+        wait("document.querySelector('.stash-entry')?.innerText.includes('Preserve editor work')")
+        run("document.querySelector('.stash-apply').click()")
+        wait("document.querySelector('.stash-apply:enabled') !== null")
+        assert readme.read_bytes() == b"# Changed in another editor"
+        assert new_stash_file.read_bytes() == b"explicit stash file"
+        assert git("rev-parse", "refs/stash").decode().strip() == stash_oid
+        run("document.querySelector('.stash-drop').click()")
+        wait("document.querySelector('.stash-confirm') !== null")
+        assert stash_oid in run("return document.querySelector('.stash-confirmation').innerText")
+        run("document.querySelector('.stash-cancel').click()")
+        wait("document.querySelector('.stash-confirm') === null")
+        assert git("rev-parse", "refs/stash").decode().strip() == stash_oid
+        run("document.querySelector('.stash-drop').click()")
+        wait("document.querySelector('.stash-confirm:enabled') !== null")
+        run("document.querySelector('.stash-confirm').click()")
+        wait("document.querySelector('.stash-entry') === null && !!document.querySelector('.stash-close:enabled')")
+        assert git("stash", "list") == b""
+        assert readme.read_bytes() == b"# Changed in another editor"
+        assert new_stash_file.read_bytes() == b"explicit stash file"
+        assert git("ls-files", "--stage", "-z") == index_before_edit
+        run("document.querySelector('.stash-close').click()")
+        wait("document.querySelector('.stash-message') === null")
         run("document.querySelector('.close-repo').click()")
         wait("document.querySelector('.recent button') !== null")
         run("document.querySelector('.recent button').click()")

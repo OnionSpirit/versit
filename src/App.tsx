@@ -162,6 +162,7 @@ export function App() {
     );
   }
   function open(next: Tab) {
+    const editing = !!document.querySelector(".file-editor[open]");
     const match = tabs.find(
       (other) =>
         other.projectId === next.projectId &&
@@ -175,14 +176,14 @@ export function App() {
       return;
     }
     if (!match) setTabs((prev) => [...prev, next]);
-    setActive(match?.id ?? next.id);
+    if (!editing) setActive(match?.id ?? next.id);
     setError("");
   }
   function returned({ tab, state }: Floating) {
     if (!tabs.some((t) => t.id === tab.id)) return;
     restoreState({ tab, state });
     setOut((prev) => prev.filter((id) => id !== tab.id));
-    setActive(tab.id);
+    if (!document.querySelector(".file-editor[open]")) setActive(tab.id);
     void repositories.snapshot(tab.projectId).then(update).catch(fail);
   }
   function fallback(removed: string[]) {

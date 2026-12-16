@@ -134,6 +134,9 @@ pub async fn dock_project(
     windows: State<'_, Windows>,
     project_id: String,
 ) -> Result<(), String> {
+    if app.state::<crate::editor::Editors>().editing(&project_id) {
+        return Err("Закройте редактор файла перед закрытием проекта.".into());
+    }
     let labels: Vec<_> = windows
         .0
         .lock()
@@ -151,9 +154,24 @@ pub async fn dock_project(
 }
 
 pub fn handle(window: &tauri::Window, event: &WindowEvent) {
+    if let WindowEvent::CloseRequested { api, .. } = event {
+        if let Some(label) = window
+            .state::<crate::editor::Editors>()
+            .open_window(window.label())
+        {
+            api.prevent_close();
+            if let Some(target) = window.get_webview_window(&label) {
+                let _ = focus(&target);
+            }
+            let _ = window.emit_to(label, "close-editor-requested", ());
+        }
+    }
     if !matches!(event, WindowEvent::Destroyed) {
         return;
     }
+    window
+        .state::<crate::editor::Editors>()
+        .forget(window.label());
     if window.label() == "main" {
         window.app_handle().exit(0);
         return;

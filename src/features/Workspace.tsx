@@ -1,5 +1,5 @@
 import { useTabState } from "../tabs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import {
   RefreshCw,
   Files,
@@ -8,6 +8,9 @@ import {
   FilePlus2,
   History,
   FileClock,
+  Archive,
+  FilePenLine,
+  FolderOpen,
 } from "lucide-react";
 import {
   repositories,
@@ -22,6 +25,12 @@ import { Changelists, type Selection } from "./changelists/Changelists";
 import { CommitPanel } from "./commit/CommitPanel";
 import { PatchViewer } from "./PatchViewer";
 
+import { editor, type EditorFile } from "../ipc/editor";
+import { Stash } from "./stash/Stash";
+
+const Editor = lazy(() =>
+  import("./editor/Editor").then((m) => ({ default: m.Editor })),
+);
 const conflict = (f: Entry) =>
   f.xy.includes("U") || ["AA", "DD"].includes(f.xy);
 function layers(file: Entry): Layer[] {
@@ -205,6 +214,55 @@ export function Workspace({
     project.roots[0].repoId,
   );
   const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState<{
+    root: Snapshot;
+    file: EditorFile;
+  } | null>(null);
+  const [stashRoot, setStashRoot] = useState<string | null>(null);
+  const [toolError, setToolError] = useState("");
+  const [opening, setOpening] = useState(false);
+  const alive = useRef(true);
+  const session = useRef<{ root: Snapshot; file: EditorFile } | null>(null);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      const active = session.current;
+      if (active) void editor.close(active.root, active.file).catch(() => {});
+    };
+  }, []);
+  async function edit(root: Snapshot, id: string | null) {
+    setOpening(true);
+    setToolError("");
+    try {
+      const file = await editor.open(root, id);
+      if (!file) return;
+      if (!alive.current) {
+        await editor.close(root, file);
+        return;
+      }
+      session.current = { root, file };
+      setWorking(session.current);
+    } catch (e) {
+      setToolError(errorText(e));
+    } finally {
+      setOpening(false);
+    }
+  }
+  async function finishEdit() {
+    const active = session.current;
+    if (!active) return;
+    session.current = null;
+    setWorking(null);
+    setOpening(true);
+    try {
+      await editor.close(active.root, active.file);
+    } catch (e) {
+      setToolError(errorText(e));
+    }
+    setOpening(false);
+    void refresh();
+  }
   const busyRef = useRef(false);
   const commitRoot =
     project.roots.find((r) => r.repoId === target) ?? project.roots[0];
@@ -277,8 +335,24 @@ export function Workspace({
       setLoading(false);
     }
   };
+  const stashTarget = roots.find((r) => r.repoId === stashRoot);
+  async function showStash() {
+    setToolError("");
+    setOpening(true);
+    try {
+      const next = await repositories.refresh(project.repoId);
+      update(next);
+      if (!next.roots.some((r) => r.repoId === commitRoot.repoId))
+        throw Error("Рабочая копия больше недоступна.");
+      setStashRoot(commitRoot.repoId);
+    } catch (e) {
+      setToolError(errorText(e));
+    } finally {
+      setOpening(false);
+    }
+  }
   useEffect(() => {
-    if (paused) return;
+    if (paused || working || opening || stashRoot) return;
     const timer = setInterval(() => {
       if (!document.hidden && !inFlight.current && !reading.current)
         void refresh();
@@ -296,9 +370,29 @@ export function Workspace({
       window.removeEventListener("focus", refresh);
       window.removeEventListener("keydown", keyboard);
     };
-  }, [project.repoId, paused]);
+  }, [project.repoId, paused, working, opening, stashRoot]);
   return (
     <>
+      {working && (
+        <Suspense fallback={<p role="status">Открытие редактора…</p>}>
+          <Editor
+            root={working.root}
+            file={working.file}
+            close={() => void finishEdit()}
+            saved={() => void refresh()}
+          />
+        </Suspense>
+      )}
+      {stashTarget && (
+        <Stash
+          key={stashTarget.repoId}
+          root={stashTarget}
+          close={() => setStashRoot(null)}
+          refresh={async () => {
+            update(await repositories.refresh(project.repoId));
+          }}
+        />
+      )}
       <nav className="repo-nav">
         <span>
           <Files size={16} />
@@ -326,11 +420,47 @@ export function Workspace({
             <FileClock size={16} /> <span>История файла</span>
           </button>
         )}
-        {warning || failure ? (
+        {file && (
+          <button
+            className="edit-working"
+            disabled={busy || paused || opening || conflict(file)}
+            title={"Редактировать рабочий файл · " + file.path}
+            aria-label="Редактировать рабочий файл"
+            onClick={() => void edit(repo, file.id)}
+          >
+            <FilePenLine size={16} />
+            <span className="tool-label">Правка</span>
+          </button>
+        )}
+        <button
+          className="choose-working"
+          disabled={busy || paused || opening}
+          title={"Открыть файл · " + commitRoot.path}
+          aria-label="Открыть файл рабочей копии"
+          onClick={() => void edit(commitRoot, null)}
+        >
+          <FolderOpen size={16} />
+        </button>
+        <button
+          className="open-stash"
+          disabled={busy || paused || opening}
+          title={"Stash · " + commitRoot.path}
+          onClick={() => void showStash()}
+        >
+          <Archive size={16} />
+          Stash
+        </button>
+        {toolError || warning || failure ? (
           <div role="alert">
-            {warning || failure}
-            {warning && (
-              <button aria-label="Скрыть ошибку" onClick={clearWarning}>
+            {toolError || warning || failure}
+            {(warning || toolError) && (
+              <button
+                aria-label="Скрыть ошибку"
+                onClick={() => {
+                  setToolError("");
+                  clearWarning();
+                }}
+              >
                 <X size={14} />
               </button>
             )}

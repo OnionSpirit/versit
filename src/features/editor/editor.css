@@ -1,0 +1,68 @@
+.file-editor {
+  width: min(1120px, 94vw);
+  max-height: 92vh;
+  padding: 18px;
+}
+.file-editor .editor-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0;
+  gap: 12px;
+}
+.editor-heading h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.file-editor .editor-toolbar {
+  display: flex;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.editor-toolbar button {
+  font-size: 12px;
+  padding: 7px;
+}
+.editor-target {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.file-editor .editor-buffer {
+  display: block;
+  height: min(58vh, 650px);
+  margin: 0;
+  border: var(--edge);
+  text-align: left;
+}
+.file-editor .cm-editor {
+  font-size: 13px;
+}
+.file-editor button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.file-editor [role="alert"],
+.editor-conflict {
+  color: var(--peach);
+}
+.file-editor .editor-discard {
+  display: block;
+  margin: 10px 0;
+  padding: 10px;
+  border: var(--edge);
+  background: var(--mantle);
+}
+.editor-disk {
+  margin-top: 12px;
+  border-top: var(--edge);
+}
+.editor-disk pre {
+  white-space: pre;
+  overflow: auto;
+  max-height: 30vh;
+  padding: 12px;
+  background: var(--mantle);
+  font: 13px/1.6 monospace;
+}

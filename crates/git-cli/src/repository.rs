@@ -25,6 +25,11 @@ pub struct File {
     #[serde(skip)]
     pub(crate) old: Option<Vec<u8>>,
 }
+impl File {
+    pub fn relative_path(&self) -> &Path {
+        Path::new(std::ffi::OsStr::from_bytes(&self.raw))
+    }
+}
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {

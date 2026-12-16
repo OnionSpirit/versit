@@ -1,3 +1,8 @@
+mod editor;
+mod editor_file;
+mod stash;
+use editor::*;
+use stash::*;
 mod commits;
 use commits::*;
 mod history;
@@ -19,6 +24,7 @@ fn main() {
             Ok(())
         })
         .manage(Windows::default())
+        .manage(Editors::default())
         .manage(CommitState::default())
         .on_window_event(windows::handle)
         .invoke_handler(tauri::generate_handler![
@@ -39,6 +45,14 @@ fn main() {
             refresh_repository,
             project_snapshot,
             read_diff,
+            open_working_file,
+            reload_working_file,
+            save_working_file,
+            external_editor,
+            close_working_file,
+            list_stashes,
+            stash_diff,
+            change_stash,
             list_branches,
             change_branch,
             compare_branches,

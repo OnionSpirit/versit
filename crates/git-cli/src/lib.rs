@@ -128,6 +128,7 @@ pub use history::*;
 pub mod branches;
 pub mod commit;
 mod prepare;
+pub mod stash;
 
 #[cfg(test)]
 mod commit_tests;

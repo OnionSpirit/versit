@@ -236,6 +236,22 @@ impl Repositories {
         Ok(())
     }
 
+    pub(crate) async fn working_path(
+        &self,
+        repo_id: &str,
+        generation: &str,
+        file_id: &str,
+    ) -> Result<PathBuf> {
+        let registry = self.registry.lock().await;
+        registry
+            .projects
+            .iter()
+            .flat_map(|p| &p.roots)
+            .find(|a| a.snapshot.repo_id == repo_id && a.snapshot.generation == generation)
+            .and_then(|a| a.snapshot.status.files.iter().find(|f| f.id == file_id))
+            .map(|f| f.relative_path().to_path_buf())
+            .ok_or_else(stale)
+    }
     pub async fn with_root<T, F, Fut>(&self, repo_id: &str, operation: F) -> Result<T>
     where
         F: FnOnce(PathBuf) -> Fut,
