@@ -98,9 +98,21 @@ impl Cache {{
         return request("POST", session + "/execute/sync", {"script": script, "args": []})
 
     def select(label, value):
-        run("const el=document.querySelector('select[aria-label=\"' + " + json.dumps(label) + " + '\"]'); el.value=" + json.dumps(value) + "; el.dispatchEvent(new Event('change',{bubbles:true}))")
+        selector = json.dumps(f'select[aria-label="{label}"]')
+        option = json.dumps(value)
+        wait(f"document.querySelector({selector})?.matches(':enabled') && "
+             f"Array.from(document.querySelector({selector}).options).some(o=>o.value==={option} && !o.disabled)")
+        run(f"const el=document.querySelector({selector}); el.value={option}; "
+            "el.dispatchEvent(new Event('change',{bubbles:true}))")
+
+    def wait_commit_ready():
+        # The success link appears before the refreshed HEAD and amend message.
+        wait("document.querySelector('.commit-success') !== null && document.querySelector('.commit-confirm') === null")
+        wait("document.querySelector('.real-commit .commit-title input:enabled') !== null")
 
     def close_branches():
+        wait("document.querySelector('.branch-tools .branch-compare') !== null && "
+             "Array.from(document.querySelectorAll('.branch-tools button')).some(e=>e.textContent==='Закрыть' && !e.disabled)")
         run("Array.from(document.querySelectorAll('.branch-tools button')).find(e=>e.textContent==='Закрыть').click()")
         wait("document.querySelector('.branch-tools') === null")
 
@@ -285,17 +297,21 @@ impl Cache {{
         committed_parents = git("show", "-s", "--format=%P", "HEAD")
         committed_author = git("show", "-s", "--format=%an%x00%ae%x00%at", "HEAD")
         staged_before_amend = git("ls-files", "--stage", "-z")
+        wait("!document.querySelector('input[aria-label=\"Включить new file.txt\"]')")
+        wait_commit_ready()
         run("document.querySelector('.real-commit .commit-title input').focus()")
         keys(" ")
+        wait("document.querySelector('.real-commit .commit-title input').checked")
         wait("document.querySelector('.real-commit textarea').value.trim() === 'Include explicit new file'")
         run("document.querySelector('.real-commit textarea').focus(); document.querySelector('.real-commit textarea').select()")
         keys("Rename explicit new file commit")
+        wait("!document.querySelector('.commit-action').disabled")
         run("document.querySelector('.commit-action').focus()")
         keys("\ue007")
         wait("document.querySelector('.commit-confirm[open]') !== null")
         run("document.querySelector('.commit-confirm .primary').focus()")
         keys("\ue007")
-        wait("document.querySelector('.commit-success') !== null && document.querySelector('.commit-confirm') === null")
+        wait_commit_ready()
         assert git("rev-parse", "HEAD") != committed
         assert git("rev-parse", "HEAD^{tree}") == committed_tree
         assert git("show", "-s", "--format=%P", "HEAD") == committed_parents
@@ -346,7 +362,7 @@ impl Cache {{
         wait("document.querySelector('.commit-patch')?.innerText.includes('chosen B')")
         assert "remaining C" not in run("return document.querySelector('.commit-patch').innerText")
         run("document.querySelector('.commit-confirm .primary').click()")
-        wait("document.querySelector('.commit-success') !== null && document.querySelector('.commit-confirm') === null")
+        wait_commit_ready()
         assert git("show", "HEAD:src/cache.rs").decode() == selected(80)
         assert git("show", ":src/cache.rs").decode() == selected(128)
         assert source.read_text() == working
@@ -382,7 +398,7 @@ impl Cache {{
         run("document.querySelector('.commit-action').click()")
         wait("document.querySelector('.commit-confirm[open]') !== null")
         run("document.querySelector('.commit-confirm .primary').click()")
-        wait("document.querySelector('.commit-success') !== null && document.querySelector('.commit-confirm') === null")
+        wait_commit_ready()
         assert git("show", "HEAD:src/cache.rs").decode() == working
         assert (root / "README.md").read_text() == "# Orbit cache"
         run("document.querySelector('.commit-success').click()")
@@ -408,6 +424,7 @@ impl Cache {{
             select("Локальная ветка", "refs/heads/" + name)
 
         def apply_branch():
+            wait("document.querySelector('.branch-apply:enabled') !== null")
             run("document.querySelector('.branch-apply').click()")
             wait("document.querySelector('.branch-tools') === null")
 
