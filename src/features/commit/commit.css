@@ -1,0 +1,90 @@
+.real-commit {
+  padding: 12px 14px;
+  border-top: var(--edge);
+  font-size: 12px;
+  max-height: 52vh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.commit-title,
+.commit-title strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.commit-title {
+  justify-content: space-between;
+}
+.commit-target,
+.commit-count {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.real-commit textarea {
+  height: 84px;
+  min-height: 60px;
+  margin: 6px 0;
+  cursor: text;
+}
+.commit-action {
+  width: 100%;
+  justify-content: center;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.real-commit button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.commit-error,
+.commit-warning {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.commit-error {
+  color: var(--red);
+}
+.commit-warning {
+  color: var(--peach);
+}
+.commit-success {
+  color: var(--green);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.amend-files {
+  font-size: 11px;
+}
+.amend-files ul {
+  padding-left: 18px;
+  max-height: 80px;
+  overflow: auto;
+}
+.commit-confirm {
+  width: min(850px, 90vw);
+  max-height: 85vh;
+}
+.commit-confirm p {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.commit-confirm ul {
+  max-height: 100px;
+  overflow: auto;
+}
+.preview-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px system-ui;
+}
+.commit-patch {
+  max-height: 35vh;
+  overflow: auto;
+  background: var(--mantle);
+  padding: 10px;
+  font: 12px/1.6 monospace;
+  white-space: pre;
+}

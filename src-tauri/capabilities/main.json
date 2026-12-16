@@ -21,6 +21,11 @@
     "allow-git-log",
     "allow-commit-details",
     "allow-file-version",
-    "allow-commit-diff"
+    "allow-commit-diff",
+    "allow-commit-info",
+    "allow-commit-drafts",
+    "allow-save-commit-drafts",
+    "allow-preview-commit",
+    "allow-create-commit"
   ]
 }

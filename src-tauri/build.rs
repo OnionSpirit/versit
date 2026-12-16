@@ -1,6 +1,11 @@
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "commit_info",
+            "commit_drafts",
+            "save_commit_drafts",
+            "preview_commit",
+            "create_commit",
             "repository_choices",
             "choose_repository",
             "open_repository",

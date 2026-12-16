@@ -24,7 +24,7 @@ export function TabPanel({
   warning: string;
   clearWarning: () => void;
 }) {
-  function openHistory(repoId?: string, path?: string) {
+  function openHistory(repoId?: string, path?: string, oid?: string) {
     const name = project.roots[0].path.split("/").pop();
     open({
       id: crypto.randomUUID(),
@@ -33,6 +33,7 @@ export function TabPanel({
       projectId: project.repoId,
       repoId,
       path,
+      oid,
     });
   }
   return tab.kind === "project" ? (
@@ -42,6 +43,7 @@ export function TabPanel({
         tabId={tab.id}
         update={update}
         openHistory={openHistory}
+        openCommit={(repoId, oid) => openHistory(repoId, undefined, oid)}
         paused={paused}
         warning={warning}
         clearWarning={clearWarning}
@@ -51,6 +53,7 @@ export function TabPanel({
     <Log
       roots={project.roots}
       initialPath={tab.path ?? undefined}
+      initialOid={tab.oid}
       initialRepo={tab.repoId ?? undefined}
       openHistory={openHistory}
       tabId={tab.id}
@@ -107,7 +110,7 @@ export function DetachedWindow() {
       )}
       <footer>
         <span className="root-path">{project?.roots[0].path}</span>
-        <span>Только чтение</span>
+        <span>Локальный Git</span>
       </footer>
     </div>
   );

@@ -124,3 +124,9 @@ pub use repository::{File, Layer, Patch, Status, diff, status};
 
 mod history;
 pub use history::*;
+
+pub mod commit;
+mod prepare;
+
+#[cfg(test)]
+mod commit_tests;

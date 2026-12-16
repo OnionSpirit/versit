@@ -1,14 +1,11 @@
 import { useTabState } from "../tabs";
 import { useEffect, useRef, useState } from "react";
 import {
-  ChevronRight,
-  FileCode2,
   RefreshCw,
   Files,
   CheckCircle2,
   X,
   FilePlus2,
-  AlertTriangle,
   History,
   FileClock,
 } from "lucide-react";
@@ -21,19 +18,12 @@ import {
   type Patch,
   type Layer,
 } from "../ipc/repository";
+import { Changelists, type Selection } from "./changelists/Changelists";
+import { CommitPanel } from "./commit/CommitPanel";
 import { PatchViewer } from "./PatchViewer";
 
 const conflict = (f: Entry) =>
   f.xy.includes("U") || ["AA", "DD"].includes(f.xy);
-const names: Record<string, string> = {
-  A: "Добавлен",
-  D: "Удалён",
-  M: "Изменён",
-  R: "Переименован",
-  C: "Скопирован",
-  T: "Смена типа",
-  "?": "Новый файл",
-};
 function layers(file: Entry): Layer[] {
   if (file.xy === "??") return ["untracked"];
   if (conflict(file)) return ["unstaged"];
@@ -42,58 +32,22 @@ function layers(file: Entry): Layer[] {
   if (file.xy[0] !== ".") options.push("staged");
   return options;
 }
-function ChangeRow({
-  file,
-  selected,
-  select,
-}: {
-  file: Entry;
-  selected: boolean;
-  select: () => void;
-}) {
-  const symbol = file.xy.replaceAll(".", "");
-  const code = conflict(file) ? "!" : symbol[0];
-  const description = conflict(file) ? "Конфликт" : (names[code] ?? symbol);
-  const Icon = conflict(file)
-    ? AlertTriangle
-    : code === "?"
-      ? FilePlus2
-      : FileCode2;
-  const name = file.oldPath ? file.oldPath + " → " + file.path : file.path;
-  return (
-    <button
-      className="file-row"
-      aria-current={selected}
-      title={description + " · " + name}
-      onClick={select}
-    >
-      <Icon size={15} />
-      <span dir="auto">{name}</span>
-      <small
-        className={
-          code === "D" || code === "!"
-            ? "minus"
-            : code === "A" || code === "?"
-              ? "plus"
-              : "modified"
-        }
-        aria-label={description}
-      >
-        {code === "!" || code === "?" ? code : symbol}
-      </small>
-    </button>
-  );
-}
 function Preview({
   reading,
   repo,
   file,
   layer,
+  selection,
+  onHunk,
+  disabled,
 }: {
   reading: { current: boolean };
   repo: Snapshot;
   file: Entry;
   layer: Layer;
+  selection?: Selection;
+  onHunk: (value: Selection | undefined) => void;
+  disabled: boolean;
 }) {
   const identity = JSON.stringify([
     repo.repoId,
@@ -149,12 +103,62 @@ function Preview({
     result?.identity === identity
       ? result.data
       : { patch: "", message: "Загрузка изменений…" };
+  const otherLayer =
+    selection && selection !== "all" && selection.layer !== layer;
+  const staleSelection =
+    selection &&
+    selection !== "all" &&
+    selection.layer === layer &&
+    data.fingerprint &&
+    selection.patch !== data.fingerprint;
   return (
     <PatchViewer
       refreshing={
         result?.identity === identity && result.generation !== repo.generation
       }
       {...data}
+      selectionNotice={
+        otherLayer
+          ? "Выбраны фрагменты другого слоя. Снимите выбор файла перед сменой слоя выбора."
+          : staleSelection
+            ? "Diff изменился. Выберите фрагменты заново перед коммитом."
+            : selection === "all" && file.xy === "MM"
+              ? "Выбран весь файл. Выбор фрагмента заменит его фрагментами показанного слоя."
+              : undefined
+      }
+      hunkSelection={
+        data.fingerprint &&
+        !data.message &&
+        !conflict(file) &&
+        [".M", "M.", "MM"].includes(file.xy) &&
+        layer !== "untracked"
+          ? {
+              disabled: disabled || !!otherLayer,
+              checked: (i) =>
+                selection === "all" ||
+                (selection?.layer === layer &&
+                  selection.patch === data.fingerprint &&
+                  selection.indices.includes(i)),
+              toggle: (i, count, checked) => {
+                const indices =
+                  selection === "all"
+                    ? Array.from({ length: count }, (_, j) => j)
+                    : selection?.layer === layer &&
+                        selection.patch === data.fingerprint
+                      ? selection.indices
+                      : [];
+                const next = checked
+                  ? [...new Set([...indices, i])]
+                  : indices.filter((j) => j !== i);
+                onHunk(
+                  next.length
+                    ? { layer, indices: next, patch: data.fingerprint! }
+                    : undefined,
+                );
+              },
+            }
+          : undefined
+      }
       path={file.path}
       left={left}
       right={right}
@@ -166,6 +170,7 @@ type Props = {
   project: Project;
   tabId: string;
   openHistory: (repoId?: string, path?: string) => void;
+  openCommit?: (repoId: string, oid: string) => void;
   update: (repo: Project) => void;
   paused: boolean;
   warning: string;
@@ -175,6 +180,7 @@ export function Workspace({
   project,
   tabId,
   openHistory,
+  openCommit,
   update,
   paused,
   warning,
@@ -190,11 +196,44 @@ export function Workspace({
     id: string;
     layer?: Layer;
   } | null>(tabId, "file", null);
+  const [selections, setSelections] = useTabState<
+    Record<string, Record<string, Selection>>
+  >(tabId, "selections", {});
+  const [target, setTarget] = useTabState<string>(
+    tabId,
+    "commitRoot",
+    project.roots[0].repoId,
+  );
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const commitRoot =
+    project.roots.find((r) => r.repoId === target) ?? project.roots[0];
   const reading = useRef(false);
   const [failure, setFailure] = useState("");
   const [loading, setLoading] = useState(false);
   const inFlight = useRef(false);
   const { roots } = project;
+  useEffect(() => {
+    // Drop vanished paths, especially untracked files that may later be
+    // recreated under the same name.
+    setSelections((previous) => {
+      const next = { ...previous };
+      let changed = false;
+      for (const root of roots) {
+        const selected = previous[root.repoId];
+        if (!selected) continue;
+        const visible = new Set(root.files.map((f) => f.id));
+        const retained = Object.entries(selected).filter(([id]) =>
+          visible.has(id),
+        );
+        if (retained.length !== Object.keys(selected).length) {
+          next[root.repoId] = Object.fromEntries(retained);
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, [roots, setSelections]);
   const count = roots.reduce((n, r) => n + r.files.length, 0);
   const fallback =
     roots.find((r) => r.files.some((f) => f.xy !== "??")) ?? roots[0];
@@ -224,7 +263,7 @@ export function Workspace({
       setChoice(file ? { root: repo.repoId, id: file.id, layer } : null);
   }, [choice, file, layer, repo.repoId, setChoice]);
   const refresh = async () => {
-    if (paused || inFlight.current) return;
+    if (paused || busyRef.current || inFlight.current) return;
     inFlight.current = true;
     setLoading(true);
     try {
@@ -267,7 +306,7 @@ export function Workspace({
         </span>
         <button
           title="Обновить (F5)"
-          disabled={loading || paused}
+          disabled={loading || paused || busy}
           onClick={refresh}
         >
           <RefreshCw size={15} />
@@ -327,66 +366,100 @@ export function Workspace({
             {roots.map((root, index) => (
               <section className="root-group" key={root.repoId}>
                 {roots.length > 1 && (
-                  <div className="repo-name" title={root.path}>
+                  <button
+                    className="repo-name"
+                    title={root.path}
+                    aria-pressed={root.repoId === commitRoot.repoId}
+                    disabled={busy}
+                    onClick={() => setTarget(root.repoId)}
+                  >
                     <strong>
                       {index
                         ? root.path.slice(roots[0].path.length + 1)
                         : root.path.split("/").pop()}
                     </strong>
                     <small>{root.branch}</small>
-                  </div>
+                  </button>
                 )}
-                {[false, true].map((untracked) => {
-                  const group = root.files.filter(
-                    (f) => (f.xy === "??") === untracked,
-                  );
-                  const key = root.repoId + "-" + untracked;
-                  const isOpen = expanded[key] ?? !untracked;
-                  return (
-                    <section key={key}>
-                      <div className="group">
-                        <button
-                          aria-expanded={isOpen}
-                          onClick={() =>
-                            setExpanded({ ...expanded, [key]: !isOpen })
-                          }
-                        >
-                          <ChevronRight size={15} />
-                          {untracked ? "Untracked Files" : "Changes"}
-                          <small>{group.length}</small>
-                        </button>
-                      </div>
-                      {isOpen &&
-                        group.map((f) => (
-                          <ChangeRow
-                            key={f.id}
-                            file={f}
-                            selected={
-                              root.repoId === repo.repoId && file?.id === f.id
-                            }
-                            select={() =>
-                              setChoice({ root: root.repoId, id: f.id })
-                            }
-                          />
-                        ))}
-                    </section>
-                  );
-                })}
+                <Changelists
+                  root={root}
+                  tabId={tabId}
+                  selectedId={
+                    root.repoId === repo.repoId ? file?.id : undefined
+                  }
+                  onSelect={(f) => {
+                    setChoice({ root: root.repoId, id: f.id });
+                    setTarget(root.repoId);
+                  }}
+                  selections={selections[root.repoId] ?? {}}
+                  disabled={paused || busy}
+                  onToggle={(ids, checked) => {
+                    setTarget(root.repoId);
+                    setSelections((previous) => {
+                      const next = { ...previous[root.repoId] };
+                      for (const id of ids) {
+                        if (checked) next[id] = "all";
+                        else delete next[id];
+                      }
+                      return { ...previous, [root.repoId]: next };
+                    });
+                  }}
+                  untrackedOpen={expanded[root.repoId + "-true"] ?? false}
+                  onUntrackedOpen={(open) =>
+                    setExpanded({ ...expanded, [root.repoId + "-true"]: open })
+                  }
+                />
               </section>
             ))}
           </div>
-          <div className="head-info">
-            {repo.head
-              ? "HEAD · " + repo.head.slice(0, 10)
-              : "Пока нет коммитов"}
-          </div>
+          <CommitPanel
+            root={commitRoot}
+            tabId={tabId}
+            selection={Object.fromEntries(
+              Object.entries(selections[commitRoot.repoId] ?? {}).filter(
+                ([id]) => commitRoot.files.some((f) => f.id === id),
+              ),
+            )}
+            disabled={paused || loading || !!failure}
+            onBusy={(value) => {
+              busyRef.current = value;
+              setBusy(value);
+            }}
+            onSuccess={() => {
+              busyRef.current = false;
+              setSelections((previous) => ({
+                ...previous,
+                [commitRoot.repoId]: {},
+              }));
+              void refresh();
+            }}
+            openHistory={(id, oid) =>
+              openCommit ? openCommit(id, oid) : openHistory(id)
+            }
+          />
         </aside>
         {failure ? (
           <div role="status" className="empty">
             Список может быть устаревшим. Повторите обновление.
           </div>
         ) : file ? (
-          <Preview reading={reading} repo={repo} file={file} layer={layer} />
+          <Preview
+            reading={reading}
+            repo={repo}
+            file={file}
+            layer={layer}
+            disabled={paused || busy}
+            selection={selections[repo.repoId]?.[file.id]}
+            onHunk={(value) => {
+              setTarget(repo.repoId);
+              setSelections((previous) => {
+                const next = { ...previous[repo.repoId] };
+                if (value) next[file.id] = value;
+                else delete next[file.id];
+                return { ...previous, [repo.repoId]: next };
+              });
+            }}
+          />
         ) : (
           <div className="empty">
             {count ? (

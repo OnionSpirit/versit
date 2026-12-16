@@ -15,7 +15,7 @@ def test_window(profile):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = dict(os.environ, TAURI_WEBVIEW_AUTOMATION="true", XDG_DATA_HOME=profile, XDG_CONFIG_HOME=profile, XDG_CACHE_HOME=profile)
+    env = dict(os.environ, HOME=profile, TAURI_WEBVIEW_AUTOMATION="true", XDG_DATA_HOME=profile, XDG_CONFIG_HOME=profile, XDG_CACHE_HOME=profile)
     root = Path(profile) / "orbit"
     root.mkdir()
     git_env = dict({k:v for k,v in env.items() if not k.startswith("GIT_")}, HOME=profile, GIT_CONFIG_NOSYSTEM="1",
@@ -24,6 +24,10 @@ def test_window(profile):
         return subprocess.check_output(["git", *args], cwd=root, env=git_env)
 
     git("init", "--quiet", "-b", "feature/cache")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "commit.gpgsign", "false")
+    git("config", "core.hooksPath", str(Path(profile) / "no-hooks"))
     (root / "src").mkdir()
     source = root / "src/cache.rs"
     def content(size):
@@ -39,7 +43,7 @@ impl Cache {{
         }}
     }}
 }}
-"""
+""" + "".join(f"// line {i}\n" for i in range(40))
     source.write_text(content(64))
     (root / "README.md").write_text("# Orbit")
     git("add", ".")
@@ -93,6 +97,13 @@ impl Cache {{
     def run(script):
         return request("POST", session + "/execute/sync", {"script": script, "args": []})
 
+    def keys(value):
+        request("POST", session + "/actions", {"actions": [
+            {"id": "commit-kbd", "type": "key", "actions": [action
+             for char in value for action in (
+                 {"type": "keyDown", "value": char},
+                 {"type": "keyUp", "value": char})]}]})
+
     def wait(condition):
         for _ in range(180):
             if run("return " + condition):
@@ -112,6 +123,8 @@ impl Cache {{
         result = request("POST", "/session", {"capabilities": caps})
         session = "/session/" + result["sessionId"]
         wait("document.querySelector('footer')?.innerText.includes('Git ')")
+        # Avoid compositor-dependent animation timing in WebKit automation.
+        run("const style=document.createElement('style'); style.textContent='.slider { transition: none !important; }'; document.head.append(style)")
         wait("document.querySelector('input[aria-label=Системная]').checked")
         wait("document.querySelector('dialog[open]') !== null")
         wait("document.querySelector('dialog')?.innerText.includes('vendor/parser')")
@@ -145,7 +158,7 @@ impl Cache {{
         wait("document.querySelector('.source')?.innerText.includes('512;')")
         source.write_text(content(1024))
         wait("document.querySelector('.source')?.innerText.includes('1024;')")
-        run("document.querySelectorAll('.group button')[1].click()")
+        run("Array.from(document.querySelectorAll('.group button')).find(el=>el.innerText.includes('Untracked Files')).click()")
         run("Array.from(document.querySelectorAll('.file-row')).find(el=>el.innerText.includes('new file.txt')).click()")
         wait("document.querySelector('.source')?.innerText.includes('untracked preview')")
         assert git("rev-parse", "HEAD") == head
@@ -214,6 +227,92 @@ impl Cache {{
             wait("window.floated?.length===1")
             run("window.__TAURI_INTERNALS__.invoke('dock_project',{projectId:window.floated[0].projectId})")
             wait("!document.querySelector('.project-tab.away')")
+        # Select a complete new file using the keyboard. Existing staged and
+        # unstaged changes in other paths must survive both Commit and Amend.
+        run("document.querySelector('.project-tab .activate-tab').click()")
+        wait("document.querySelector('.real-commit textarea') !== null")
+        wait("document.querySelector('.real-commit textarea').disabled === false")
+        run("document.querySelector('input[aria-label=\"Включить new file.txt\"]').focus()")
+        keys(" ")
+        wait("document.querySelector('input[aria-label=\"Включить new file.txt\"]').checked")
+        assert git("rev-parse", "HEAD") == head
+        assert (root / ".git/index").read_bytes() == index
+        run("document.querySelector('.real-commit textarea').focus()")
+        keys("Include explicit new file")
+        wait("!document.querySelector('.commit-action').disabled")
+        run("document.querySelector('.commit-action').focus()")
+        keys("\ue007")
+        wait("document.querySelector('.commit-confirm[open]') !== null")
+        wait("document.querySelector('.commit-confirm .commit-patch').innerText.includes('untracked preview')")
+        assert "cache.rs" not in run("return document.querySelector('.commit-confirm .commit-patch').innerText")
+        assert (root / ".git/index").read_bytes() == index
+        # Escape cancels the preview without modifying the repository.
+        keys("\ue00c")
+        wait("document.querySelector('.commit-confirm') === null")
+        assert git("rev-parse", "HEAD") == head
+        assert (root / ".git/index").read_bytes() == index
+        run("document.querySelector('.commit-action').focus()")
+        keys("\ue007")
+        wait("document.querySelector('.commit-confirm[open]') !== null")
+        run("document.querySelector('.commit-confirm .primary').focus()")
+        keys("\ue007")
+        wait("document.querySelector('.commit-success') !== null")
+        committed = git("rev-parse", "HEAD")
+        assert committed != head
+        assert git("show", "HEAD:new file.txt") == b"untracked preview"
+        assert git("show", "HEAD:src/cache.rs").decode() == content(80)
+        assert git("show", ":src/cache.rs").decode() == content(128)
+        assert source.read_text() == content(1024)
+        assert git("diff", "--cached", "--name-only").splitlines() == [b"src/cache.rs"]
+        assert git("diff", "--name-only").splitlines() == [b"README.md", b"src/cache.rs"]
+        committed_tree = git("rev-parse", "HEAD^{tree}")
+        committed_parents = git("show", "-s", "--format=%P", "HEAD")
+        committed_author = git("show", "-s", "--format=%an%x00%ae%x00%at", "HEAD")
+        staged_before_amend = git("ls-files", "--stage", "-z")
+        run("document.querySelector('.real-commit .commit-title input').focus()")
+        keys(" ")
+        wait("document.querySelector('.real-commit textarea').value.trim() === 'Include explicit new file'")
+        run("document.querySelector('.real-commit textarea').focus(); document.querySelector('.real-commit textarea').select()")
+        keys("Rename explicit new file commit")
+        run("document.querySelector('.commit-action').focus()")
+        keys("\ue007")
+        wait("document.querySelector('.commit-confirm[open]') !== null")
+        run("document.querySelector('.commit-confirm .primary').focus()")
+        keys("\ue007")
+        wait("document.querySelector('.commit-success') !== null && document.querySelector('.commit-confirm') === null")
+        assert git("rev-parse", "HEAD") != committed
+        assert git("rev-parse", "HEAD^{tree}") == committed_tree
+        assert git("show", "-s", "--format=%P", "HEAD") == committed_parents
+        assert git("show", "-s", "--format=%s", "HEAD").strip() == b"Rename explicit new file commit"
+        assert git("show", "-s", "--format=%an%x00%ae%x00%at", "HEAD") == committed_author
+        assert git("ls-files", "--stage", "-z") == staged_before_amend
+        assert source.read_text() == content(1024)
+        # Select only B. A is staged, B and C exist only on disk.
+        def selected(size):
+            return content(size).replace("// line 10\n", "// chosen B\n")
+        working = selected(128).replace("// line 30\n", "// remaining C\n")
+        source.write_text(working)
+        run("Array.from(document.querySelectorAll('.file-row')).find(el=>el.innerText.includes('cache.rs')).click()")
+        run("document.querySelector('.repo-nav button').click()")
+        wait("document.querySelectorAll('.patch-hunk input').length === 2")
+        run("document.querySelector('.patch-hunk input').focus()")
+        keys(" ")
+        wait("document.querySelector('.patch-hunk input').checked")
+        assert git("ls-files", "--stage", "-z") == staged_before_amend
+        run("document.querySelector('.real-commit textarea').focus()")
+        keys("Include only B")
+        wait("!document.querySelector('.commit-action').disabled")
+        run("document.querySelector('.commit-action').click()")
+        wait("document.querySelector('.commit-patch')?.innerText.includes('chosen B')")
+        assert "remaining C" not in run("return document.querySelector('.commit-patch').innerText")
+        run("document.querySelector('.commit-confirm .primary').click()")
+        wait("document.querySelector('.commit-success') !== null && document.querySelector('.commit-confirm') === null")
+        assert git("show", "HEAD:src/cache.rs").decode() == selected(80)
+        assert git("show", ":src/cache.rs").decode() == selected(128)
+        assert source.read_text() == working
+        run("document.querySelector('.commit-success').click()")
+        wait("document.querySelector('.log-details pre')?.innerText.includes('Include only B')")
+        run("document.querySelector('.project-tab .activate-tab').click()")
         run("document.querySelector('.close-repo').click()")
         wait("document.querySelector('.recent button') !== null")
         run("document.querySelector('.recent button').click()")

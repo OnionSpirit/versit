@@ -5,6 +5,12 @@ import "./patch.css";
 
 export type PatchViewerProps = {
   refreshing?: boolean;
+  selectionNotice?: string;
+  hunkSelection?: {
+    disabled: boolean;
+    checked: (index: number) => boolean;
+    toggle: (index: number, count: number, checked: boolean) => void;
+  };
   patch: string;
   message: string | null;
   path: string;
@@ -37,6 +43,8 @@ function Line({ row, side }: { row: PatchLine | null; side: "old" | "new" }) {
 }
 export function PatchViewer({
   refreshing,
+  selectionNotice,
+  hunkSelection,
   patch,
   message,
   path,
@@ -120,6 +128,11 @@ export function PatchViewer({
           }
         }}
       >
+        {selectionNotice && (
+          <p className="patch-message" role="status">
+            {selectionNotice}
+          </p>
+        )}
         {message && (
           <p className="patch-message" role="status">
             {message}
@@ -142,6 +155,21 @@ export function PatchViewer({
         {model.hunks.map((hunk, i) => (
           <div key={i}>
             <div className="patch-hunk">
+              {hunkSelection && !model.multiple && !model.truncated && (
+                <input
+                  type="checkbox"
+                  aria-label={"Включить фрагмент " + (i + 1)}
+                  checked={hunkSelection.checked(i)}
+                  disabled={hunkSelection.disabled}
+                  onChange={(e) =>
+                    hunkSelection.toggle(
+                      i,
+                      model.hunks.length,
+                      e.target.checked,
+                    )
+                  }
+                />
+              )}
               {model.multiple && hunk.fileHeader + " · "}
               {hunk.header}
             </div>

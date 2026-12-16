@@ -151,7 +151,7 @@ struct Registry {
 }
 pub struct Repositories {
     registry: Mutex<Registry>,
-    updates: Mutex<()>,
+    pub(crate) updates: Mutex<()>,
     reads: Semaphore,
 }
 impl Repositories {
@@ -204,6 +204,35 @@ impl Repositories {
             .iter()
             .any(|p| p.id == id)
     }
+    pub(crate) async fn check_selection(
+        &self,
+        repo_id: &str,
+        generation: &str,
+        selections: &[versit_git_cli::commit::Selection],
+    ) -> Result<()> {
+        let registry = self.registry.lock().await;
+        let active = registry
+            .projects
+            .iter()
+            .flat_map(|p| &p.roots)
+            .find(|a| a.snapshot.repo_id == repo_id && a.snapshot.generation == generation)
+            .ok_or_else(stale)?;
+        let visible: std::collections::HashSet<_> = active
+            .snapshot
+            .status
+            .files
+            .iter()
+            .map(|f| f.id.as_str())
+            .collect();
+        if selections
+            .iter()
+            .any(|s| !visible.contains(s.file_id.as_str()))
+        {
+            return Err(stale());
+        }
+        Ok(())
+    }
+
     pub async fn with_root<T, F, Fut>(&self, repo_id: &str, operation: F) -> Result<T>
     where
         F: FnOnce(PathBuf) -> Fut,
@@ -560,6 +589,12 @@ pub async fn refresh_repository(
     project.warnings = warnings;
     Ok(project.snapshot())
 }
+#[derive(Serialize)]
+pub struct WorkingPatch {
+    #[serde(flatten)]
+    patch: Patch,
+    fingerprint: String,
+}
 #[tauri::command]
 pub async fn read_diff(
     window: tauri::WebviewWindow,
@@ -568,7 +603,7 @@ pub async fn read_diff(
     generation: String,
     file_id: String,
     layer: Layer,
-) -> Result<Patch> {
+) -> Result<WorkingPatch> {
     let owner = state.project_for_root(&repo_id).await?;
     if !crate::windows::authorized(&window, &owner) {
         return Err(stale());
@@ -606,7 +641,10 @@ pub async fn read_diff(
     {
         return Err(stale());
     }
-    Ok(result)
+    Ok(WorkingPatch {
+        fingerprint: versit_git_cli::commit::fingerprint(result.patch.as_bytes()),
+        patch: result,
+    })
 }
 #[tauri::command]
 pub async fn close_repository(state: State<'_, Repositories>, repo_id: String) -> Result<()> {

@@ -360,3 +360,19 @@ dialog summary {
   text-align: left;
   overflow-wrap: anywhere;
 }
+
+.live:not([hidden]) {
+  grid-template-columns: clamp(310px, 28vw, 390px) minmax(0, 1fr);
+}
+button.repo-name {
+  width: 100%;
+  text-align: left;
+  border-radius: 4px;
+}
+button.repo-name[aria-pressed="true"] {
+  color: var(--blue);
+}
+.patch-hunk input {
+  margin-right: 10px;
+  accent-color: var(--blue);
+}

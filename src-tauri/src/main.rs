@@ -1,3 +1,5 @@
+mod commits;
+use commits::*;
 mod history;
 mod windows;
 use history::*;
@@ -17,8 +19,14 @@ fn main() {
             Ok(())
         })
         .manage(Windows::default())
+        .manage(CommitState::default())
         .on_window_event(windows::handle)
         .invoke_handler(tauri::generate_handler![
+            commit_info,
+            commit_drafts,
+            save_commit_drafts,
+            preview_commit,
+            create_commit,
             repository_choices,
             choose_repository,
             open_repository,

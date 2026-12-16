@@ -84,3 +84,62 @@ it("distinguishes a clean tree and a repository with only untracked files", () =
   fireEvent.click(screen.getByText("Untracked Files"));
   expect(screen.getByText("a.txt")).toBeTruthy();
 });
+it("previews only checked hunks using the displayed fingerprint", async () => {
+  const { commits } = await import("../ipc/commit");
+  vi.spyOn(commits, "drafts").mockResolvedValue({
+    message: "",
+    amend: "",
+    head: null,
+  });
+  vi.spyOn(commits, "saveDrafts").mockResolvedValue();
+  vi.spyOn(commits, "info").mockResolvedValue({
+    canCommit: true,
+    reason: null,
+    message: "old",
+    files: [],
+    published: false,
+  });
+  const preview = vi
+    .spyOn(commits, "preview")
+    .mockRejectedValue(new Error("test stop"));
+  vi.spyOn(repositories, "diff").mockResolvedValue({
+    patch:
+      "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+one\n@@ -10 +10 @@\n-old\n+two\n",
+    message: null,
+    fingerprint: "version",
+  });
+  render(
+    <Workspace
+      project={{ repoId: "repo", roots: [snapshot], warnings: [] }}
+      tabId="hunk-test"
+      openHistory={() => {}}
+      update={() => {}}
+      paused={false}
+      warning=""
+      clearWarning={() => {}}
+    />,
+  );
+  const hunk = await screen.findByRole("checkbox", {
+    name: "Включить фрагмент 2",
+  });
+  fireEvent.click(hunk);
+  fireEvent.change(screen.getByRole("textbox", { name: "Сообщение коммита" }), {
+    target: { value: "Selected" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Проверить коммит" }));
+  await waitFor(() =>
+    expect(preview).toHaveBeenCalledWith(
+      snapshot,
+      { "1": { layer: "unstaged", indices: [1], patch: "version" } },
+      false,
+      "Selected",
+    ),
+  );
+  expect(
+    (
+      screen.getByRole("checkbox", {
+        name: "Включить фрагмент 1",
+      }) as HTMLInputElement
+    ).checked,
+  ).toBe(false);
+});

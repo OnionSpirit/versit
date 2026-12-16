@@ -9,6 +9,7 @@ export type Tab = {
   kind: "project" | "log" | "file";
   repoId?: string;
   path?: string;
+  oid?: string;
 };
 export type Floating = { tab: Tab; state: Record<string, unknown> };
 export const detached =

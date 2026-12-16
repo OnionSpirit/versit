@@ -16,6 +16,7 @@ pub struct Tab {
     kind: String,
     repo_id: Option<String>,
     path: Option<String>,
+    oid: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Floating {

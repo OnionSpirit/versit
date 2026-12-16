@@ -1,0 +1,70 @@
+.changelist-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 9px;
+}
+.changelist-row .file-row {
+  min-width: 0;
+  padding-left: 4px;
+  flex: 1;
+}
+.changelist-row input {
+  flex-shrink: 0;
+}
+.changelist-row select {
+  max-width: 65px;
+  font-size: 10px;
+  background: var(--base);
+  color: var(--muted);
+  border: 1px solid var(--surface);
+  border-radius: 4px;
+}
+.changelists .group > .list-settings {
+  flex: 0;
+  padding: 5px;
+  width: 24px;
+}
+.changelists .group {
+  gap: 5px;
+}
+.lists-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 5px;
+}
+.lists-toolbar button,
+.list-actions button,
+.list-editor button {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 4px;
+  border-radius: 4px;
+}
+.list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 3px 8px;
+  gap: 4px;
+  background: var(--crust);
+}
+.list-editor {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 6px;
+  gap: 5px;
+}
+.list-editor input {
+  min-width: 0;
+  width: 100%;
+  background: var(--base);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 5px;
+  border-radius: 4px;
+}
+.list-editor p {
+  color: var(--red);
+  font-size: 12px;
+  margin: 0;
+}

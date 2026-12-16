@@ -22,7 +22,11 @@ export type Snapshot = {
   files: Entry[];
 };
 export type Layer = "staged" | "unstaged" | "untracked";
-export type Patch = { patch: string; message: string | null };
+export type Patch = {
+  fingerprint?: string;
+  patch: string;
+  message: string | null;
+};
 export function errorText(error: unknown) {
   if (typeof error === "string") return error;
   return (

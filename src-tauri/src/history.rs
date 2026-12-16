@@ -3,7 +3,7 @@ use tauri::{State, WebviewWindow};
 use versit_git_cli::{Branch, Details, GitError, LogPage, LogQuery, Patch};
 type Result<T> = std::result::Result<T, GitError>;
 
-async fn check(window: &WebviewWindow, repos: &Repositories, id: &str) -> Result<()> {
+pub(crate) async fn check(window: &WebviewWindow, repos: &Repositories, id: &str) -> Result<()> {
     let owner = repos.project_for_root(id).await?;
     if !authorized(window, &owner) {
         return Err(GitError {

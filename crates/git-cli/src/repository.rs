@@ -21,9 +21,9 @@ pub struct File {
     pub old_path: Option<String>,
     pub xy: String,
     #[serde(skip)]
-    raw: Vec<u8>,
+    pub(crate) raw: Vec<u8>,
     #[serde(skip)]
-    old: Option<Vec<u8>>,
+    pub(crate) old: Option<Vec<u8>>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,7 +50,7 @@ fn note(message: &str) -> Patch {
         message: Some(message.into()),
     }
 }
-fn command(root: &Path) -> Command {
+pub(crate) fn command(root: &Path) -> Command {
     let mut c = Command::new("git");
     c.current_dir(root).args([
         "--no-pager",
@@ -65,6 +65,11 @@ fn command(root: &Path) -> Command {
             c.env_remove(name);
         }
     }
+    #[cfg(test)]
+    c.env("HOME", root)
+        .env("XDG_CONFIG_HOME", root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
     c.env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("LC_ALL", "C")

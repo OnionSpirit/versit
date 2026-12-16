@@ -72,7 +72,8 @@ function Trust({
       <p>
         Доверие распространяется на все перечисленные рабочие копии. Локальные
         настройки Git и фильтры могут запускать программы даже при просмотре
-        изменений. Открывайте только знакомые проекты.
+        изменений. При коммите Git также запускает hooks и настроенную подпись.
+        Открывайте только знакомые проекты.
       </p>
       <div>
         <button autoFocus onClick={() => decide(false)}>
@@ -146,6 +147,7 @@ export function App() {
       (other) =>
         other.projectId === next.projectId &&
         other.kind === next.kind &&
+        other.oid === next.oid &&
         other.repoId == next.repoId &&
         other.path == next.path,
     );
@@ -450,7 +452,7 @@ export function App() {
         {tab && tab.kind !== "project" && error && (
           <span role="alert">{error}</span>
         )}
-        <span>Только чтение</span>
+        <span>Локальный Git</span>
       </footer>
       {pending && <Trust choice={pending} decide={decide} />}
     </>

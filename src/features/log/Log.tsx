@@ -22,6 +22,7 @@ import "./log.css";
 type Props = {
   roots: Snapshot[];
   initialPath?: string;
+  initialOid?: string;
   initialRepo?: string;
   openHistory: (repoId: string, path: string) => void;
   tabId: string;
@@ -39,6 +40,7 @@ const colors = ["--blue", "--mauve", "--green", "--peach", "--teal", "--red"];
 export function Log({
   roots,
   initialPath,
+  initialOid,
   initialRepo,
   openHistory,
   tabId,
@@ -51,8 +53,13 @@ export function Log({
   const [query, setQuery] = useTabState<Query>(tabId, "logQuery", {
     ...empty,
     path: initialPath ?? "",
+    search: initialOid ?? "",
   });
-  const [selected, setSelected] = useTabState<string>(tabId, "logCommit", "");
+  const [selected, setSelected] = useTabState<string>(
+    tabId,
+    "logCommit",
+    initialOid ?? "",
+  );
   const [parent, setParent] = useTabState<string>(tabId, "logParent", "");
   const [fileId, setFileId] = useTabState<string>(tabId, "logFile", "");
   const [depth, setDepth] = useTabState(tabId, "pageDepth", 1);
