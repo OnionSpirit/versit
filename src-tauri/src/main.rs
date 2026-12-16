@@ -1,3 +1,5 @@
+mod merge;
+use merge::*;
 mod editor;
 mod editor_file;
 mod stash;
@@ -53,6 +55,9 @@ fn main() {
             list_stashes,
             stash_diff,
             change_stash,
+            preview_merge,
+            change_merge,
+            stage_conflict,
             list_branches,
             change_branch,
             compare_branches,

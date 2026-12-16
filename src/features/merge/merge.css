@@ -1,0 +1,59 @@
+.merge-dialog {
+  width: min(950px, 94vw);
+  max-height: 92vh;
+  padding: 18px;
+  overflow: auto;
+  font-size: 13px;
+}
+.merge-dialog header,
+.merge-actions,
+.merge-dialog fieldset {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.merge-dialog header {
+  background: none;
+  padding: 0;
+  border: 0;
+}
+.merge-dialog h2 {
+  flex: 1;
+}
+.merge-dialog p,
+.merge-dialog li,
+.merge-dialog code {
+  overflow-wrap: anywhere;
+}
+.merge-dialog p {
+  margin: 12px 0;
+}
+.merge-dialog li {
+  margin: 6px 0;
+}
+.merge-dialog fieldset {
+  border: 0;
+  padding: 0;
+}
+.merge-dialog select {
+  background: var(--mantle);
+  color: var(--text);
+  border: var(--edge);
+  padding: 8px;
+  max-width: 70vw;
+}
+.merge-dialog button:disabled {
+  opacity: 0.5;
+}
+.merge-dialog [role="alertdialog"] {
+  border: 1px solid var(--peach);
+  padding: 12px;
+  margin-top: 16px;
+}
+.merge-dialog [role="alert"] {
+  color: var(--red);
+}
+.merge-dialog button {
+  margin-right: 6px;
+}

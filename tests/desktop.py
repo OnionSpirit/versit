@@ -533,6 +533,94 @@ impl Cache {{
         request("POST", session + "/refresh", {})
         wait("document.querySelector('input[aria-label=Тёмная]')?.checked")
         print(run("return document.querySelector('footer').innerText"))
+
+        print("Testing merge, reopening saved resolution and committing real index", flush=True)
+        def other_git(*args):
+            return subprocess.check_output(["git", *args], cwd=other, env=git_env)
+        result_file = other / "nested.txt"
+        other_git("config", "user.name", "Test")
+        other_git("config", "user.email", "test@example.invalid")
+        other_git("config", "commit.gpgsign", "false")
+        other_git("switch", "-qc", "incoming")
+        result_file.write_text("incoming line\n")
+        other_git("commit", "-qam", "incoming")
+        incoming = other_git("rev-parse","HEAD").strip()
+        other_git("switch","-q","develop")
+        result_file.write_text("local line\n")
+        other_git("commit","-qam","local")
+        original = other_git("rev-parse","HEAD").strip()
+
+        def restart_other():
+            nonlocal session
+            request("DELETE", session)
+            session = None
+            caps["alwaysMatch"]["webkitgtk:browserOptions"]["args"] = [str(other)]
+            result = request("POST", "/session", {"capabilities": caps}, timeout=90)
+            session = "/session/" + result["sessionId"]
+            wait("document.querySelector('dialog[open] .primary') !== null")
+            run("document.querySelector('dialog .primary').click()")
+            wait("document.querySelector('.open-merge:enabled') !== null")
+            run("document.querySelector('.open-merge').click()")
+
+        restart_other()
+        wait("document.querySelector('.merge-source option[value=\"refs/heads/incoming\"]') !== null")
+        run("const el=document.querySelector('.merge-source');el.value='refs/heads/incoming';el.dispatchEvent(new Event('change',{bubbles:true}))")
+        wait("document.querySelector('.merge-preview:enabled') !== null")
+        run("document.querySelector('.merge-preview').click()")
+        wait("document.querySelector('.merge-start:enabled') !== null")
+        assert incoming.decode() in run("return document.querySelector('.merge-preview-details').innerText")
+        run("document.querySelector('.merge-start').click()")
+        wait("document.querySelector('.merge-resolve:enabled') !== null")
+        assert other_git("rev-parse", "MERGE_HEAD").strip() == incoming
+        assert not run("return !!document.querySelector('.merge-continue')")
+        run("document.querySelector('.merge-abort').click()")
+        wait("document.querySelector('.merge-confirm') !== null")
+        warning = run("return document.querySelector('.merge-dialog [role=alertdialog]').innerText")
+        assert "потеряны" in warning and "nested.txt" in warning
+        run("document.querySelector('.merge-dialog [role=alertdialog] button').click()")
+        wait("!document.querySelector('.merge-confirm')")
+        run("document.querySelector('.merge-resolve').click()")
+        wait("document.querySelector('.accept-theirs:enabled') !== null")
+        run("document.querySelector('.accept-theirs').focus()")
+        keys("\ue007")
+        wait("document.querySelector('.editor-save:enabled') !== null")
+        assert run("return document.querySelector('.stage-conflict').disabled")
+        run("document.querySelector('.editor-save').click()")
+        wait("document.querySelector('.stage-conflict:enabled') !== null")
+        assert result_file.read_bytes() == b"incoming line\n"
+        assert other_git("ls-files", "-u")
+        run("document.querySelector('.editor-heading button').click()")
+        wait("!document.querySelector('.file-editor')")
+        restart_other()
+        wait("document.querySelector('.merge-resolve:enabled') !== null")
+        run("document.querySelector('.merge-resolve').click()")
+        wait("document.querySelector('.stage-conflict:enabled') !== null")
+        assert "incoming line" in run("return document.querySelector('.editor-buffer .cm-content').innerText")
+        run("document.querySelector('.stage-conflict').click()")
+        wait("document.querySelector('.merge-continue:enabled') !== null && !document.querySelector('.file-editor')")
+        assert not other_git("ls-files", "-u")
+        assert other_git("show", ":nested.txt") == b"incoming line\n"
+        assert other_git("rev-parse","HEAD").strip() == original
+        run("document.querySelector('.merge-continue').click()")
+        wait("document.querySelector('.merge-confirm:enabled') !== null")
+        run("document.querySelector('.merge-confirm').click()")
+        wait("document.querySelector('.merge-source:enabled') !== null")
+        assert other_git("show","-s","--format=%P","HEAD").split() == [original,incoming]
+        assert not other_git("status","--porcelain")
+        assert not (other/".git/MERGE_HEAD").exists()
+
+        print("Testing externally applied stash without merge actions", flush=True)
+        result_file.write_text("stashed change\n")
+        other_git("stash", "push", "-m", "preserve")
+        stash_hash = other_git("rev-parse","refs/stash")
+        result_file.write_text("current change\n")
+        other_git("commit","-qam","change after stash")
+        applied = subprocess.run(["git","stash","apply"], cwd=other, env=git_env, capture_output=True)
+        assert applied.returncode != 0 and other_git("ls-files","-u")
+        run("document.querySelector('.merge-refresh').click()")
+        wait("document.querySelector('.open-merge')?.dataset.operation==='unmerged' && !!document.querySelector('.merge-resolve')")
+        assert not run("return !!document.querySelector('.merge-continue,.merge-abort')")
+        assert other_git("rev-parse","refs/stash") == stash_hash
     finally:
         try:
             if session:

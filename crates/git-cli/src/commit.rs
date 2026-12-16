@@ -175,6 +175,7 @@ pub(crate) fn check_operation(dir: &Path) -> Result<()> {
     }
     for marker in [
         "MERGE_HEAD",
+        "MERGE_AUTOSTASH",
         "REBASE_HEAD",
         "CHERRY_PICK_HEAD",
         "REVERT_HEAD",
@@ -451,12 +452,12 @@ pub async fn preview(root: &Path, request: &Request) -> Result<Preview> {
     Ok(plan(root, &dir, request).await?.preview)
 }
 
-struct Lock {
-    path: PathBuf,
-    file: fs::File,
+pub(crate) struct Lock {
+    pub(crate) path: PathBuf,
+    pub(crate) file: fs::File,
 }
 impl Lock {
-    fn new(dir: &Path) -> Result<Self> {
+    pub(crate) fn new(dir: &Path) -> Result<Self> {
         let path = dir.join("index.lock");
         let file = fs::OpenOptions::new()
             .write(true)
@@ -475,7 +476,7 @@ impl Lock {
             })?;
         Ok(Self { path, file })
     }
-    fn owned(&self) -> bool {
+    pub(crate) fn owned(&self) -> bool {
         matches!((self.path.symlink_metadata(),self.file.metadata()),(Ok(a),Ok(b)) if a.dev()==b.dev() && a.ino()==b.ino())
     }
 }

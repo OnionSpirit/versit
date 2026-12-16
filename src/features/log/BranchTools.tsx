@@ -312,10 +312,17 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
                 : "Ветка занята в другой рабочей копии."}
             </p>
           )}
+          {root.operation && root.operation.kind !== "idle" && (
+            <p className="branch-warning">
+              Перед изменением веток завершите текущую операцию Git или
+              разрешите конфликты.
+            </p>
+          )}
           <button
             className="primary branch-apply"
             disabled={
               busy ||
+              (!!root.operation && root.operation.kind !== "idle") ||
               (mode === "create" ? !oid || !name.trim() : !selected) ||
               (mode === "rename" && !name.trim()) ||
               blocked ||

@@ -1,3 +1,4 @@
+import type { MergeState } from "./merge";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 export type Choice = {
   id: string;
@@ -19,6 +20,7 @@ export type Entry = {
   xy: string;
 };
 export type Snapshot = {
+  operation?: MergeState;
   repoId: string;
   generation: string;
   path: string;

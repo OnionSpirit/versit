@@ -11,6 +11,7 @@ import {
   Archive,
   FilePenLine,
   FolderOpen,
+  GitMerge,
 } from "lucide-react";
 import {
   repositories,
@@ -26,6 +27,7 @@ import { CommitPanel } from "./commit/CommitPanel";
 import { PatchViewer } from "./PatchViewer";
 
 import { editor, type EditorFile } from "../ipc/editor";
+import { Merge } from "./merge/Merge";
 import { Stash } from "./stash/Stash";
 
 const Editor = lazy(() =>
@@ -218,6 +220,7 @@ export function Workspace({
     root: Snapshot;
     file: EditorFile;
   } | null>(null);
+  const [mergeRoot, setMergeRoot] = useState<string | null>(null);
   const [stashRoot, setStashRoot] = useState<string | null>(null);
   const [toolError, setToolError] = useState("");
   const [opening, setOpening] = useState(false);
@@ -335,6 +338,12 @@ export function Workspace({
       setLoading(false);
     }
   };
+  const mergeTarget = roots.find((r) => r.repoId === mergeRoot);
+  const pending = commitRoot.operation && commitRoot.operation.kind !== "idle";
+  async function refreshMerge() {
+    setToolError("");
+    update(await repositories.refresh(project.repoId));
+  }
   const stashTarget = roots.find((r) => r.repoId === stashRoot);
   async function showStash() {
     setToolError("");
@@ -352,7 +361,7 @@ export function Workspace({
     }
   }
   useEffect(() => {
-    if (paused || working || opening || stashRoot) return;
+    if (paused || working || opening || mergeRoot || stashRoot) return;
     const timer = setInterval(() => {
       if (!document.hidden && !inFlight.current && !reading.current)
         void refresh();
@@ -370,9 +379,24 @@ export function Workspace({
       window.removeEventListener("focus", refresh);
       window.removeEventListener("keydown", keyboard);
     };
-  }, [project.repoId, paused, working, opening, stashRoot]);
+  }, [project.repoId, paused, working, opening, mergeRoot, stashRoot]);
   return (
     <>
+      {mergeTarget && (
+        <Merge
+          root={mergeTarget}
+          key={mergeTarget.repoId}
+          errorMessage={toolError}
+          close={() => {
+            setMergeRoot(null);
+            setToolError("");
+          }}
+          refresh={refreshMerge}
+          resolve={(file) => {
+            if (!opening && !working) void edit(mergeTarget, file.id);
+          }}
+        />
+      )}
       {working && (
         <Suspense fallback={<p role="status">Открытие редактора…</p>}>
           <Editor
@@ -423,7 +447,12 @@ export function Workspace({
         {file && (
           <button
             className="edit-working"
-            disabled={busy || paused || opening || conflict(file)}
+            disabled={
+              busy ||
+              paused ||
+              opening ||
+              (conflict(file) && repo.operation?.kind === "unsupported")
+            }
             title={"Редактировать рабочий файл · " + file.path}
             aria-label="Редактировать рабочий файл"
             onClick={() => void edit(repo, file.id)}
@@ -449,6 +478,23 @@ export function Workspace({
         >
           <Archive size={16} />
           Stash
+        </button>
+        <button
+          className="open-merge"
+          data-operation={commitRoot.operation?.kind}
+          disabled={busy || paused || opening || loading}
+          title={"Слияние и конфликты · " + commitRoot.path}
+          onClick={() => {
+            setToolError("");
+            setMergeRoot(commitRoot.repoId);
+          }}
+        >
+          <GitMerge size={15} />
+          {pending
+            ? commitRoot.operation?.conflicts.length
+              ? "Конфликты"
+              : "Операция Git"
+            : "Слияние"}
         </button>
         {toolError || warning || failure ? (
           <div role="alert">
@@ -508,7 +554,12 @@ export function Workspace({
                         ? root.path.slice(roots[0].path.length + 1)
                         : root.path.split("/").pop()}
                     </strong>
-                    <small>{root.branch}</small>
+                    <small>
+                      {root.branch}
+                      {root.operation && root.operation.kind !== "idle"
+                        ? " · " + root.operation.kind
+                        : ""}
+                    </small>
                   </button>
                 )}
                 <Changelists
@@ -550,7 +601,7 @@ export function Workspace({
                 ([id]) => commitRoot.files.some((f) => f.id === id),
               ),
             )}
-            disabled={paused || loading || !!failure}
+            disabled={paused || loading || !!failure || !!pending}
             onBusy={(value) => {
               busyRef.current = value;
               setBusy(value);

@@ -150,6 +150,9 @@ async fn execute(
 pub async fn change(root: &Path, r: &Request) -> Result<()> {
     let dir = commit::git_dir(root).await?;
     commit::check_operation(&dir)?;
+    if !run(root, args(&["ls-files", "-u", "-z"])).await?.is_empty() {
+        return Err(blocked());
+    }
     let status = crate::status(root).await?;
     if status.head != r.head || status.branch != r.branch {
         return Err(invalid());

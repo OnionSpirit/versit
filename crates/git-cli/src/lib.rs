@@ -127,6 +127,8 @@ pub use history::*;
 
 pub mod branches;
 pub mod commit;
+pub mod conflicts;
+pub mod merge;
 mod prepare;
 pub mod stash;
 

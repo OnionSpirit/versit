@@ -108,6 +108,7 @@ pub struct Snapshot {
     pub path: String,
     #[serde(flatten)]
     pub status: Status,
+    pub operation: versit_git_cli::merge::State,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -236,20 +237,26 @@ impl Repositories {
         Ok(())
     }
 
-    pub(crate) async fn working_path(
+    pub(crate) async fn working_file(
         &self,
         repo_id: &str,
         generation: &str,
         file_id: &str,
-    ) -> Result<PathBuf> {
+    ) -> Result<(versit_git_cli::File, versit_git_cli::merge::State)> {
         let registry = self.registry.lock().await;
         registry
             .projects
             .iter()
             .flat_map(|p| &p.roots)
             .find(|a| a.snapshot.repo_id == repo_id && a.snapshot.generation == generation)
-            .and_then(|a| a.snapshot.status.files.iter().find(|f| f.id == file_id))
-            .map(|f| f.relative_path().to_path_buf())
+            .and_then(|a| {
+                a.snapshot
+                    .status
+                    .files
+                    .iter()
+                    .find(|f| f.id == file_id)
+                    .map(|file| (file.clone(), a.snapshot.operation.clone()))
+            })
             .ok_or_else(stale)
     }
     pub async fn with_root<T, F, Fut>(&self, repo_id: &str, operation: F) -> Result<T>
@@ -458,6 +465,18 @@ async fn read_active(root: Root, id: String, all: &[Root]) -> Result<Active> {
     root.check()?;
     let mut status = versit_git_cli::status(&root.path).await?;
     root.check()?;
+    let operation = versit_git_cli::merge::state_for_status(&root.path, &status).await
+        .unwrap_or_else(|_| versit_git_cli::merge::State {
+            kind: "unsupported".into(),
+            head: status.head.clone(),
+            other: None,
+            token: String::new(),
+            can_abort: false,
+            can_continue: false,
+            conflicts: vec![],
+            diagnostic: Some("Не удалось безопасно определить состояние Git. Проверьте git status и блокировки, затем обновите проект.".into()),
+        });
+    root.check()?;
     // A nested repository is represented by its own snapshot.
     status.files.retain(|file| {
         if file.xy != "??" {
@@ -481,6 +500,7 @@ async fn read_active(root: Root, id: String, all: &[Root]) -> Result<Active> {
             generation: next_id(),
             path: root.path.to_string_lossy().into_owned(),
             status,
+            operation,
         },
         root,
     })
@@ -622,7 +642,9 @@ impl Repositories {
             // not expire a dialog in another window. Writes still verify Git.
             for root in &mut roots {
                 if let Some(old) = project.roots.iter().find(|old| {
-                    old.root == root.root && old.snapshot.status == root.snapshot.status
+                    old.root == root.root
+                        && old.snapshot.status == root.snapshot.status
+                        && old.snapshot.operation == root.snapshot.operation
                 }) {
                     root.snapshot
                         .generation

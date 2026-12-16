@@ -187,6 +187,17 @@ impl Drop for ReadLease<'_> {
         }
     }
 }
+pub fn verified_bytes(root: &Path, relative: &Path, expected: &str) -> Result<Vec<u8>> {
+    let source = open(root, relative)?;
+    if version(&source)? != expected {
+        return Err(stale());
+    }
+    if buffer(&source)?.read_only.is_some() {
+        return Err(failure());
+    }
+    Ok(source.bytes)
+}
+
 pub fn read(root: &Path, relative: &Path) -> Result<Buffer> {
     buffer(&open(root, relative)?)
 }

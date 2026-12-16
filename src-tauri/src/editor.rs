@@ -15,7 +15,7 @@ use std::{
 };
 use tauri::{State, WebviewWindow};
 use tokio::sync::oneshot;
-use versit_git_cli::GitError;
+use versit_git_cli::{GitError, conflicts, merge};
 type Result<T> = std::result::Result<T, GitError>;
 fn unavailable() -> GitError {
     GitError {
@@ -30,11 +30,52 @@ fn outside() -> GitError {
     }
 }
 #[derive(Clone)]
+struct Resolution {
+    file: versit_git_cli::File,
+    operation: merge::State,
+    token: Option<String>,
+}
+impl Resolution {
+    async fn checked(&self, root: &Path) -> Result<conflicts::Conflict> {
+        let now = merge::state(root).await?;
+        if now.kind != self.operation.kind
+            || now.head != self.operation.head
+            || now.other != self.operation.other
+            || matches!(now.kind.as_str(), "unsupported" | "idle")
+            || (self.token.is_none() && now.token != self.operation.token)
+        {
+            return Err(changed());
+        }
+        let sides = conflicts::read(root, &self.file).await?;
+        if self
+            .token
+            .as_ref()
+            .is_some_and(|token| token != &sides.token)
+        {
+            return Err(changed());
+        }
+        if let Some(message) = sides.diagnostic {
+            return Err(GitError {
+                code: "externalResolution",
+                message,
+            });
+        }
+        Ok(sides)
+    }
+}
+fn changed() -> GitError {
+    GitError {
+        code: "staleConflict",
+        message: "Состояние операции или стороны конфликта изменились. Скопируйте нужные правки и откройте конфликт заново.",
+    }
+}
+#[derive(Clone)]
 struct Session {
     id: String,
     project: String,
     repo: String,
     relative: PathBuf,
+    resolution: Option<Resolution>,
 }
 #[derive(Default)]
 pub struct Editors(Mutex<HashMap<String, Session>>);
@@ -73,6 +114,7 @@ pub struct Document {
     path: String,
     #[serde(flatten)]
     buffer: Buffer,
+    conflict: Option<conflicts::Conflict>,
 }
 async fn choose(window: &WebviewWindow, folder: &Path, program: bool) -> Result<Option<PathBuf>> {
     let (send, recv) = oneshot::channel();
@@ -140,6 +182,10 @@ async fn document(
 ) -> Result<Document> {
     repos
         .with_root(&session.repo, |root| async move {
+            let conflict = match &session.resolution {
+                Some(resolution) => Some(resolution.checked(&root).await?),
+                None => None,
+            };
             tokio::task::spawn_blocking(move || {
                 check_path(&root, &session.relative)?;
                 let buffer = match save {
@@ -152,6 +198,7 @@ async fn document(
                     id: session.id,
                     path: session.relative.to_string_lossy().into_owned(),
                     buffer,
+                    conflict,
                 })
             })
             .await
@@ -170,8 +217,18 @@ pub async fn open_working_file(
 ) -> Result<Option<Document>> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     check(&window, &repos, &repo_id).await?;
+    let mut resolution = None;
     let relative = if let Some(file) = file_id {
-        repos.working_path(&repo_id, &generation, &file).await?
+        let (file, operation) = repos.working_file(&repo_id, &generation, &file).await?;
+        let relative = file.relative_path().to_path_buf();
+        if file.xy.contains('U') || matches!(file.xy.as_str(), "AA" | "DD") {
+            resolution = Some(Resolution {
+                file,
+                operation,
+                token: None,
+            });
+        }
+        relative
     } else {
         let root = repos
             .with_root(&repo_id, |path| async move { Ok(path) })
@@ -186,13 +243,17 @@ pub async fn open_working_file(
     };
     let _guard = repos.updates.lock().await;
     check(&window, &repos, &repo_id).await?;
-    let session = Session {
+    let mut session = Session {
+        resolution,
         id: NEXT.fetch_add(1, Ordering::Relaxed).to_string(),
         project: repos.project_for_root(&repo_id).await?,
         repo: repo_id,
         relative,
     };
     let result = document(&repos, session.clone(), None).await?;
+    if let (Some(resolution), Some(sides)) = (&mut session.resolution, &result.conflict) {
+        resolution.token = Some(sides.token.clone());
+    }
     let mut active = editors.0.lock().unwrap();
     if active.contains_key(window.label()) {
         return Err(unavailable());
@@ -276,4 +337,35 @@ pub fn close_working_file(
     }
     active.remove(window.label());
     Ok(())
+}
+
+#[tauri::command]
+pub async fn stage_conflict(
+    window: WebviewWindow,
+    repos: State<'_, Repositories>,
+    editors: State<'_, Editors>,
+    repo_id: String,
+    id: String,
+    version: String,
+) -> Result<()> {
+    check(&window, &repos, &repo_id).await?;
+    let _guard = repos.updates.lock().await;
+    check(&window, &repos, &repo_id).await?;
+    let session = editors.get(&window, &repo_id, &id)?;
+    let resolution = session.resolution.ok_or_else(unavailable)?;
+    let result = repos
+        .with_root(&repo_id, |path| async move {
+            let sides = resolution.checked(&path).await?;
+            let root = path.clone();
+            let bytes = tokio::task::spawn_blocking(move || {
+                check_path(&root, &session.relative)?;
+                editor_file::verified_bytes(&root, &session.relative, &version)
+            })
+            .await
+            .map_err(|_| unavailable())??;
+            conflicts::stage(&path, &resolution.file, &sides.token, &bytes).await
+        })
+        .await;
+    let refreshed = crate::merge::refresh(&window, &repos, &session.project).await;
+    result.and(refreshed)
 }

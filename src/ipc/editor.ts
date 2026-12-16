@@ -1,7 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Snapshot } from "./repository";
 
+type Side = { oid: string; text: string };
+export type Sides = { base: Side; ours: Side; theirs: Side; token: string };
 export type EditorFile = {
+  conflict?: Sides | null;
   id: string;
   path: string;
   text: string;
@@ -28,6 +31,11 @@ export const editor = {
       ...session(root, file),
       version: file.version,
       text,
+    }),
+  stage: (root: Snapshot, file: EditorFile) =>
+    invoke<void>("stage_conflict", {
+      ...session(root, file),
+      version: file.version,
     }),
   external: (root: Snapshot, file: EditorFile) =>
     invoke<boolean>("external_editor", session(root, file)),

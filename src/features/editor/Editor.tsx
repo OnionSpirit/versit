@@ -14,6 +14,7 @@ import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
 import { editor, type EditorFile } from "../../ipc/editor";
 import { errorText, type Snapshot } from "../../ipc/repository";
+import { ConflictPanel } from "./ConflictPanel";
 import "./editor.css";
 function language(path: string) {
   const ext = path.split(".").pop()?.toLowerCase();
@@ -225,6 +226,37 @@ export function Editor({
       if (live.current) setBusy(false);
     }
   }
+  async function stage() {
+    const instance = view.current;
+    if (
+      !instance ||
+      flight.current ||
+      base.readOnly ||
+      conflict ||
+      instance.state.doc.toString() !== base.text
+    )
+      return;
+    flight.current = true;
+    setBusy(true);
+    setError("");
+    instance.dispatch({
+      effects: readOnly.current.reconfigure(EditorState.readOnly.of(true)),
+    });
+    try {
+      await editor.stage(root, base);
+      if (live.current) close();
+    } catch (e) {
+      if (live.current) {
+        instance.dispatch({
+          effects: readOnly.current.reconfigure(EditorState.readOnly.of(false)),
+        });
+        setError(errorText(e));
+      }
+    } finally {
+      flight.current = false;
+      if (live.current) setBusy(false);
+    }
+  }
   function requestClose() {
     if (flight.current) return;
     if (text !== base.text) setDiscard(true);
@@ -300,6 +332,21 @@ export function Editor({
         >
           Сохранить
         </button>
+        {base.conflict && (
+          <button
+            className="stage-conflict"
+            disabled={
+              busy ||
+              !!base.readOnly ||
+              text !== base.text ||
+              conflict ||
+              /^(?:<{7,}|>{7,}|={7,}|\|{7,})/m.test(text)
+            }
+            onClick={() => void stage()}
+          >
+            Отметить решённым
+          </button>
+        )}
       </div>
       {base.readOnly && <p role="status">{base.readOnly}</p>}
       {error && <p role="alert">{error}</p>}
@@ -319,6 +366,29 @@ export function Editor({
             Продолжить редактирование
           </button>
         </div>
+      )}
+      {base.conflict && (
+        <ConflictPanel
+          sides={base.conflict}
+          state={root.operation}
+          text={text}
+          disabled={busy || !!base.readOnly}
+          accept={(block, insert) => {
+            const instance = view.current;
+            if (
+              !instance ||
+              flight.current ||
+              instance.state.doc.toString() !== text
+            )
+              return;
+            instance.dispatch({
+              changes: { from: block.from, to: block.to, insert },
+              selection: { anchor: block.from },
+              scrollIntoView: true,
+            });
+            instance.focus();
+          }}
+        />
       )}
       <div ref={host} className="editor-buffer" />
       {disk && (

@@ -66,3 +66,40 @@
   background: var(--mantle);
   font: 13px/1.6 monospace;
 }
+.file-editor:has(.conflict-panel) {
+  overflow: auto;
+}
+.file-editor:has(.conflict-panel) .editor-buffer {
+  height: 32vh;
+}
+.conflict-panel .block-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.conflict-panel details[open] {
+  width: 100%;
+}
+.conflict-panel .conflict-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 8px 0;
+}
+.conflict-panel pre {
+  font: 13px/1.5 monospace;
+  background: var(--mantle);
+  padding: 8px;
+  overflow: auto;
+  height: 15vh;
+  white-space: pre;
+  margin: 5px 0;
+}
+.conflict-panel button {
+  color: var(--blue);
+  background: var(--mantle);
+}
+.conflict-panel small {
+  color: var(--muted);
+}

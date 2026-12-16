@@ -27,6 +27,7 @@ export function Stash({ root, close, refresh }: Props) {
   const tracked = root.files.filter((f) => f.xy !== "??").length;
   const untracked = root.files.length - tracked;
   const blocked =
+    (!!root.operation && root.operation.kind !== "idle") ||
     !root.head ||
     root.files.some((f) => f.xy.includes("U") || ["AA", "DD"].includes(f.xy));
   useEffect(() => {
@@ -93,7 +94,7 @@ export function Stash({ root, close, refresh }: Props) {
         setNotice(
           "Конфликт при применении. Запись " +
             hash +
-            " сохранена. Разрешите конфликты во внешнем редакторе и проверьте индекс Git.",
+            " сохранена. Откройте «Конфликты» на панели изменений и проверьте индекс Git.",
         );
       } else setNotice("Изменения применены. Запись " + hash + " сохранена.");
     } catch (e) {
@@ -170,7 +171,7 @@ export function Stash({ root, close, refresh }: Props) {
       {blocked && (
         <p className="stash-warning">
           {root.head
-            ? "Есть нерешённые конфликты. Сначала завершите их разрешение в Git."
+            ? "Сначала завершите текущую операцию Git или разрешите конфликты."
             : "Для stash нужен первый коммит."}
         </p>
       )}
