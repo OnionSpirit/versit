@@ -261,9 +261,12 @@ impl Cache {{
         wait("document.querySelector('.branch-tools') === null")
 
     def close_project():
+        wait("document.querySelector('.project-menu-trigger:enabled') !== null")
         run("document.querySelector('.project-menu-trigger').click()")
-        wait("document.querySelector('.project-menu-list') !== null")
-        run("Array.from(document.querySelectorAll('.project-menu-list button')).find(el=>el.innerText==='Close Project').click()")
+        action = ".project-menu-actions button[data-project-path=close]:enabled"
+        wait(f"document.querySelector('{action}') !== null")
+        assert run(f"return document.querySelector('{action} .menu-text')?.textContent") == "Close Project"
+        run(f"document.querySelector('{action}').click()")
 
     def switch_original():
         run("document.querySelector('.branch-tools-open').click()")
