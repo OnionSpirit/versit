@@ -1,36 +1,41 @@
 # Versit
 
-[Русский](README.ru.md)
+## Quick start · [Русский](README.ru.md)
 
-Versit is a desktop Git client for Linux with a [Windows x64 preview](#windows-x64-preview) built with Rust, Tokio, Tauri 2 and React. It supports working-copy changes, history, partial commits and Amend, branches, small file edits, stash, merge/conflicts and remote synchronization. The [UI roadmap](VERSIT_UI_ROADMAP.md) is in progress. Its unchecked requirements describe planned work. Shared UI rules are recorded in the [design system](docs/ui-design-system.md).
-
-## Quick start
-
-Open a terminal in the Versit project folder. Use Node.js 26 and pnpm 12.29.0. Each command installs the project dependencies and starts Versit.
-
-### macOS
+**Already in the Versit folder on Linux or Windows?** Paste both lines into your terminal.
 
 ```sh
-pnpm demo
+pnpm install --frozen-lockfile
+pnpm tauri dev
 ```
 
-Opens the browser demo with sample data. The native macOS app and access to local repositories are not available yet.
+**First run** — copy one command for your system. It downloads the project into a new `versit` folder, installs dependencies and launches the app.
 
 ### Linux
 
 ```sh
-pnpm start
+git clone --depth 1 https://github.com/OnionSpirit/versit.git && cd versit && pnpm start
 ```
 
-Opens the desktop app. [Linux prerequisites](#linux-development-and-verification)
-
-### Windows x64
+### Windows x64 · PowerShell
 
 ```powershell
-pnpm start
+cmd /c "git clone --depth 1 https://github.com/OnionSpirit/versit.git && cd versit && pnpm start"
 ```
 
-Opens the desktop preview. [Windows prerequisites and limitations](#windows-x64-preview)
+### macOS · browser demo
+
+```sh
+git clone --depth 1 https://github.com/OnionSpirit/versit.git && cd versit && pnpm demo
+```
+
+To run again from the `versit` folder, use `pnpm start` on Linux and Windows or `pnpm demo` on macOS. The demo uses sample data without accessing local repositories.
+
+You need Git, Node.js 26 and pnpm 12.29.0. For the desktop app, also install Rust and the system dependencies for [Linux](#linux-development-and-verification) or [Windows](#windows-x64-preview).
+
+## About Versit
+
+Versit is a desktop Git client for Linux with a [Windows x64 preview](#windows-x64-preview) built with Rust, Tokio, Tauri 2 and React. It supports working-copy changes, history, partial commits and Amend, branches, small file edits, stash, merge/conflicts and remote synchronization. The [UI roadmap](VERSIT_UI_ROADMAP.md) is in progress. Its unchecked requirements describe planned work. Shared UI rules are recorded in the [design system](docs/ui-design-system.md).
 
 ## Projects and navigation
 
