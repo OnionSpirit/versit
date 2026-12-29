@@ -1,4 +1,5 @@
 .real-diff {
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 .real-diff .diffbar > strong {
@@ -17,27 +18,59 @@
   opacity: 0.4;
   cursor: default;
 }
+.unified-hunk {
+  position: relative;
+}
+.unified-hunk::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  top: calc(0.5lh + 4px);
+  bottom: calc(0.5lh - 1px);
+  left: 9px;
+  border-left: 2px solid var(--accent);
+}
+.unified-hunk .line {
+  padding-left: 20px;
+}
+.unified-hunk > .patch-hunk {
+  padding-left: 30px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
 .patch-hunk {
   background: var(--mantle);
   color: var(--muted);
   padding: 5px 12px;
-  border-top: var(--edge);
-  border-bottom: var(--edge);
+
   overflow-wrap: anywhere;
 }
 .patch-message {
   padding: 16px;
   margin: 0;
   color: var(--muted);
-  font: 13px/1.6 system-ui;
+  font: var(--ui-size)/1.6 var(--app-font);
   overflow-wrap: anywhere;
 }
 .patch-message pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 12px/1.6 monospace;
+  font: var(--ui-size)/1.6 var(--app-font);
 }
 .patch-note {
   color: var(--muted);
   font-style: italic;
+}
+.real-diff .diffbar {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+@media (max-width: 900px) {
+  .real-diff .diffbar {
+    padding-inline: 7px;
+    gap: 6px;
+  }
+  .real-diff .views button {
+    padding-inline: 5px;
+  }
 }

@@ -1,0 +1,47 @@
+.virtual-commit-gap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  overflow: clip;
+  pointer-events: none;
+  user-select: none;
+}
+.virtual-commit-motion {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  height: min(100%, calc(var(--virtual-viewport) + 68px));
+  --virtual-bar: color-mix(in srgb, var(--muted) 24%, transparent);
+  background: linear-gradient(
+    to right,
+    transparent 8%,
+    var(--virtual-bar) 8% 12%,
+    transparent 12% 18%,
+    var(--virtual-bar) 18% 63%,
+    transparent 63% 74%,
+    var(--virtual-bar) 74% 89%,
+    transparent 89%
+  );
+  /* The animated paint stays bounded to the viewport in long histories. */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0 10px,
+    black 13px 21px,
+    transparent 24px 34px
+  );
+  mask-size: 100% 34px;
+  mask-repeat: repeat-y;
+  filter: blur(3px);
+  opacity: 0.6;
+  animation: virtual-commit-drift 900ms linear infinite;
+}
+@keyframes virtual-commit-drift {
+  to {
+    mask-position: 0 34px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .virtual-commit-motion {
+    animation: none;
+  }
+}

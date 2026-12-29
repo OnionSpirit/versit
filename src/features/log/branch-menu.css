@@ -1,0 +1,275 @@
+.branch-picker {
+  padding: 6px 9px;
+  border-radius: var(--radius-medium);
+}
+.live-header .branch-picker:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.live-header .branch-picker[aria-expanded="true"]:focus-visible {
+  box-shadow: none;
+}
+dialog.branch-menu {
+  position: fixed;
+  z-index: 40;
+  inset: auto;
+  margin: 0;
+  width: min(330px, calc(100vw - 32px));
+  max-height: calc(100vh - 100px);
+  padding: var(--menu-inset);
+  border-radius: var(--island-radius);
+  box-shadow: var(--menu-shadow);
+  overflow: visible;
+}
+.live-header .branch.branch-picker {
+  max-width: min(220px, 24vw);
+}
+dialog.branch-menu[open] {
+  display: flex;
+  flex-direction: column;
+}
+.branch-menu::backdrop {
+  background: transparent;
+}
+/* WebKitGTK paints the overlay scrollbar and its outline above this menu. */
+#root:has(> .live-header .branch-menu[open]) .changes-panel .tree {
+  scrollbar-width: none;
+}
+.branch-menu .branch-menu-search {
+  margin: 0;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--menu-radius);
+  background: var(--mantle);
+  margin-bottom: var(--tracking-inset, var(--menu-inset));
+}
+.branch-menu-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 6px;
+}
+.branch-menu-search button {
+  padding: 5px;
+}
+.branch-menu .branch-menu-roots {
+  display: block;
+  margin: 0;
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.branch-menu-roots section {
+  padding: 8px 0;
+}
+.branch-menu-roots section + section {
+  border-top: var(--edge);
+}
+.branch-menu .branch-menu-root {
+  --menu-columns: minmax(0, 1fr) 12px;
+  padding: 0 var(--menu-gap);
+  text-align: left;
+}
+.branch-menu-root[aria-expanded="true"] {
+  background: var(--active);
+}
+.branch-menu .branch-menu-row {
+  --menu-columns: minmax(0, 1fr) repeat(3, var(--menu-action-width));
+  gap: 0;
+}
+.branch-menu .branch-menu-item {
+  --menu-columns: 16px minmax(0, 1fr) minmax(0, 28%);
+  padding: 0 var(--menu-gap);
+  text-align: left;
+  font-size: var(--ui-size);
+}
+.branch-menu-item:disabled {
+  opacity: 0.7;
+}
+.branch-menu p {
+  font-size: var(--ui-small);
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.branch-menu [role="alert"] {
+  color: var(--negative);
+}
+.branch-menu .remote-checkout {
+  padding: 8px;
+  border-bottom: var(--edge);
+}
+.remote-checkout label {
+  display: grid;
+  gap: 6px;
+  font-size: var(--ui-size);
+}
+.remote-checkout input {
+  width: 100%;
+  padding: 6px;
+  color: var(--text);
+  background: var(--mantle);
+  border: var(--edge);
+}
+.remote-checkout > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.remote-checkout button {
+  font-size: var(--ui-size);
+}
+.branch-menu-row .branch-row-action {
+  flex-shrink: 0;
+  padding: 7px;
+  color: var(--muted);
+}
+.branch-menu-row .branch-row-action[aria-pressed="true"] {
+  color: var(--yellow);
+}
+
+.tracked-repositories {
+  padding: var(--menu-inset);
+  background: var(--active);
+  border-radius: var(--menu-radius);
+}
+.tracked-heading {
+  color: var(--accent);
+  font-size: inherit;
+  margin: 0.6em 0.4em;
+}
+.repository-tracking-row {
+  --menu-columns: var(--menu-action-width) minmax(0, 1fr);
+  gap: 0;
+  color: var(--accent);
+}
+.repository-tracking-row > button:not(.branch-menu-root) {
+  justify-content: center;
+  padding: 0.4em;
+}
+.repository-tracking-row > .menu-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: 0.5em;
+}
+.repository-tracking-row .tracking-root-slot {
+  font-size: var(--ui-small);
+  padding: 0;
+  text-align: center;
+}
+.stopped-repository {
+  position: relative;
+  isolation: isolate;
+  color: var(--text);
+}
+.stopped-repository::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: var(--menu-radius);
+  background: repeating-linear-gradient(
+    135deg,
+    transparent,
+    transparent 0.5em,
+    var(--base) 0.5em,
+    var(--base) 0.7em
+  );
+  color: var(--muted);
+}
+.stopped-repository:has(+ .stopped-repository)::before {
+  border-bottom: none;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.stopped-repository + .stopped-repository::before {
+  border-top: none;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.tracked-repositories + .known-repositories {
+  margin-top: var(--tracking-inset, var(--menu-gap));
+  border-top: var(--edge);
+}
+.known-repositories h3 {
+  color: var(--muted);
+  font-size: inherit;
+  margin: 0.6em 0.4em;
+}
+.known-repositories {
+  padding-inline: var(--menu-inset);
+}
+.known-repositories .repository-tracking-row {
+  color: var(--muted);
+}
+.create-branch-tile {
+  width: min(360px, calc(100vw - 32px));
+  padding: 24px;
+}
+.create-branch-tile label {
+  display: grid;
+  gap: 12px;
+}
+.create-branch-tile input {
+  min-width: 0;
+  width: 100%;
+}
+.create-branch-tile form > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+/* The repository rail opens the same branch list as a tracking submenu. */
+dialog.branch-menu.repository-branches-menu {
+  width: min(390px, 42vw);
+  max-height: calc(100vh - 16px);
+  background: var(--base);
+  border: var(--edge);
+}
+
+.repository-tracking-row[data-selected="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 0;
+  &:not([data-selected="true"] + *) {
+    border-top-left-radius: var(--menu-radius);
+    border-top-right-radius: var(--menu-radius);
+  }
+  &:not(:has(+ [data-selected="true"])) {
+    border-bottom-left-radius: var(--menu-radius);
+    border-bottom-right-radius: var(--menu-radius);
+  }
+}
+.repository-tracking-row[data-selected="true"]
+  button:is(:hover, [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--text) 16%, var(--accent));
+  border-radius: var(--menu-radius);
+}
+.repository-tracking-row[data-selected="true"] :focus-visible {
+  outline-color: var(--on-accent);
+}
+.stopped-repository[data-selected="true"]::before {
+  opacity: 0.12;
+}
+.repository-selection-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 0 0 var(--menu-inset);
+  flex: none;
+  color: var(--muted);
+  font-size: var(--ui-small);
+}
+.repository-selection-tools button {
+  padding: 5px 7px;
+  color: var(--accent);
+  font-size: inherit;
+}

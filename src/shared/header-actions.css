@@ -1,0 +1,106 @@
+.header-action-label {
+  white-space: nowrap;
+}
+.header-action-label[hidden] {
+  display: none;
+}
+.live-header .header-actions-measure {
+  left: 0;
+  top: 0;
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  display: flex;
+  width: max-content;
+  height: 0;
+  overflow: hidden;
+  align-items: center;
+  gap: inherit;
+  padding: inherit;
+  flex: none;
+}
+.header-actions-measure svg,
+.common-action > svg {
+  flex: none;
+}
+
+.live-header [data-header-action] {
+  gap: 8px;
+  position: relative;
+  flex: none;
+}
+:root body .live-header [data-header-action][aria-pressed="true"] {
+  --hint-fill: var(--active);
+  background: var(--active);
+  color: var(--accent);
+}
+:root body .live-header [data-header-action][aria-pressed="true"] > svg {
+  color: var(--accent);
+}
+@media (max-width: 1300px) {
+  .diff-window .live-header [data-header-action] {
+    gap: 4px;
+  }
+}
+
+.live-header {
+  --action-height: 34px;
+}
+:root
+  .live-header
+  :is(.project-menu-trigger, .branch-picker, [data-header-action]) {
+  font: 400 var(--ui-size)/20px var(--app-font);
+  height: var(--action-height);
+  align-items: center;
+  padding-block: 0;
+}
+:root .live-header [data-header-labels="compact"] {
+  width: var(--action-height);
+  justify-content: center;
+}
+
+/* Align menus, workspace tabs and Settings with the brand and controls. */
+.live-header:has(> .common-action) {
+  --tab-height: calc(var(--header-height) - 6px);
+  --button-inset: 14px;
+  --tab-overhang: 10px;
+  padding-top: calc(var(--header-height) - var(--tab-height));
+  gap: 12px;
+}
+:root .live-header :is(.project-menu-trigger, .branch-picker, .common-action) {
+  padding-inline: var(--button-inset, 14px);
+  gap: 8px;
+}
+.live-header:has(> .common-action) > .header-divider {
+  box-sizing: content-box;
+  padding-inline: 4px;
+  background-clip: content-box;
+}
+.live-header:has(> .common-action) > .project-menu {
+  padding-left: 4px;
+}
+/* Expand into the gaps on both sides. The margin box and the center
+   of the label stay fixed, even while a menu and a workspace are open. */
+:root .live-header > .common-action[aria-pressed="true"],
+:root
+  .live-header:has(> .common-action)
+  :is(.project-menu-trigger, .branch-picker)[aria-expanded="true"] {
+  --action-height: var(--tab-height);
+  --extra-inset: var(--tab-overhang);
+  margin-inline: calc(-1 * var(--extra-inset));
+  padding-inline: calc(var(--button-inset) + var(--extra-inset));
+}
+:root .live-header .project-menu-trigger[aria-expanded="true"] {
+  max-width: calc(100% + 2 * var(--extra-inset));
+}
+:root .live-header > .common-action[data-header-labels="compact"] {
+  width: calc(18px + 2 * (var(--button-inset) + var(--extra-inset, 0px)));
+}
+.live-header .branch-picker {
+  flex: none;
+}
+@media (max-width: 930px) {
+  .live-header:has(> .common-action) {
+    gap: var(--tab-overhang);
+  }
+}

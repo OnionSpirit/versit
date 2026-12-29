@@ -7,7 +7,7 @@ import {
   waitFor,
   act,
 } from "@testing-library/react";
-import { Workspace } from "./Workspace";
+import { ChangesPreview, Workspace } from "./Workspace";
 import { repositories, type Snapshot, type Patch } from "../ipc/repository";
 afterEach(() => {
   cleanup();
@@ -30,8 +30,6 @@ const view = (repo: Snapshot) => (
     openHistory={() => {}}
     update={() => {}}
     paused={false}
-    warning=""
-    clearWarning={() => {}}
   />
 );
 const patch = (content: string) => ({
@@ -69,7 +67,7 @@ it("hides the old patch when HEAD changes and flags a same-branch refresh", asyn
   const { rerender } = render(view(snapshot));
   await screen.findByText("branch one");
   rerender(view({ ...snapshot, generation: "2" }));
-  expect(screen.getByText("Обновление…")).toBeTruthy();
+  expect(screen.getByText("Refreshing…")).toBeTruthy();
   rerender(
     view({ ...snapshot, generation: "3", branch: "other", head: "def" }),
   );
@@ -78,7 +76,7 @@ it("hides the old patch when HEAD changes and flags a same-branch refresh", asyn
 });
 it("distinguishes a clean tree and a repository with only untracked files", () => {
   const { rerender } = render(view({ ...snapshot, files: [] }));
-  expect(screen.getByText("Рабочая копия чистая")).toBeTruthy();
+  expect(screen.getByText("Working tree clean")).toBeTruthy();
   rerender(view({ ...snapshot, files: [{ ...first, xy: "??" }] }));
   expect(screen.queryByText("a.txt")).toBeNull();
   fireEvent.click(screen.getByText("Untracked Files"));
@@ -115,31 +113,84 @@ it("previews only checked hunks using the displayed fingerprint", async () => {
       openHistory={() => {}}
       update={() => {}}
       paused={false}
-      warning=""
-      clearWarning={() => {}}
     />,
   );
   const hunk = await screen.findByRole("checkbox", {
-    name: "Включить фрагмент 2",
+    name: "Include hunk 2",
   });
   fireEvent.click(hunk);
-  fireEvent.change(screen.getByRole("textbox", { name: "Сообщение коммита" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "Commit message" }), {
     target: { value: "Selected" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Проверить коммит" }));
+  fireEvent.click(screen.getByRole("button", { name: "Commit" }));
   await waitFor(() =>
     expect(preview).toHaveBeenCalledWith(
       snapshot,
       { "1": { layer: "unstaged", indices: [1], patch: "version" } },
       false,
       "Selected",
+      false,
     ),
   );
   expect(
     (
       screen.getByRole("checkbox", {
-        name: "Включить фрагмент 1",
+        name: "Include hunk 1",
       }) as HTMLInputElement
     ).checked,
   ).toBe(false);
+});
+
+it("preserves checked hunks while expanding full context and returning to changed sections", async () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
+  try {
+    vi.spyOn(repositories, "diff").mockResolvedValue({
+      patch: "@@ -1 +1 @@\n-old\n+new\n",
+      message: null,
+      fingerprint: "version",
+    });
+    const onHunk = vi.fn();
+    render(
+      <ChangesPreview
+        projectId="project"
+        onError={vi.fn()}
+        reading={{ current: false }}
+        repo={snapshot}
+        file={first}
+        layer="unstaged"
+        selection={{ layer: "unstaged", indices: [0], patch: "version" }}
+        onHunk={onHunk}
+        disabled={false}
+      />,
+    );
+    expect(
+      ((await screen.findByLabelText("Include hunk 1")) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    fireEvent.click(screen.getByLabelText("Show Full File"));
+    await waitFor(() =>
+      expect(repositories.diff).toHaveBeenLastCalledWith(
+        snapshot,
+        first.id,
+        "unstaged",
+        true,
+      ),
+    );
+    expect(screen.queryByLabelText("Include hunk 1")).toBeNull();
+    expect(
+      screen.getByText(/Full file view preserves your selection/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Show Full File"));
+    expect(
+      ((await screen.findByLabelText("Include hunk 1")) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    expect(onHunk).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

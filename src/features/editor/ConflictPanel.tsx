@@ -1,3 +1,4 @@
+import { Tooltip } from "../../shared/Tooltip";
 import { useMemo, useState } from "react";
 import type { Sides } from "../../ipc/editor";
 import type { MergeState } from "../../ipc/merge";
@@ -22,43 +23,47 @@ export function ConflictPanel({
   const current = found[index];
   const rebase = state?.kind === "rebase";
   const ours = rebase
-    ? "База rebase"
+    ? "Rebase base"
     : state?.kind === "unmerged"
-      ? "Стадия 2"
+      ? "Stage 2"
       : "HEAD";
   const theirs = rebase
-    ? "Применяемый коммит"
+    ? "Replayed commit"
     : state?.kind === "revert"
-      ? "Родитель отменяемого коммита"
+      ? "Parent of reverted commit"
       : state?.kind === "unmerged"
-        ? "Стадия 3"
-        : "Входящие изменения";
+        ? "Stage 3"
+        : "Incoming changes";
   const [whole, setWhole] = useState(false);
   return (
     <section className="conflict-panel">
       <div className="block-tools">
         {current ? (
           <>
-            <button
-              aria-label="Предыдущий конфликт"
-              disabled={index <= 0}
-              onClick={() => setSelected(index - 1)}
-            >
-              ↑
-            </button>
+            <Tooltip inline label="Previous conflict">
+              <button
+                aria-label="Previous conflict"
+                disabled={index <= 0}
+                onClick={() => setSelected(index - 1)}
+              >
+                ↑
+              </button>
+            </Tooltip>
             <span>
-              Блок {index + 1} из {found.length}
+              Block {index + 1} of {found.length}
             </span>
-            <button
-              aria-label="Следующий конфликт"
-              disabled={index >= found.length - 1}
-              onClick={() => setSelected(index + 1)}
-            >
-              ↓
-            </button>
+            <Tooltip inline label="Next conflict">
+              <button
+                aria-label="Next conflict"
+                disabled={index >= found.length - 1}
+                onClick={() => setSelected(index + 1)}
+              >
+                ↓
+              </button>
+            </Tooltip>
           </>
         ) : (
-          <span>Проверьте результат перед добавлением в индекс.</span>
+          <span>Review the result before staging.</span>
         )}
         <label>
           <input
@@ -66,10 +71,10 @@ export function ConflictPanel({
             checked={whole}
             onChange={(e) => setWhole(e.target.checked)}
           />{" "}
-          Файлы целиком
+          Whole files
         </label>
         <details>
-          <summary>База · {sides.base.oid.slice(0, 10)}</summary>
+          <summary>Base · {sides.base.oid.slice(0, 10)}</summary>
           <pre>{sides.base.text}</pre>
         </details>
       </div>
@@ -85,10 +90,10 @@ export function ConflictPanel({
                   : state?.other;
           return (
             <section key={key}>
-              <strong title={rev ?? undefined}>
+              <strong data-hint={rev ?? undefined}>
                 {key === "ours" ? ours : theirs} {rev?.slice(0, 10)}
               </strong>
-              <small title={sides[key].oid}>
+              <small data-hint={sides[key].oid}>
                 {" "}
                 · blob {sides[key].oid.slice(0, 10)}
               </small>
@@ -99,14 +104,14 @@ export function ConflictPanel({
                   disabled={disabled}
                   onClick={() => accept(current, current[key])}
                 >
-                  Принять блок {key === "ours" ? "слева" : "справа"}
+                  Accept {key === "ours" ? "left" : "right"} block
                 </button>
               )}
             </section>
           );
         })}
       </div>
-      <strong>Результат · рабочий файл</strong>
+      <strong>Result · working file</strong>
     </section>
   );
 }

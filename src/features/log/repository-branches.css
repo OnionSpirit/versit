@@ -1,0 +1,113 @@
+/* Shared repository heading and branch source controls. */
+.log-repository.branch-repository {
+  min-width: 0;
+  padding-block: 4px;
+  background: transparent;
+}
+.log-root-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+}
+.log-root-header .log-root-toggle {
+  margin-inline: 3px 5px;
+}
+.log-repository .root-heading {
+  width: 100%;
+  height: var(--menu-item-height);
+  min-height: var(--menu-item-height);
+  padding: 6px 12px;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--ui-size);
+  color: var(--accent);
+  font-weight: 600;
+  display: block;
+}
+.log-repository .root-heading[aria-pressed="true"] {
+  background: var(--active);
+}
+.log-repository .root-heading[aria-pressed="false"] {
+  background: transparent;
+}
+.log-repository .root-heading:hover {
+  background: var(--surface);
+}
+.log-repository .branch-source-pill {
+  width: min(224px, calc(100% - 10px));
+  height: 32px;
+  margin: 5px 5px 0;
+}
+.log-repository .branch-source-results {
+  margin: 8px 5px;
+}
+.root-heading .scroll-track {
+  gap: 8px;
+}
+
+/* A single checkout owns the entire sidebar. The selected source supplies
+   the same tint to the island and the active switch segment. */
+.log-branches.single-repository {
+  --source-tint: 12%;
+  background: var(--source-panel);
+}
+.single-repository .log-repository.branch-repository {
+  margin: 0;
+  padding: 6px;
+  border: 0;
+}
+.single-repository .log-branch-actions {
+  padding-right: 2px;
+}
+.single-repository .root-heading[aria-pressed="true"]:not(:hover) {
+  background: transparent;
+  color: var(--source-accent);
+}
+.single-repository .log-branch-search {
+  display: block;
+  width: calc(100% - 12px);
+  margin: 5px 6px 10px;
+}
+.single-repository .log-repository .branch-source-pill {
+  width: calc(100% - 12px);
+  margin: 0 6px;
+}
+.single-repository .log-repository .branch-source-results {
+  padding: 0;
+  margin: 8px 0;
+  background: transparent;
+}
+
+/* Common Git Log fills the repository frame, including its disclosure. */
+.global-log > .project-branches .log-repository[data-included="true"] {
+  background: var(--active);
+}
+.global-log
+  > .project-branches
+  .log-repository
+  .root-heading[aria-pressed="true"]:not(:hover) {
+  background: transparent;
+}
+.log-viewed-branch {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 12px 5px;
+}
+.log-viewed-branch > strong {
+  color: var(--viewed-branch-label);
+  font-weight: 600;
+}
+.log-viewed-branch .ref-badge {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--base));
+}

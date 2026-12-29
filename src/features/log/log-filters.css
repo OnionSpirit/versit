@@ -1,0 +1,253 @@
+.log-filter-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 0;
+  min-width: 0;
+}
+.log-head {
+  min-width: 0;
+  white-space: nowrap;
+  font: var(--ui-small)/1.45 var(--app-font);
+  background: var(--workspace);
+  color: var(--accent);
+  border-radius: var(--radius-medium);
+  padding: 3px 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.log-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.log-filter-count {
+  color: var(--accent);
+  font-size: var(--ui-small);
+}
+.log-filter-popup {
+  box-sizing: border-box;
+  padding: 0;
+  width: min(380px, calc(100vw - 16px));
+  color: var(--text);
+  font-size: var(--ui-size);
+}
+.log-filter-content {
+  max-height: calc(var(--dropdown-height, 100vh) - 2px);
+  overflow: auto;
+  padding: 14px;
+  border-radius: inherit;
+}
+.log-filter-popup::backdrop {
+  background: transparent;
+}
+.log-filter-fields:not([hidden]) {
+  display: grid;
+  gap: 12px;
+}
+.log-filter-fields label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.log-filter-fields input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+}
+.log-filter-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.log-filter-dates button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 4px;
+  font-size: var(--ui-small);
+}
+.log-filter-reset {
+  justify-self: end;
+}
+.log-calendar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.log-calendar-heading button {
+  display: inline-flex;
+  padding: 6px;
+}
+.log-calendar-week,
+.log-calendar-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin: 8px 0;
+}
+.log-calendar-week span {
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--ui-small);
+}
+.log-calendar-days button {
+  min-height: 38px;
+  padding: 8px 0;
+  border-radius: var(--radius-medium);
+  font-size: var(--ui-size);
+}
+.log-calendar-days button[data-outside="true"] {
+  color: var(--muted);
+}
+.log-calendar-days button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--accent);
+}
+.log-calendar-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  border-top: 1px solid var(--frame);
+  padding-top: 10px;
+  background: var(--base);
+}
+
+.log-calendar-days button {
+  justify-content: center;
+}
+.log-filter-trigger,
+.log-filter-dates button,
+.log-filter-reset {
+  background: var(--workspace);
+  padding: 5px 8px;
+  border-radius: var(--radius-medium);
+  color: var(--text);
+  &:hover {
+    background: var(--active);
+    color: var(--accent);
+  }
+}
+.log-filter-fields input {
+  background: var(--workspace);
+  border: var(--edge);
+  cursor: text;
+}
+.log-filter-trigger[aria-expanded="true"],
+.log-filter-reset {
+  color: var(--accent);
+}
+.log-filter-count {
+  padding: 0 4px;
+  border-radius: var(--radius-medium);
+  background: var(--active);
+}
+
+.log-filter-popup :is(button, input) {
+  border-radius: var(--radius-medium);
+}
+.log-calendar-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 8px;
+}
+.log-calendar-entry label {
+  display: contents;
+}
+.log-calendar-entry label > span {
+  grid-column: 1;
+  grid-row: 1;
+}
+.log-calendar-entry input {
+  grid-column: 1;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  cursor: text;
+  background: var(--workspace);
+  border: var(--edge);
+}
+.log-calendar-entry .log-calendar-apply {
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 36px;
+  padding: 7px 10px;
+  background: var(--active);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.log-calendar-back {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  padding: 2px 6px;
+  gap: 4px;
+  color: var(--accent);
+  font-size: var(--ui-small);
+}
+.log-calendar-entry button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.log-calendar-entry input[aria-invalid="true"] {
+  border-color: var(--warning);
+}
+.log-calendar-format {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--ui-small);
+}
+.log-calendar-heading button {
+  min-width: 36px;
+  min-height: 36px;
+  justify-content: center;
+}
+.log-filter-popup button:enabled:hover {
+  background: var(--active);
+  color: var(--accent);
+}
+.log-filter-popup .log-calendar-actions button {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  justify-content: center;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent), var(--text) 45%);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--ui-size);
+  font-weight: 650;
+  box-shadow: 0 2px 6px var(--shadow);
+}
+.log-filter-popup .log-calendar-actions button:enabled:hover {
+  background: var(--accent-secondary);
+  border-color: var(--text);
+  color: var(--on-accent);
+}
+.log-filter-popup .log-calendar-actions button:focus-visible {
+  outline-color: var(--on-accent);
+}
+@media (max-height: 610px) {
+  .log-filter-content {
+    padding: 10px;
+  }
+  .log-calendar-days button {
+    min-height: 30px;
+    padding-block: 4px;
+  }
+  .log-calendar-week,
+  .log-calendar-days {
+    margin-block: 5px;
+  }
+}

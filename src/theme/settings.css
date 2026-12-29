@@ -1,0 +1,92 @@
+.settings-trigger {
+  width: 34px;
+  height: 34px;
+  justify-content: center;
+  flex: none;
+  margin-left: auto;
+}
+dialog.settings-tile {
+  width: 498px;
+  margin: auto;
+}
+.settings-tile .appearance {
+  margin-top: 14px;
+  padding: 18px 14px;
+  background: var(--workspace);
+  border-radius: var(--island-radius);
+}
+.appearance h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 4px 16px;
+  font-weight: 500;
+}
+.appearance h3 svg {
+  color: var(--accent);
+}
+.appearance .theme {
+  background: var(--base);
+  border: 1px solid var(--surface);
+  border-radius: var(--radius-medium);
+  padding: 3px;
+  position: relative;
+  gap: 0;
+}
+.theme label {
+  justify-content: center;
+  position: relative;
+  flex: 1;
+  height: 38px;
+  border-radius: var(--radius-medium);
+  color: var(--muted);
+}
+.theme label:hover {
+  background: var(--hint-fill);
+  color: var(--text);
+}
+.theme input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+.slider {
+  position: absolute;
+  background: var(--active);
+  width: calc((100% - 6px) / 3);
+  height: 38px;
+  border-radius: var(--radius-medium);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .slider {
+    transition: transform 0.16s ease;
+  }
+}
+.theme-descriptions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0 4px;
+  margin-top: 10px;
+  text-align: center;
+}
+.theme-descriptions label {
+  display: block;
+}
+.theme-descriptions strong {
+  font-weight: 500;
+}
+.theme label:has(:checked),
+.theme-descriptions label:hover strong,
+.theme-descriptions [data-selected="true"] strong {
+  color: var(--accent);
+}
+.theme-descriptions small {
+  display: block;
+  color: var(--muted);
+  margin: 4px auto 0;
+  max-width: 17ch;
+  text-wrap: balance;
+}

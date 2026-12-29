@@ -8,14 +8,14 @@ use std::{
     ffi::OsString,
     fs,
     io::Write,
-    os::unix::{
-        ffi::OsStringExt,
-        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
-    },
     path::{Path, PathBuf},
     process::Stdio,
-    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
+};
+#[cfg(unix)]
+use std::{
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    sync::atomic::{AtomicU64, Ordering},
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 type Result<T> = std::result::Result<T, GitError>;
@@ -25,19 +25,19 @@ fn error(code: &'static str, message: &'static str) -> GitError {
 fn io_error(_: std::io::Error) -> GitError {
     error(
         "indexIo",
-        "Нет доступа к индексу Git или не удалось сохранить временные данные.",
+        "Cannot access the Git index or save temporary data.",
     )
 }
 fn stale() -> GitError {
     error(
         "stale",
-        "Ветка, индекс или выбранные изменения поменялись. Обновите список и проверьте выбор.",
+        "The branch, index or selected changes have changed. Refresh and review your selection.",
     )
 }
 fn recovery() -> GitError {
     error(
         "recovery",
-        "Проверьте HEAD и reflog перед повтором. Данные для восстановления индекса сохранены в versit-pending внутри каталога Git этой рабочей копии.",
+        "Check HEAD and the reflog before retrying. Index recovery data is saved in versit-pending inside this working copy's Git directory.",
     )
 }
 pub fn fingerprint(bytes: &[u8]) -> String {
@@ -87,7 +87,7 @@ pub(crate) async fn indexed(
             if stdout.len() > 2 * 1024 * 1024 {
                 return Err(error(
                     "tooLarge",
-                    "Предпросмотр превышает 2 МиБ. Выберите меньше файлов.",
+                    "Preview exceeds 2 MiB. Select fewer files.",
                 ));
             }
             Ok(())
@@ -95,7 +95,7 @@ pub(crate) async fn indexed(
         let diagnostic = async {
             err.read_to_end(&mut stderr).await.map_err(io_error)?;
             if stderr.len() > 65536 {
-                return Err(error("tooLarge", "Слишком большой объём диагностики Git."));
+                return Err(error("tooLarge", "Git diagnostics exceed the size limit."));
             }
             Ok(())
         };
@@ -105,12 +105,12 @@ pub(crate) async fn indexed(
             return Err(if writing {
                 error(
                     "commitFailed",
-                    "Git отклонил коммит. Проверьте имя и почту автора, hooks и настройки подписи.",
+                    "Git rejected the commit. Check the author name and email, hooks and signing settings.",
                 )
             } else {
                 error(
                     "prepareFailed",
-                    "Git не смог подготовить выбранные изменения. Проверьте пересечения с индексом и состояние файлов.",
+                    "Git could not prepare the selected changes. Check overlaps with the index and file state.",
                 )
             });
         }
@@ -126,7 +126,10 @@ pub(crate) async fn indexed(
         }
         Err(_) => {
             let _ = child.kill().await;
-            Err(error("timeout", "Git не завершил операцию вовремя."))
+            Err(error(
+                "timeout",
+                "Git did not finish the operation in time.",
+            ))
         }
     }
 }
@@ -163,10 +166,14 @@ pub struct Preview {
 pub async fn git_dir(root: &Path) -> Result<PathBuf> {
     crate::repository::validate(root).await?;
     let mut bytes = run(root, args(&["rev-parse", "--absolute-git-dir"])).await?;
-    if bytes.pop() != Some(b'\n') || !bytes.starts_with(b"/") {
+    if bytes.pop() != Some(b'\n') {
         return Err(stale());
     }
-    Ok(PathBuf::from(OsString::from_vec(bytes)))
+    let path = PathBuf::from(crate::platform::owned_path_bytes(bytes)?);
+    if !path.is_absolute() {
+        return Err(stale());
+    }
+    Ok(path)
 }
 
 pub(crate) fn check_operation(dir: &Path) -> Result<()> {
@@ -186,7 +193,7 @@ pub(crate) fn check_operation(dir: &Path) -> Result<()> {
         if dir.join(marker).try_exists().map_err(io_error)? {
             return Err(error(
                 "operation",
-                "Сначала завершите текущую операцию Git.",
+                "Finish the current Git operation first.",
             ));
         }
     }
@@ -203,7 +210,7 @@ async fn checked(root: &Path, head: &Option<String>, branch: &str) -> Result<cra
         .iter()
         .any(|f| f.xy.contains('U') || matches!(f.xy.as_str(), "AA" | "DD"))
     {
-        return Err(error("unmerged", "Сначала разрешите конфликты Git."));
+        return Err(error("unmerged", "Resolve Git conflicts first."));
     }
     Ok(status)
 }
@@ -227,8 +234,12 @@ async fn published(root: &Path, oid: &str) -> Result<bool> {
 pub async fn info(root: &Path, head: &Option<String>, branch: &str) -> Result<Info> {
     let dir = git_dir(root).await?;
     let mut result = Info {
-        can_commit: true,
-        reason: None,
+        can_commit: cfg!(unix),
+        reason: if cfg!(windows) {
+            Some("Commit and Amend are not yet available on Windows.")
+        } else {
+            None
+        },
         message: String::new(),
         files: vec![],
         published: false,
@@ -249,6 +260,11 @@ pub async fn info(root: &Path, head: &Option<String>, branch: &str) -> Result<In
 
 struct Temporary(PathBuf);
 impl Temporary {
+    #[cfg(windows)]
+    fn new(_: &Path) -> Result<Self> {
+        Err(crate::platform::unsupported())
+    }
+    #[cfg(unix)]
     fn new(dir: &Path) -> Result<Self> {
         static ID: AtomicU64 = AtomicU64::new(0);
         let path = dir.join(format!(
@@ -278,7 +294,7 @@ fn read_index(dir: &Path) -> Result<Option<Vec<u8>>> {
         }
         _ => Err(error(
             "index",
-            "Нужен обычный файл индекса Git размером до 256 МиБ.",
+            "A regular Git index file up to 256 MiB is required.",
         )),
     }
 }
@@ -307,7 +323,7 @@ async fn plan(root: &Path, dir: &Path, r: &Request) -> Result<Plan> {
     {
         return Err(error(
             "invalidRequest",
-            "Проверьте выбор файлов и сообщение коммита (до 64 КиБ).",
+            "Check the file selection and commit message (up to 64 KiB).",
         ));
     }
     check_operation(dir)?;
@@ -316,7 +332,7 @@ async fn plan(root: &Path, dir: &Path, r: &Request) -> Result<Plan> {
         run(root, args(&["var", var])).await.map_err(|_| {
             error(
                 "identity",
-                "Укажите имя и почту в настройках Git (user.name и user.email).",
+                "Set your name and email in Git settings (user.name and user.email).",
             )
         })?;
     }
@@ -356,7 +372,10 @@ async fn plan(root: &Path, dir: &Path, r: &Request) -> Result<Plan> {
     ]);
     let patch = indexed(root, &index, diff, &[]).await?;
     if patch.is_empty() && !r.selections.is_empty() {
-        return Err(error("empty", "Выбор не изменяет дерево коммита."));
+        return Err(error(
+            "empty",
+            "The selection does not change the commit tree.",
+        ));
     }
     let files = indexed(
         root,
@@ -448,6 +467,9 @@ async fn plan(root: &Path, dir: &Path, r: &Request) -> Result<Plan> {
 }
 
 pub async fn preview(root: &Path, request: &Request) -> Result<Preview> {
+    if cfg!(windows) {
+        return Err(crate::platform::unsupported());
+    }
     let dir = git_dir(root).await?;
     Ok(plan(root, &dir, request).await?.preview)
 }
@@ -457,6 +479,11 @@ pub(crate) struct Lock {
     pub(crate) file: fs::File,
 }
 impl Lock {
+    #[cfg(windows)]
+    pub(crate) fn new(_: &Path) -> Result<Self> {
+        Err(crate::platform::unsupported())
+    }
+    #[cfg(unix)]
     pub(crate) fn new(dir: &Path) -> Result<Self> {
         let path = dir.join("index.lock");
         let file = fs::OpenOptions::new()
@@ -468,7 +495,7 @@ impl Lock {
                 if e.kind() == std::io::ErrorKind::AlreadyExists {
                     error(
                         "locked",
-                        "Индекс занят. Дождитесь окончания другой операции Git.",
+                        "The index is locked. Wait for the other Git operation to finish.",
                     )
                 } else {
                     io_error(e)
@@ -476,6 +503,11 @@ impl Lock {
             })?;
         Ok(Self { path, file })
     }
+    #[cfg(windows)]
+    pub(crate) fn owned(&self) -> bool {
+        false
+    }
+    #[cfg(unix)]
     pub(crate) fn owned(&self) -> bool {
         matches!((self.path.symlink_metadata(),self.file.metadata()),(Ok(a),Ok(b)) if a.dev()==b.dev() && a.ino()==b.ino())
     }
@@ -488,6 +520,11 @@ impl Drop for Lock {
     }
 }
 
+#[cfg(windows)]
+fn save_pending(_: &Path, _: &Plan, _: &Request) -> Result<PathBuf> {
+    Err(crate::platform::unsupported())
+}
+#[cfg(unix)]
 fn save_pending(dir: &Path, p: &Plan, r: &Request) -> Result<PathBuf> {
     let pending = dir.join("versit-pending");
     fs::DirBuilder::new()
@@ -546,6 +583,9 @@ async fn revision(root: &Path, oid: &str) -> Result<(String, String)> {
 }
 
 pub async fn create(root: &Path, r: &Request, token: &str) -> Result<String> {
+    if cfg!(windows) {
+        return Err(crate::platform::unsupported());
+    }
     let dir = git_dir(root).await?;
     check_operation(&dir)?;
     let mut lock = Lock::new(&dir)?;

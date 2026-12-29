@@ -3,21 +3,20 @@
 }
 body {
   margin: 0;
-  font:
-    14px/1.45 system-ui,
-    sans-serif;
+  font: var(--ui-size)/1.45 var(--app-font);
   background: var(--base);
   color: var(--text);
-  --active: color-mix(in srgb, var(--blue) 15%, var(--base));
-  --edge: 1px solid var(--surface);
 }
 #root {
+  grid-template-columns: minmax(0, 1fr);
   height: 100vh;
   display: grid;
-  grid-template-rows: 58px 42px minmax(0, 1fr) 30px;
+  --header-height: 58px;
+  grid-template-rows: var(--header-height) 42px minmax(0, 1fr);
 }
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
@@ -37,13 +36,12 @@ button:hover {
 }
 :focus-visible,
 .theme label:has(:focus-visible) {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 button,
 label,
 header,
-footer,
 nav,
 .brand,
 .branch,
@@ -58,24 +56,68 @@ nav,
   align-items: center;
   gap: 8px;
 }
-header,
-footer {
-  background: var(--crust);
+header {
+  background: var(--window-header);
   padding: 0 18px;
   gap: 20px;
 }
 .brand {
-  font-size: 20px;
+  font-size: var(--brand-size);
   font-weight: 720;
   letter-spacing: -0.7px;
   padding-right: 20px;
-  border-right: 1px solid var(--border);
+  align-self: stretch;
+  position: relative;
+  isolation: isolate;
+}
+/* Keep the brand area solid up to its measured separator. */
+#root:has(.live-header) {
+  --chrome-gradient: linear-gradient(
+    to right,
+    var(--brand-surface) var(--brand-edge, 0px),
+    var(--window-header)
+  );
+  --window-frame: 3px;
+  padding: 0 var(--window-frame) var(--window-frame);
+  background: var(--chrome-gradient);
+}
+/* Every framed window exposes the same gradient through the four
+   rounded corners of its content, including windows without a tab strip. */
+:where(.window-workspace) {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-medium);
+  background: var(--workspace);
+}
+.live-header {
+  position: relative;
+}
+header:has(> .brand) {
+  background: var(--chrome-gradient, var(--window-header));
+}
+.brand::after,
+.header-divider,
+.window-buttons::before {
+  content: "";
+  flex: none;
+  height: 30px;
+  width: 1px;
+  background: var(--brand-divider);
+}
+.brand::after {
+  position: absolute;
+  right: 0;
+}
+.window-buttons::before {
+  margin-right: 8px;
+  pointer-events: none;
 }
 .brand svg,
 .branch svg,
 .modified,
 .history svg {
-  color: var(--blue);
+  color: var(--accent);
 }
 .project {
   font-weight: 600;
@@ -83,63 +125,14 @@ footer {
 .branch,
 .selection,
 small,
-footer,
 .sides {
   color: var(--muted);
 }
 .demo {
-  color: var(--mauve);
-  background: color-mix(in srgb, var(--mauve) 12%, transparent);
+  color: var(--accent-secondary);
+  background: color-mix(in srgb, var(--accent-secondary) 12%, transparent);
   padding: 2px 9px;
-  border-radius: 5px;
-  font-size: 12px;
-}
-.theme {
-  margin-left: auto;
-  background: var(--mantle);
-  border: 1px solid var(--surface);
-  border-radius: 9px;
-  padding: 3px;
-  position: relative;
-  gap: 0;
-}
-.theme label {
-  justify-content: center;
-  position: relative;
-  width: 38px;
-  height: 29px;
-  font-size: 12px;
-  border-radius: 6px;
-  color: var(--muted);
-  gap: 6px;
-}
-.theme input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-}
-.slider {
-  position: absolute;
-  background: var(--active);
-  width: calc((100% - 6px) / 3);
-  height: 29px;
-  border-radius: 6px;
-  transition: transform 0.16s ease;
-}
-.theme label:has(:checked) {
-  font-weight: 600;
-  color: var(--text);
-}
-.theme label:has(:checked) svg {
-  color: var(--blue);
-}
-@media (prefers-reduced-motion: reduce) {
-  .slider {
-    transition: none;
-  }
+  font-size: var(--ui-small);
 }
 nav {
   background: var(--mantle);
@@ -155,7 +148,7 @@ nav button {
 }
 nav button[aria-pressed="true"] {
   color: var(--text);
-  border-color: var(--blue);
+  border-color: var(--accent);
 }
 main:not([hidden]) {
   display: grid;
@@ -188,15 +181,14 @@ aside {
   font-weight: 400;
 }
 input[type="checkbox"] {
-  accent-color: var(--blue);
+  accent-color: var(--accent);
   width: 15px;
   height: 15px;
   margin: 0;
 }
 .entry {
-  border-radius: 5px;
   padding: 0 10px 0 23px;
-  font-size: 13px;
+  font-size: var(--ui-size);
 }
 .entry button {
   flex: 1;
@@ -206,11 +198,11 @@ input[type="checkbox"] {
   color: var(--lavender);
 }
 .entry small {
-  font-size: 12px;
+  font-size: var(--ui-small);
 }
 .entry span {
   margin-left: auto;
-  font: 12px monospace;
+  font: var(--ui-size) var(--app-font);
 }
 .entry:hover {
   background: var(--surface);
@@ -224,7 +216,7 @@ input[type="checkbox"] {
 .commit {
   padding: 14px;
   border-top: var(--edge);
-  font-size: 13px;
+  font-size: var(--ui-size);
 }
 .commit > div:first-child,
 .sides,
@@ -242,13 +234,12 @@ textarea {
   resize: none;
   margin: 12px 0 6px;
   padding: 10px;
-  border-radius: 6px;
 }
 textarea::placeholder {
   color: var(--muted);
 }
 .selection {
-  font-size: 12px;
+  font-size: var(--ui-small);
 }
 .diff {
   display: grid;
@@ -258,8 +249,11 @@ textarea::placeholder {
 .diffbar {
   padding: 0 16px;
   gap: 10px;
-  border-bottom: var(--edge);
-  font-size: 13px;
+  background-image: linear-gradient(var(--surface), var(--surface));
+  background-size: calc(100% - 2 * var(--separator-inset)) 1px;
+  background-repeat: no-repeat;
+  background-position: center bottom;
+  font-size: var(--ui-size);
 }
 .diffbar > svg {
   color: var(--lavender);
@@ -270,16 +264,18 @@ textarea::placeholder {
 }
 .views button {
   padding: 6px 9px;
-  border-radius: 5px;
 }
 .views button[aria-pressed="true"] {
   background: var(--active);
-  color: var(--blue);
+  color: var(--accent);
 }
 .sides {
-  font: 12px system-ui;
+  font: var(--ui-small) var(--app-font);
   background: var(--mantle);
-  border-bottom: var(--edge);
+  background-image: linear-gradient(var(--surface), var(--surface));
+  background-size: calc(100% - 2 * var(--separator-inset)) 1px;
+  background-repeat: no-repeat;
+  background-position: center bottom;
 }
 .sides span {
   flex: 1;
@@ -293,7 +289,7 @@ textarea::placeholder {
   overflow: auto;
   padding-top: 10px;
   font:
-    13px/25px ui-monospace,
+    var(--ui-size)/25px ui-monospace,
     "DejaVu Sans Mono",
     monospace;
 }
@@ -309,7 +305,7 @@ textarea::placeholder {
   width: 3.3em;
   text-align: right;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--ui-small);
   user-select: none;
   flex: none;
 }
@@ -324,17 +320,17 @@ code {
 }
 .plus,
 .added b {
-  color: var(--green);
+  color: var(--positive);
 }
 .minus,
 .removed b {
-  color: var(--red);
+  color: var(--negative);
 }
 .added {
-  background: color-mix(in srgb, var(--green) 12%, transparent);
+  background: color-mix(in srgb, var(--positive) 12%, transparent);
 }
 .removed {
-  background: color-mix(in srgb, var(--red) 12%, transparent);
+  background: color-mix(in srgb, var(--negative) 12%, transparent);
 }
 .blank {
   background: var(--mantle);
@@ -344,7 +340,7 @@ code {
   padding: 16px 24px;
 }
 .history h2 {
-  font-size: 16px;
+  font-size: var(--ui-size);
 }
 .history > div {
   display: grid;
@@ -353,25 +349,12 @@ code {
   border-bottom: var(--edge);
 }
 .history code {
-  color: var(--mauve);
-  font-family: monospace;
-}
-footer {
-  font-size: 12px;
-  border-top: var(--edge);
-}
-footer span:last-child {
-  margin-left: auto;
+  color: var(--accent-secondary);
+  font-family: var(--app-font);
 }
 @media (max-width: 900px) {
-  .theme label span {
-    display: none;
-  }
-  .theme label {
-    width: 40px;
-  }
   .source {
-    font-size: 12px;
+    font-size: var(--ui-size);
   }
 }
 
@@ -380,8 +363,7 @@ header {
   padding-right: 8px;
   gap: 12px;
 }
-header .brand,
-header .branch {
+header .brand {
   pointer-events: none;
 }
 .window-buttons {
@@ -394,9 +376,8 @@ header .branch {
   width: 34px;
   height: 32px;
   justify-content: center;
-  border-radius: 6px;
 }
 .window-buttons .quit:hover {
-  background: var(--red);
+  background: var(--negative);
   color: var(--base);
 }

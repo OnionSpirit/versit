@@ -3,6 +3,7 @@ use crate::{
     history::check,
     repository::Repositories,
 };
+#[cfg(unix)]
 use gtk::prelude::*;
 use serde::Serialize;
 use std::{
@@ -13,20 +14,21 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
-use tauri::{State, WebviewWindow};
+use tauri::{Emitter, Manager, State, WebviewWindow};
+#[cfg(unix)]
 use tokio::sync::oneshot;
 use versit_git_cli::{GitError, conflicts, merge};
 type Result<T> = std::result::Result<T, GitError>;
 fn unavailable() -> GitError {
     GitError {
         code: "editorUnavailable",
-        message: "Файл или окно редактора недоступны. Откройте файл заново.",
+        message: "The file or editor window is unavailable. Reopen the file.",
     }
 }
 fn outside() -> GitError {
     GitError {
         code: "outside",
-        message: "Выберите обычный файл в указанной рабочей копии вне служебных каталогов и вложенных репозиториев.",
+        message: "Select a regular file in this working copy, outside internal folders and nested repositories.",
     }
 }
 #[derive(Clone)]
@@ -66,11 +68,12 @@ impl Resolution {
 fn changed() -> GitError {
     GitError {
         code: "staleConflict",
-        message: "Состояние операции или стороны конфликта изменились. Скопируйте нужные правки и откройте конфликт заново.",
+        message: "The operation state or conflict sides changed. Copy any edits you need and reopen the conflict.",
     }
 }
 #[derive(Clone)]
 struct Session {
+    origin: String,
     id: String,
     project: String,
     repo: String,
@@ -89,6 +92,35 @@ impl Editors {
             .cloned()
             .ok_or_else(unavailable)
     }
+    pub(crate) fn detach_target(
+        &self,
+        window: &WebviewWindow,
+        repo: &str,
+        id: &str,
+    ) -> Result<(String, String)> {
+        let session = self.get(window, repo, id)?;
+        if session.resolution.is_some() {
+            return Err(unavailable());
+        }
+        Ok((
+            session.project,
+            crate::platform::display_path(&session.relative),
+        ))
+    }
+
+    pub(crate) fn transfer(&self, from: &str, to: &str, id: &str) -> bool {
+        let mut active = self.0.lock().unwrap();
+        if active.contains_key(to)
+            || !active
+                .get(from)
+                .is_some_and(|s| s.id == id && s.resolution.is_none())
+        {
+            return false;
+        }
+        let session = active.remove(from).unwrap();
+        active.insert(to.to_owned(), session);
+        true
+    }
     pub fn forget(&self, label: &str) {
         self.0.lock().unwrap().remove(label);
     }
@@ -99,6 +131,13 @@ impl Editors {
             .keys()
             .find(|k| label == "main" || k.as_str() == label)
             .cloned()
+    }
+    pub fn editing_repo(&self, project: &str, repo: &str) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .values()
+            .any(|session| session.project == project && session.repo == repo)
     }
     pub fn editing(&self, project: &str) -> bool {
         self.0
@@ -116,6 +155,19 @@ pub struct Document {
     buffer: Buffer,
     conflict: Option<conflicts::Conflict>,
 }
+#[cfg(windows)]
+async fn choose(window: &WebviewWindow, folder: &Path, program: bool) -> Result<Option<PathBuf>> {
+    if program {
+        crate::platform::pick(window, "Select a trusted editor executable", false, None).await
+    } else {
+        let chosen =
+            crate::platform::pick(window, "Open working copy file", false, Some(folder)).await?;
+        chosen
+            .map(|path| path.canonicalize().map_err(|_| outside()))
+            .transpose()
+    }
+}
+#[cfg(unix)]
 async fn choose(window: &WebviewWindow, folder: &Path, program: bool) -> Result<Option<PathBuf>> {
     let (send, recv) = oneshot::channel();
     let parent = window.clone();
@@ -126,20 +178,16 @@ async fn choose(window: &WebviewWindow, folder: &Path, program: bool) -> Result<
                 return;
             };
             let title = if program {
-                "Выберите исполняемый файл доверенного редактора"
+                "Select a trusted editor executable"
             } else {
-                "Открыть файл рабочей копии"
+                "Open working copy file"
             };
             let picker = gtk::FileChooserNative::new(
                 Some(title),
                 Some(&parent),
                 gtk::FileChooserAction::Open,
-                Some(if program {
-                    "Запустить"
-                } else {
-                    "Открыть"
-                }),
-                Some("Отмена"),
+                Some(if program { "Launch" } else { "Open" }),
+                Some("Cancel"),
             );
             picker.set_current_folder(folder);
             let selected = if picker.run() == gtk::ResponseType::Accept {
@@ -196,7 +244,7 @@ async fn document(
                 };
                 Ok(Document {
                     id: session.id,
-                    path: session.relative.to_string_lossy().into_owned(),
+                    path: crate::platform::display_path(&session.relative),
                     buffer,
                     conflict,
                 })
@@ -210,18 +258,56 @@ async fn document(
 pub async fn open_working_file(
     window: WebviewWindow,
     repos: State<'_, Repositories>,
-    editors: State<'_, Editors>,
     repo_id: String,
     generation: String,
     file_id: Option<String>,
+    oid: Option<String>,
+    parent: Option<String>,
 ) -> Result<Option<Document>> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     check(&window, &repos, &repo_id).await?;
+    let diff = window.label().starts_with("diff-");
+    if diff
+        && !file_id.as_deref().is_some_and(|id| {
+            crate::windows::editor_preview(
+                &window,
+                &repo_id,
+                id,
+                &generation,
+                oid.as_deref(),
+                parent.as_deref(),
+            )
+        })
+    {
+        return Err(unavailable());
+    }
+    if !diff && (oid.is_some() || parent.is_some()) {
+        return Err(unavailable());
+    }
     let mut resolution = None;
-    let relative = if let Some(file) = file_id {
+    let relative = if let Some(hash) = oid {
+        let id = file_id.ok_or_else(unavailable)?;
+        repos
+            .with_root(&repo_id, |root| async move {
+                let details = versit_git_cli::commit_details(&root, hash, parent).await?;
+                details
+                    .files
+                    .iter()
+                    .find(|file| file.id == id)
+                    .map(|file| file.relative_path().to_path_buf())
+                    .ok_or_else(unavailable)
+            })
+            .await?
+    } else if let Some(file) = file_id {
         let (file, operation) = repos.working_file(&repo_id, &generation, &file).await?;
         let relative = file.relative_path().to_path_buf();
         if file.xy.contains('U') || matches!(file.xy.as_str(), "AA" | "DD") {
+            if diff {
+                return Err(GitError {
+                    code: "unresolvedConflict",
+                    message: "Resolve this conflict from the Merge workspace before editing the file here.",
+                });
+            }
             resolution = Some(Resolution {
                 file,
                 operation,
@@ -243,7 +329,22 @@ pub async fn open_working_file(
     };
     let _guard = repos.updates.lock().await;
     check(&window, &repos, &repo_id).await?;
+    if diff {
+        let relative = relative.clone();
+        repos.with_root(&repo_id, |root| async move {
+            let status = versit_git_cli::status(&root).await?;
+            if status.files.iter().any(|file| file.relative_path() == relative
+                && (file.xy.contains('U') || matches!(file.xy.as_str(), "AA" | "DD"))) {
+                return Err(GitError {
+                    code: "unresolvedConflict",
+                    message: "Resolve this conflict from the Merge workspace before editing the file here.",
+                });
+            }
+            Ok(())
+        }).await?;
+    }
     let mut session = Session {
+        origin: window.label().to_owned(),
         resolution,
         id: NEXT.fetch_add(1, Ordering::Relaxed).to_string(),
         project: repos.project_for_root(&repo_id).await?,
@@ -254,8 +355,10 @@ pub async fn open_working_file(
     if let (Some(resolution), Some(sides)) = (&mut session.resolution, &result.conflict) {
         resolution.token = Some(sides.token.clone());
     }
+    let editors = window.state::<Editors>();
     let mut active = editors.0.lock().unwrap();
-    if active.contains_key(window.label()) {
+    if !crate::windows::authorized(&window, &session.project) || active.contains_key(window.label())
+    {
         return Err(unavailable());
     }
     active.insert(window.label().to_owned(), session);
@@ -287,11 +390,22 @@ pub async fn save_working_file(
     if version.len() > 1024 || text.len() > 2 * 1024 * 1024 {
         return Err(GitError {
             code: "fileSize",
-            message: "Размер файла превышает 2 МиБ.",
+            message: "The file exceeds 2 MiB.",
         });
     }
     let session = editors.get(&window, &repo_id, &id)?;
-    document(&repos, session, Some((version, text))).await
+    let origin = session.origin.clone();
+    let result = document(&repos, session, Some((version, text))).await?;
+    if window.label() != origin {
+        let _ = window.emit_to(origin, "detached-editor-saved", ());
+    }
+    Ok(result)
+}
+#[tauri::command]
+pub async fn list_external_editors() -> Result<Vec<crate::external_editors::ExternalEditor>> {
+    tokio::task::spawn_blocking(crate::external_editors::list)
+        .await
+        .map_err(|_| unavailable())
 }
 #[tauri::command]
 pub async fn external_editor(
@@ -300,11 +414,17 @@ pub async fn external_editor(
     editors: State<'_, Editors>,
     repo_id: String,
     id: String,
+    editor_id: Option<String>,
 ) -> Result<bool> {
     check(&window, &repos, &repo_id).await?;
     editors.get(&window, &repo_id, &id)?;
-    let Some(program) = choose(&window, Path::new("/usr/bin"), true).await? else {
-        return Ok(false);
+    let program = if editor_id.is_none() {
+        let Some(program) = choose(&window, Path::new("/usr/bin"), true).await? else {
+            return Ok(false);
+        };
+        Some(program)
+    } else {
+        None
     };
     let _guard = repos.updates.lock().await;
     check(&window, &repos, &repo_id).await?;
@@ -313,7 +433,13 @@ pub async fn external_editor(
         .with_root(&repo_id, |root| async move {
             tokio::task::spawn_blocking(move || {
                 check_path(&root, &session.relative)?;
-                editor_file::launch(&root, &session.relative, &program)
+                if let Some(editor_id) = editor_id {
+                    // Validate the same working-copy path immediately before handing it to GIO.
+                    let _ = editor_file::read(&root, &session.relative)?;
+                    crate::external_editors::launch(&editor_id, &root.join(&session.relative))
+                } else {
+                    editor_file::launch(&root, &session.relative, &program.ok_or_else(unavailable)?)
+                }
             })
             .await
             .map_err(|_| unavailable())?
@@ -368,4 +494,40 @@ pub async fn stage_conflict(
         .await;
     let refreshed = crate::merge::refresh(&window, &repos, &session.project).await;
     result.and(refreshed)
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::*;
+    fn session(id: &str) -> Session {
+        Session {
+            origin: "source".into(),
+            id: id.into(),
+            project: "project".into(),
+            repo: "repo".into(),
+            relative: "file.rs".into(),
+            resolution: None,
+        }
+    }
+    #[test]
+    fn moves_only_the_expected_session_and_never_replaces_another_editor() {
+        let editors = Editors::default();
+        editors
+            .0
+            .lock()
+            .unwrap()
+            .insert("source".into(), session("one"));
+        editors
+            .0
+            .lock()
+            .unwrap()
+            .insert("busy".into(), session("two"));
+        assert!(!editors.transfer("source", "new", "old"));
+        assert!(!editors.transfer("source", "busy", "one"));
+        assert!(editors.transfer("source", "new", "one"));
+        assert!(editors.open_window("source").is_none());
+        assert_eq!(editors.0.lock().unwrap()["new"].id, "one");
+        assert_eq!(editors.0.lock().unwrap()["busy"].id, "two");
+        assert!(editors.transfer("new", "source", "one"));
+    }
 }

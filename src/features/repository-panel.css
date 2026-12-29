@@ -1,0 +1,90 @@
+.repository-panel[hidden] {
+  display: none;
+}
+.repository-panel {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: var(--island-gap);
+  background: var(--crust);
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.repository-rail {
+  padding: 0;
+  border: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--island-gap);
+  background: var(--crust);
+}
+.repository-rail-group {
+  flex-shrink: 0;
+}
+.repository-rail > .side-navigation {
+  flex-grow: 1;
+}
+.repository-content {
+  background: var(--island-bg);
+  border-radius: var(--island-radius);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.repository-content > .git-log {
+  flex: 1;
+}
+
+.repository-rail .open-merge[data-operation]:not([data-operation="idle"]) {
+  color: var(--warning);
+  background: var(--active);
+}
+:is(.action-rail button:disabled, .open-synchronization)[aria-busy="true"] {
+  opacity: 1;
+  color: var(--text);
+  background: repeating-linear-gradient(
+    120deg,
+    var(--operation-stripe-surface) 0 7px,
+    var(--operation-stripe-accent) 7px 14px
+  );
+  background-size: 32px 100%;
+  animation: rail-progress 1s linear infinite;
+}
+@keyframes rail-progress {
+  to {
+    background-position: 32px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.action-rail button:disabled, .open-synchronization)[aria-busy="true"] {
+    animation: none;
+  }
+}
+.local-commit-tile[open] {
+  padding: 12px;
+  width: 94vw;
+  height: 90vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+}
+@media (max-height: 610px) {
+  .repository-rail-group {
+    gap: 2px;
+    --rail-inset: 4px;
+    --rail-size: 30px;
+  }
+}
+.repository-rail .open-branch {
+  --hint-fill: color-mix(in srgb, var(--operation-color) 24%, var(--base));
+  --operation-color: var(--warning);
+}
+.repository-rail .open-branch > svg {
+  color: var(--operation-color);
+}

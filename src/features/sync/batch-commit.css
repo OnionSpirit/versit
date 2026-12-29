@@ -1,0 +1,33 @@
+.batch-commit-content {
+  display: grid;
+  grid-template-columns: minmax(180px, 30%) minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+  height: 100%;
+}
+.batch-commit-tree,
+.batch-commit-preview {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--base);
+  border: var(--edge);
+  border-radius: var(--island-radius);
+  padding: 8px;
+}
+.batch-commit-tree h3 {
+  margin: 0 0 8px;
+}
+.batch-commit-preview {
+  display: flex;
+  flex-direction: column;
+}
+.batch-commit-preview > .diff {
+  flex: 1;
+  min-height: 0;
+}
+@media (max-width: 700px) {
+  .batch-commit-content {
+    grid-template-columns: minmax(140px, 40%) minmax(0, 1fr);
+  }
+}

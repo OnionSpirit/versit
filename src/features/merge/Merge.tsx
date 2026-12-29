@@ -1,3 +1,10 @@
+import { ErrorNotice } from "../../shared/ErrorNotice";
+import { repositoryName } from "../../repositoryView";
+import {
+  dismissOperation,
+  runOperation,
+  useOperation,
+} from "../sync/operations";
 import { useEffect, useRef, useState } from "react";
 import { history, type Branch } from "../../ipc/history";
 import { merge, type MergeAction, type MergePreview } from "../../ipc/merge";
@@ -5,18 +12,15 @@ import { errorText, type Entry, type Snapshot } from "../../ipc/repository";
 import "./merge.css";
 export function Merge({
   root,
-  close,
+  onBusy,
   refresh,
   resolve,
-  errorMessage,
 }: {
   root: Snapshot;
-  close: () => void;
+  onBusy?: (busy: boolean) => void;
   refresh: () => Promise<void>;
   resolve: (file: Entry) => void;
-  errorMessage?: string;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const flight = useRef(false);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [source, setSource] = useState("");
@@ -27,7 +31,10 @@ export function Merge({
     generation: string;
     files: Entry[];
   } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pending, setBusy] = useState(false);
+  const operation = useOperation(root.repoId);
+  const outcome = operation?.kind === "merge" ? operation : undefined;
+  const busy = pending || !!operation?.running;
   const [error, setError] = useState("");
   const state = root.operation;
   const idle = state?.kind === "idle";
@@ -35,8 +42,8 @@ export function Merge({
   const currentVersion = useRef(version);
   currentVersion.current = version;
   useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+    onBusy?.(busy);
+  }, [busy, onBusy]);
   useEffect(() => {
     let live = true;
     setPreview(null);
@@ -57,18 +64,20 @@ export function Merge({
     };
   }, [root.repoId, root.generation, state?.token]);
   async function mutate(action: MergeAction) {
-    if (flight.current) return;
+    if (flight.current || busy) return;
     flight.current = true;
     setBusy(true);
     setError("");
     try {
-      await merge.change(root, action);
-    } catch (e) {
-      setError(errorText(e));
+      await runOperation(
+        root,
+        "merge",
+        () => merge.change(root, action),
+        refresh,
+      );
     } finally {
       setPreview(null);
       setConfirmation(null);
-      await refresh().catch((e) => setError(errorText(e)));
       flight.current = false;
       setBusy(false);
     }
@@ -90,29 +99,27 @@ export function Merge({
     }
   }
   const names = {
-    idle: "Слияние",
-    merge: "Незавершённое слияние",
+    idle: "Merge",
+    merge: "Unfinished merge",
     rebase: "Rebase",
     cherryPick: "Cherry-pick",
     revert: "Revert",
-    unmerged: "Конфликты без операции слияния",
-    unsupported: "Неподдерживаемая операция",
+    unmerged: "Conflicts without a merge operation",
+    unsupported: "Unsupported operation",
   };
   return (
-    <dialog
-      ref={dialog}
+    <section
       className="merge-dialog"
-      aria-label="Слияние"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) {
-          if (confirmation) setConfirmation(null);
-          else close();
+      aria-label="Merge"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && confirmation && !busy) {
+          event.preventDefault();
+          setConfirmation(null);
         }
       }}
     >
       <header>
-        <h2>{state ? names[state.kind] : "Проверка состояния Git"}</h2>
+        <h2>{state ? names[state.kind] : "Checking Git state"}</h2>
         <button
           className="merge-refresh"
           disabled={busy}
@@ -123,38 +130,39 @@ export function Merge({
             void refresh().catch((e) => setError(errorText(e)));
           }}
         >
-          Обновить
-        </button>
-        <button className="merge-close" disabled={busy} onClick={close}>
-          Закрыть
+          Refresh
         </button>
       </header>
       <p>
-        {root.path} · {root.branch}
+        {repositoryName(root.path)} · {root.branch}
       </p>
       <p>
-        HEAD <code>{state?.head ?? root.head ?? "Нет коммита"}</code>
+        HEAD <code>{state?.head ?? root.head ?? "No commit"}</code>
       </p>
       {state?.other && (
         <p>
-          {state.kind === "rebase"
-            ? "Повторно применяемый коммит"
-            : "Другая сторона"}{" "}
+          {state.kind === "rebase" ? "Replayed commit" : "Other side"}{" "}
           <code>{state.other}</code>
         </p>
       )}
       {state?.kind === "rebase" && (
         <p>
-          Сторона ours — текущая база rebase (HEAD). Сторона theirs — повторно
-          применяемый коммит.
+          Ours is the current rebase base (HEAD). Theirs is the replayed commit.
         </p>
       )}
       {state?.diagnostic && <p role="status">{state.diagnostic}</p>}
-      {(error || errorMessage) && <p role="alert">{error || errorMessage}</p>}
+      {outcome?.error && (
+        <ErrorNotice
+          key={outcome.id}
+          message={outcome.error}
+          onDismiss={() => dismissOperation(root.repoId)}
+        />
+      )}
+      {error && <ErrorNotice message={error} onDismiss={() => setError("")} />}
       {idle && (
         <fieldset disabled={busy}>
           <label>
-            Источник{" "}
+            Source{" "}
             <select
               className="merge-source"
               value={source}
@@ -163,7 +171,7 @@ export function Merge({
                 setPreview(null);
               }}
             >
-              <option value="">Выберите ветку</option>
+              <option value="">Select branch</option>
               {branches.map((b) => (
                 <option key={b.refName} value={b.refName}>
                   {b.refName}
@@ -176,35 +184,35 @@ export function Merge({
             disabled={!source}
             onClick={() => void inspect()}
           >
-            Проверить слияние
+            Preview merge
           </button>
           <p>
-            Начать слияние можно из чистой рабочей копии. Проверьте и сохраните
-            локальные изменения.
+            Start a merge from a clean working copy. Review and save your local
+            changes.
           </p>
         </fieldset>
       )}
       {idle && preview && (
         <section className="merge-preview-details">
           <p>
-            Источник <code>{preview.source}</code>
+            Source <code>{preview.source}</code>
           </p>
           <p>
-            Коммит <code>{preview.oid}</code>
+            Commit <code>{preview.oid}</code>
           </p>
           <p>
-            Текущий коммит <code>{preview.head}</code>
+            Current commit <code>{preview.head}</code>
           </p>
           <p>
             {preview.mode === "fastForward"
-              ? "Fast-forward переместит HEAD без merge-коммита."
+              ? "Fast-forward moves HEAD without creating a merge commit."
               : preview.mode === "upToDate"
-                ? "Уже объединено."
-                : "Git подготовит слияние. Merge-коммит требует отдельного подтверждения."}
+                ? "Already merged."
+                : "Git will prepare a merge. Creating the merge commit requires separate confirmation."}
           </p>
           <p>
-            Пути, изменённые в источнике относительно общей базы. При слиянии
-            возможны конфликты.
+            Paths changed in the source since the common ancestor. Merging may
+            produce conflicts.
           </p>
           <ul>
             {preview.paths.map((p) => (
@@ -222,13 +230,13 @@ export function Merge({
               })
             }
           >
-            Начать слияние
+            Start merge
           </button>
         </section>
       )}
       {!!state?.conflicts.length && (
         <section>
-          <h3>Нерешённые пути</h3>
+          <h3>Unresolved paths</h3>
           <ul>
             {state.conflicts.map((p) => {
               const matches = root.files.filter((f) => f.path === p);
@@ -245,10 +253,10 @@ export function Merge({
                       disabled={busy}
                       onClick={() => resolve(file)}
                     >
-                      Разрешить
+                      Resolve
                     </button>
                   ) : (
-                    <span>Разрешите средствами Git и обновите список.</span>
+                    <span>Resolve using Git, then refresh.</span>
                   )}
                 </li>
               );
@@ -258,8 +266,8 @@ export function Merge({
       )}
       {state?.kind === "unmerged" && (
         <p>
-          Разрешите конфликты и отдельно отметьте пути решёнными. Продолжение
-          слияния недоступно. Запись stash при apply сохраняется.
+          Resolve conflicts and mark each path as resolved separately. Merge
+          continuation is unavailable. Applying a stash keeps its entry.
         </p>
       )}
       {confirmation &&
@@ -269,15 +277,13 @@ export function Merge({
         <section
           role="alertdialog"
           aria-label={
-            confirmation.kind === "abort"
-              ? "Отмена слияния"
-              : "Завершение слияния"
+            confirmation.kind === "abort" ? "Abort merge" : "Complete merge"
           }
         >
           <p>
             {confirmation.kind === "abort"
-              ? "Git попытается отменить слияние. Изменения в затронутых файлах и результаты разрешения конфликтов могут быть потеряны. Скопируйте нужные правки перед подтверждением."
-              : "Будет создан merge-коммит из всего текущего индекса. Проверьте подготовленные пути. Галочки Changelists не учитываются."}
+              ? "Git will attempt to abort the merge. Changes to affected files and conflict resolutions may be lost. Copy any edits you need before confirming."
+              : "The merge commit will include the entire current index. Review all staged paths. Changelist selections do not apply."}
           </p>
           <p>
             HEAD <code>{state.head}</code>
@@ -298,7 +304,7 @@ export function Merge({
             disabled={busy}
             onClick={() => setConfirmation(null)}
           >
-            Вернуться
+            Go back
           </button>
           <button
             className="merge-confirm"
@@ -312,8 +318,8 @@ export function Merge({
             }
           >
             {confirmation.kind === "abort"
-              ? "Подтвердить отмену"
-              : "Создать merge-коммит"}
+              ? "Confirm abort"
+              : "Create merge commit"}
           </button>
         </section>
       ) : (
@@ -331,7 +337,7 @@ export function Merge({
                 })
               }
             >
-              Завершить слияние…
+              Complete merge…
             </button>
           )}
           {state?.canAbort && state.kind === "merge" && (
@@ -347,11 +353,11 @@ export function Merge({
                 })
               }
             >
-              Отменить слияние…
+              Abort merge…
             </button>
           )}
         </section>
       )}
-    </dialog>
+    </section>
   );
 }

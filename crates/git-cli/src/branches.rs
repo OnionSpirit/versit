@@ -3,18 +3,18 @@ use crate::{
     repository::{args, run},
 };
 use serde::{Deserialize, Serialize};
-use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::Path};
+use std::{ffi::OsString, path::Path};
 type Result<T> = std::result::Result<T, GitError>;
 fn invalid() -> GitError {
     GitError {
         code: "invalidBranch",
-        message: "Проверьте имя ветки и обновите список. Ветка или HEAD могли измениться.",
+        message: "Check the branch name and refresh the list. The branch or HEAD may have changed.",
     }
 }
 fn blocked() -> GitError {
     GitError {
         code: "branchBlocked",
-        message: "Git отказал в операции. Сохраните локальные изменения, проверьте занятость ветки и блокировки, затем обновите список. Изменения автоматически не скрываются.",
+        message: "Git rejected the operation. Save local changes, check whether the branch or Git locks are in use, then refresh. Changes are not stashed automatically.",
     }
 }
 #[derive(Clone, Debug, Deserialize)]
@@ -39,6 +39,11 @@ pub enum Action {
     Switch {
         name: String,
         oid: String,
+    },
+    CheckoutRemote {
+        name: String,
+        oid: String,
+        remote_ref: String,
     },
     Rename {
         name: String,
@@ -96,14 +101,18 @@ async fn check_config_lock(root: &Path) -> Result<()> {
         args(&["rev-parse", "--path-format=absolute", "--git-common-dir"]),
     )
     .await?;
-    if raw.pop() != Some(b'\n') || !raw.starts_with(b"/") {
+    if raw.pop() != Some(b'\n') {
         return Err(invalid());
     }
-    let path = std::path::PathBuf::from(OsString::from_vec(raw)).join("config.lock");
+    let path =
+        std::path::PathBuf::from(crate::platform::owned_path_bytes(raw)?).join("config.lock");
+    if !path.is_absolute() {
+        return Err(invalid());
+    }
     if path.try_exists().map_err(|_| blocked())? {
         return Err(GitError {
             code: "configLocked",
-            message: "Конфигурация Git занята. Дождитесь окончания другой операции и обновите список.",
+            message: "Git configuration is locked. Wait for the other operation to finish and refresh.",
         });
     }
     Ok(())
@@ -136,13 +145,13 @@ async fn execute(
     {
         return Err(GitError {
             code: "outcomeUnknown",
-            message: "Git завершился с ошибкой, но состояние изменилось. Проверьте HEAD, список веток и настройки отслеживания перед повтором.",
+            message: "Git failed, but the state changed. Check HEAD, branches and tracking settings before retrying.",
         });
     }
     if switching {
         return Err(GitError {
             code: "switchBlocked",
-            message: "Git не переключил ветку. Проверьте локальные изменения, новые и игнорируемые файлы. Сохраните пересекающиеся правки отдельным коммитом или перенесите мешающие файлы вручную. Проверьте также блокировки Git.",
+            message: "Git did not switch branches. Check local changes, untracked and ignored files. Commit overlapping changes or move conflicting files manually. Also check Git locks.",
         });
     }
     Err(blocked())
@@ -162,6 +171,7 @@ pub async fn change(root: &Path, r: &Request) -> Result<()> {
     let (branch, oid) = match &r.action {
         Action::Create { name, oid, .. }
         | Action::Switch { name, oid }
+        | Action::CheckoutRemote { name, oid, .. }
         | Action::Rename { name, oid, .. }
         | Action::Delete { name, oid }
         | Action::Track { name, oid, .. } => (name, oid),
@@ -171,7 +181,10 @@ pub async fn change(root: &Path, r: &Request) -> Result<()> {
     let existing = refs
         .iter()
         .find(|b| b.ref_name == format!("refs/heads/{branch}"));
-    if matches!(r.action, Action::Create { .. }) {
+    if matches!(
+        r.action,
+        Action::Create { .. } | Action::CheckoutRemote { .. }
+    ) {
         if existing.is_some() {
             return Err(invalid());
         }
@@ -182,7 +195,7 @@ pub async fn change(root: &Path, r: &Request) -> Result<()> {
     if other_worktree {
         return Err(GitError {
             code: "branchBusy",
-            message: "Ветка используется в другой рабочей копии. Операция недоступна.",
+            message: "The branch is in use in another working copy. Operation unavailable.",
         });
     }
     if !matches!(r.action, Action::Switch { .. }) {
@@ -216,6 +229,25 @@ pub async fn change(root: &Path, r: &Request) -> Result<()> {
             ]))
             .await
         }
+        Action::CheckoutRemote { remote_ref, .. } => {
+            let target = refs
+                .iter()
+                .find(|b| {
+                    b.kind == "remote" && !b.read_only && b.ref_name == *remote_ref && b.oid == *oid
+                })
+                .ok_or_else(invalid)?;
+            write(args(&[
+                "switch",
+                "--no-overwrite-ignore",
+                "--no-recurse-submodules",
+                "--no-guess",
+                "--track=direct",
+                "-c",
+                branch,
+                &target.ref_name,
+            ]))
+            .await
+        }
         Action::Rename { new_name, .. } => {
             name(root, new_name).await?;
             if refs
@@ -235,7 +267,7 @@ pub async fn change(root: &Path, r: &Request) -> Result<()> {
                 .await
                 .map_err(|_| GitError {
                     code: "notMerged",
-                    message: "Ветка не слита в текущий HEAD. Удаление недоступно.",
+                    message: "The branch is not merged into the current HEAD. Deletion unavailable.",
                 })?;
             write(args(&["branch", "-d", branch])).await
         }
@@ -283,7 +315,7 @@ pub async fn compare(root: &Path, base: &str, tip: &str) -> Result<Comparison> {
         .await
         .map_err(|_| GitError {
             code: "unrelated",
-            message: "У веток нет общего предка.",
+            message: "The branches have no common ancestor.",
         })?;
     let ancestors = String::from_utf8_lossy(&ancestors);
     let mut lines = ancestors.lines();
@@ -291,7 +323,7 @@ pub async fn compare(root: &Path, base: &str, tip: &str) -> Result<Comparison> {
     if lines.next().is_some() {
         return Err(GitError {
             code: "multipleBases",
-            message: "У веток несколько общих баз. Выберите конкретные коммиты для сравнения.",
+            message: "The branches have multiple merge bases. Select specific commits to compare.",
         });
     }
     Ok(Comparison {
@@ -435,6 +467,51 @@ mod tests {
                 .any(|b| b.name == "renamed")
         );
     }
+    #[tokio::test]
+    async fn remote_checkout_tracks_and_rejects_stale_refs_and_local_collisions() {
+        let r = Repo::new();
+        let oid = r.oid();
+        r.git(&["config", "remote.origin.url", "/does-not-exist"]);
+        r.git(&[
+            "config",
+            "remote.origin.fetch",
+            "+refs/heads/*:refs/remotes/origin/*",
+        ]);
+        r.git(&["update-ref", "refs/remotes/origin/topic", &oid]);
+        r.git(&["branch", "collision"]);
+        let index = fs::read(r.0.join(".git/index")).unwrap();
+        let action = |name: &str, oid: &str| Action::CheckoutRemote {
+            name: name.into(),
+            oid: oid.into(),
+            remote_ref: "refs/remotes/origin/topic".into(),
+        };
+        assert_eq!(
+            r.change(action("collision", &oid)).await.unwrap_err().code,
+            "invalidBranch"
+        );
+        assert_eq!(fs::read(r.0.join(".git/index")).unwrap(), index);
+        assert_eq!(fs::read(r.0.join("file")).unwrap(), b"base\n");
+        fs::write(r.0.join("file"), "next\n").unwrap();
+        r.git(&["commit", "-qam", "next"]);
+        let latest = r.oid();
+        r.git(&["update-ref", "refs/remotes/origin/topic", &latest]);
+        let status = crate::status(&r.0).await.unwrap();
+        assert_eq!(
+            r.change(action("topic", &oid)).await.unwrap_err().code,
+            "invalidBranch"
+        );
+        assert_eq!(crate::status(&r.0).await.unwrap(), status);
+        assert_eq!(r.git(&["branch", "--show-current"]), "main");
+        assert_eq!(r.git(&["rev-parse", "refs/heads/collision"]), oid);
+        r.change(action("topic", &latest)).await.unwrap();
+        assert_eq!(r.git(&["branch", "--show-current"]), "topic");
+        assert_eq!(r.git(&["rev-parse", "HEAD"]), latest);
+        assert_eq!(
+            r.git(&["rev-parse", "--symbolic-full-name", "@{upstream}"]),
+            "refs/remotes/origin/topic"
+        );
+    }
+
     #[tokio::test]
     async fn dirty_switch_refusal_and_ignored_file_preservation() {
         let r = Repo::new();

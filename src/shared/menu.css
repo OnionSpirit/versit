@@ -1,0 +1,206 @@
+:root {
+  --menu-gap: 8px;
+  --menu-action-width: 32px;
+  --menu-shadow: 0 12px 40px var(--shadow);
+  --menu-item-height: 40px;
+  --menu-radius: var(--radius-medium);
+  --menu-inset: 6px;
+}
+.menu-row {
+  display: grid;
+  grid-template-columns: var(--menu-columns, minmax(0, 1fr));
+  align-items: center;
+  gap: var(--menu-gap);
+  height: var(--menu-item-height);
+  min-height: var(--menu-item-height);
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+.menu-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-submenu {
+  display: block;
+  margin: 0;
+  overscroll-behavior: contain;
+  position: fixed;
+  width: min(390px, 42vw);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  background: var(--base);
+  border: var(--edge);
+  border-radius: var(--island-radius);
+  padding: var(--menu-inset);
+  box-shadow: var(--menu-shadow);
+}
+.branch-source-pill {
+  position: relative;
+  display: block;
+  width: clamp(190px, calc(100% - 12px), 224px);
+  height: 32px;
+  margin: 5px 8px 0;
+  padding: 0;
+  font-size: var(--ui-small);
+  border: 0;
+  border-radius: var(--radius-medium);
+  background: transparent;
+  isolation: isolate;
+}
+.branch-source-pill .branch-source-shapes {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.branch-source-pill .branch-source-divider {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+  overflow: hidden;
+}
+.branch-source-divider path,
+.branch-source-divider rect {
+  fill: none;
+  stroke: var(--source-accent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.branch-source-list .branch-source-pill > button {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100%;
+  min-width: 0;
+  padding: 0 !important;
+  display: block;
+  border: 0;
+  border-radius: 0;
+  font-size: var(--ui-small);
+  white-space: nowrap;
+  background: var(--mantle);
+  -webkit-mask-box-image: none;
+}
+.branch-source-pill > button > span {
+  display: flex;
+  position: absolute;
+  inset-block: 0;
+  align-items: center;
+  justify-content: center;
+}
+.branch-source-pill > button > span > svg {
+  flex: none;
+}
+.branch-source-caption {
+  overflow: hidden;
+  white-space: nowrap;
+  text-indent: 4px;
+  text-align: left;
+}
+.branch-source-pill > button[data-source="local"] {
+  color: var(--branch-local);
+}
+.branch-source-pill > button[data-source="remote"] {
+  color: var(--branch-remote);
+}
+.branch-source-pill > button[data-source="recent"] {
+  color: var(--branch-recent);
+}
+.branch-source-pill > button[data-source="favorites"] {
+  color: var(--branch-favorites);
+}
+.branch-source-list .branch-source-pill > button[aria-pressed="true"] {
+  background: var(--source-panel);
+}
+.branch-source-pill > button:not([aria-pressed="true"]):hover {
+  background: var(--surface);
+}
+.branch-source-pill > button:focus-visible {
+  outline: 0;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.branch-source-pill > button:disabled {
+  opacity: 0.6;
+}
+.branch-source-empty {
+  color: var(--muted);
+  font-size: var(--ui-small);
+  margin: 0.5em;
+}
+
+.branch-source-list,
+.log-branches.single-repository {
+  --source-accent: var(--branch-local);
+  --source-panel: color-mix(
+    in srgb,
+    var(--source-accent) var(--source-tint, 7%),
+    var(--base)
+  );
+}
+.branch-source-list[data-source="remote"],
+.log-branches.single-repository:has(.branch-source-list[data-source="remote"]) {
+  --source-accent: var(--branch-remote);
+}
+.branch-source-list[data-source="recent"],
+.log-branches.single-repository:has(.branch-source-list[data-source="recent"]) {
+  --source-accent: var(--branch-recent);
+}
+.branch-source-list[data-source="favorites"],
+.log-branches.single-repository:has(
+    .branch-source-list[data-source="favorites"]
+  ) {
+  --source-accent: var(--branch-favorites);
+}
+.branch-source-results {
+  border: 0;
+  border-radius: var(--radius-medium);
+  background: var(--source-panel);
+  margin: 8px;
+  padding: 5px;
+  min-width: 0;
+}
+.branch-repository {
+  flex: none;
+  min-width: 0;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-medium);
+  margin-top: var(--menu-gap);
+  padding-block: 4px;
+  background: transparent;
+}
+.log-branches .branch-repository {
+  margin: 0 6px var(--menu-gap);
+}
+.branch-repository .branch-source-pill {
+  margin-inline: 5px;
+}
+.branch-repository .branch-source-results {
+  margin-inline: 5px;
+}
+
+/* Every cell boundary uses the same subdued palette role, including nested
+   menu rows. Inset strokes leave the established row height unchanged. */
+.menu-row:where(:not(.branch-menu *)) > :not(:first-child):not(:empty) {
+  border-inline-start: 1px solid
+    color-mix(in srgb, var(--frame) 40%, transparent);
+  padding-inline-start: 6px;
+}
+.menu-row > .menu-row {
+  padding-inline-start: 4px;
+}
+.menu-row > .tooltip-source {
+  align-self: stretch;
+  align-items: center;
+  padding-inline-start: 0;
+}
+.menu-row > .tooltip-source > button {
+  width: 100%;
+}
+.menu-row > :is(svg, .attached-join) {
+  border: 0;
+}

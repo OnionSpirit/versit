@@ -1,3 +1,6 @@
+import { BranchOption } from "../../shared/BranchLabel";
+import { ErrorNotice } from "../../shared/ErrorNotice";
+import { GitBranchPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   history,
@@ -10,12 +13,21 @@ import { errorText, type Snapshot, type Patch } from "../../ipc/repository";
 import { PatchViewer } from "../PatchViewer";
 
 type Props = {
+  compact?: boolean;
+  knownProjectId?: string;
   root: Snapshot;
   branches: Branch[];
   oid?: string;
   changed: () => Promise<void>;
 };
-export function BranchTools({ root, branches, oid, changed }: Props) {
+export function BranchTools({
+  compact,
+  root,
+  branches,
+  oid,
+  changed,
+  knownProjectId,
+}: Props) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const flight = useRef(false);
@@ -50,7 +62,7 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
       setUpstream("");
       setComparison(null);
       setFile(undefined);
-      if (open) setError("Ветки изменились. Выберите действие заново.");
+      if (open) setError("Branches changed. Select the action again.");
     }
     previous.current = stateKey;
   }, [stateKey, open]);
@@ -76,8 +88,20 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
     let live = true;
     setPatch(null);
     if (file && comparison)
-      void history
-        .diff(root.repoId, comparison.tip, comparison.base, file.id)
+      void (
+        knownProjectId
+          ? history.knownBranchDiff(
+              knownProjectId,
+              root.repoId,
+              root.generation,
+              comparison.baseName,
+              comparison.tipName,
+              comparison.base,
+              comparison.tip,
+              file.id,
+            )
+          : history.diff(root.repoId, comparison.tip, comparison.base, file.id)
+      )
         .then((p) => {
           if (live) setPatch(p);
         })
@@ -87,7 +111,7 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
     return () => {
       live = false;
     };
-  }, [file, comparison, root.repoId]);
+  }, [file, comparison, root.repoId, root.generation, knownProjectId]);
   async function perform() {
     if (flight.current) return;
     const chosen = selected;
@@ -107,7 +131,7 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
           (b) => b.kind === "remote" && !b.readOnly && b.refName === upstream,
         );
         if (upstream && !target) {
-          setError("Upstream изменился. Выберите ветку заново.");
+          setError("The upstream changed. Select the branch again.");
           return;
         }
         action = {
@@ -123,7 +147,10 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
     setError("");
     let succeeded = false;
     try {
-      await history.changeBranch(
+      const change = knownProjectId
+        ? history.changeKnownBranch.bind(null, knownProjectId)
+        : history.changeBranch;
+      await change(
         root.repoId,
         root.generation,
         root.head,
@@ -140,7 +167,7 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
       } catch (e) {
         setError(
           (succeeded
-            ? "Операция выполнена. Не удалось обновить состояние. "
+            ? "The operation succeeded. Could not refresh the repository. "
             : "") + errorText(e),
         );
       }
@@ -157,15 +184,28 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
     setFiles([]);
     setFile(undefined);
     try {
-      const result = await history.compareBranches(root.repoId, base, tip);
-      const details = await history.details(
-        root.repoId,
-        result.tip,
-        result.base,
-      );
-      setComparison({ ...result, baseName: base, tipName: tip });
-      setFiles(details.files);
-      setFile(details.files[0]);
+      const result = knownProjectId
+        ? await history.compareKnownBranches(
+            knownProjectId,
+            root.repoId,
+            root.generation,
+            base,
+            tip,
+          )
+        : await history.compareBranches(root.repoId, base, tip);
+      const files =
+        "files" in result && Array.isArray(result.files)
+          ? result.files
+          : (await history.details(root.repoId, result.tip, result.base)).files;
+      setComparison({
+        base: result.base,
+        tip: result.tip,
+        mergeBase: result.mergeBase,
+        baseName: base,
+        tipName: tip,
+      });
+      setFiles(files);
+      setFile(files[0]);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -177,6 +217,8 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
     <>
       <button
         className="branch-tools-open"
+        aria-label={compact ? "Manage branches" : undefined}
+        data-hint={compact ? "Manage branches" : undefined}
         onClick={() => {
           setOpen(true);
           setError("");
@@ -185,7 +227,7 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
           setFile(undefined);
         }}
       >
-        Ветки…
+        {compact ? <GitBranchPlus size={16} /> : "Branches…"}
       </button>
       {open && (
         <dialog
@@ -196,33 +238,33 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
             if (!busy) setOpen(false);
           }}
         >
-          <h2>Ветки · {root.path.split("/").pop()}</h2>
-          <p className="branch-root">{root.path}</p>
+          <h2>Branches · {root.path.split("/").pop()}</h2>
+
           <p>
-            {root.branch} · {root.head?.slice(0, 10) ?? "Без коммитов"}
+            {root.branch} · {root.head?.slice(0, 10) ?? "No commits"}
           </p>
           <label>
-            Действие{" "}
+            Action{" "}
             <select
-              aria-label="Действие с веткой"
+              aria-label="Branch action"
               value={mode}
               disabled={busy}
               onChange={(e) => setMode(e.target.value)}
             >
-              <option value="create">Создать от выбранного коммита</option>
-              <option value="switch">Переключиться</option>
-              <option value="rename">Переименовать</option>
-              <option value="delete">Удалить слитую ветку</option>
-              <option value="track">Настроить отслеживание</option>
+              <option value="create">Create from selected commit</option>
+              <option value="switch">Switch</option>
+              <option value="rename">Rename</option>
+              <option value="delete">Delete merged branch</option>
+              <option value="track">Configure tracking</option>
             </select>
           </label>
           {mode === "create" ? (
-            <p>Исходный коммит {oid ?? "Выберите коммит в истории"}</p>
+            <p>Starting commit {oid ?? "Select a commit in the log"}</p>
           ) : (
             <label>
-              Ветка{" "}
+              Branch{" "}
               <select
-                aria-label="Локальная ветка"
+                aria-label="Local branch"
                 disabled={busy}
                 value={branch}
                 onChange={(e) => {
@@ -233,26 +275,23 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
                   );
                 }}
               >
-                <option value="">Выберите ветку</option>
+                <option value="">Select a branch</option>
                 {local.map((b) => (
-                  <option
+                  <BranchOption
                     key={b.refName}
-                    value={b.refName}
+                    branch={b}
                     disabled={b.readOnly}
-                  >
-                    {b.name}
-                    {b.current ? " ●" : ""}
-                    {b.worktree ? " · " + b.worktree : ""}
-                  </option>
+                    suffix={b.worktree ? " · " + b.worktree : ""}
+                  />
                 ))}
               </select>
             </label>
           )}
           {["create", "rename"].includes(mode) && (
             <label>
-              Имя{" "}
+              Name{" "}
               <input
-                aria-label="Имя ветки"
+                aria-label="Branch name"
                 disabled={busy}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -264,12 +303,12 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
             <label>
               <input
                 type="checkbox"
-                aria-label="Переключиться после создания"
+                aria-label="Switch after creation"
                 checked={switchNew}
                 disabled={busy}
                 onChange={(e) => setSwitchNew(e.target.checked)}
               />
-              Переключиться после создания
+              Switch after creation
             </label>
           )}
           {mode === "track" && (
@@ -281,7 +320,7 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
                 value={upstream}
                 onChange={(e) => setUpstream(e.target.value)}
               >
-                <option value="">Не отслеживать</option>
+                <option value="">No upstream</option>
                 {refs
                   .filter((b) => b.kind === "remote" && !b.readOnly)
                   .map((b) => (
@@ -293,29 +332,29 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
             </label>
           )}
           {mode !== "create" && selected?.worktree && (
-            <p>Рабочая копия — {selected.worktree}</p>
+            <p>Worktree — {selected.worktree}</p>
           )}
           {mode !== "create" && selected?.upstream && (
-            <p>Отслеживается {selected.upstream}</p>
+            <p>Tracking {selected.upstream}</p>
           )}
           {mode === "delete" && (
             <p className="branch-warning">
-              Будет удалена только локальная ссылка {selected?.name} ·{" "}
-              {selected?.oid}. Она должна быть слита в текущий HEAD и свободна
-              во всех рабочих копиях.
+              Delete the local branch reference {selected?.name} ·{" "}
+              {selected?.oid}. It must be merged into the current HEAD and
+              unused in every worktree.
             </p>
           )}
           {blocked && (
             <p className="branch-warning">
               {selected?.current
-                ? "Сначала переключитесь на другую ветку."
-                : "Ветка занята в другой рабочей копии."}
+                ? "Switch to another branch first."
+                : "The branch is checked out in another worktree."}
             </p>
           )}
           {root.operation && root.operation.kind !== "idle" && (
             <p className="branch-warning">
-              Перед изменением веток завершите текущую операцию Git или
-              разрешите конфликты.
+              Finish the current Git operation or resolve conflicts before
+              changing branches.
             </p>
           )}
           <button
@@ -338,17 +377,17 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
             onClick={perform}
           >
             {busy
-              ? "Выполнение…"
+              ? "Running…"
               : mode === "delete"
-                ? "Подтвердить удаление"
-                : "Применить"}
+                ? "Confirm deletion"
+                : "Apply"}
           </button>
           <hr />
-          <h3>Сравнение веток</h3>
+          <h3>Compare branches</h3>
           <label>
-            База{" "}
+            Base{" "}
             <select
-              aria-label="База сравнения"
+              aria-label="Comparison base"
               disabled={busy}
               value={base}
               onChange={(e) => {
@@ -356,19 +395,20 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
                 clearComparison();
               }}
             >
-              <option value="">Выберите базу</option>
+              <option value="">Select a base</option>
               {refs.map((b) => (
-                <option key={b.refName} value={b.refName}>
-                  {b.kind === "remote" ? "Удалённая · " : "Локальная · "}
-                  {b.name}
-                </option>
+                <BranchOption
+                  key={b.refName}
+                  branch={b}
+                  prefix={b.kind === "remote" ? "Remote · " : "Local · "}
+                />
               ))}
             </select>
           </label>
           <label>
-            Вершина{" "}
+            Tip{" "}
             <select
-              aria-label="Вершина сравнения"
+              aria-label="Comparison tip"
               disabled={busy}
               value={tip}
               onChange={(e) => {
@@ -376,12 +416,13 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
                 clearComparison();
               }}
             >
-              <option value="">Выберите вершину</option>
+              <option value="">Select a tip</option>
               {refs.map((b) => (
-                <option key={b.refName} value={b.refName}>
-                  {b.kind === "remote" ? "Удалённая · " : "Локальная · "}
-                  {b.name}
-                </option>
+                <BranchOption
+                  key={b.refName}
+                  branch={b}
+                  prefix={b.kind === "remote" ? "Remote · " : "Local · "}
+                />
               ))}
             </select>
           </label>
@@ -390,17 +431,17 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
             disabled={busy || !base || !tip || base === tip}
             onClick={compare}
           >
-            Сравнить ветки
+            Compare branches
           </button>
           {comparison && (
             <section className="branch-comparison">
               <p>
-                База {comparison.baseName} · {comparison.base.slice(0, 10)} →
-                вершина {comparison.tipName} · {comparison.tip.slice(0, 10)}
+                Base {comparison.baseName} · {comparison.base.slice(0, 10)} →
+                tip {comparison.tipName} · {comparison.tip.slice(0, 10)}
               </p>
-              <p>Общий предок {comparison.mergeBase}</p>
-              <p>Показана разница деревьев базы и вершины.</p>
-              {files.length === 0 && <p>Файлы не изменились</p>}
+              <p>Merge base {comparison.mergeBase}</p>
+              <p>Showing the tree difference between base and tip.</p>
+              {files.length === 0 && <p>No changed files</p>}
               {files.map((f) => (
                 <button
                   key={f.id}
@@ -416,14 +457,16 @@ export function BranchTools({ root, branches, oid, changed }: Props) {
                   left={comparison.base.slice(0, 10)}
                   right={comparison.tip.slice(0, 10)}
                   patch={patch?.patch ?? ""}
-                  message={patch?.message ?? (!patch ? "Загрузка…" : null)}
+                  message={patch?.message ?? (!patch ? "Loading…" : null)}
                 />
               )}
             </section>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <ErrorNotice message={error} onDismiss={() => setError("")} />
+          )}
           <button disabled={busy} onClick={() => setOpen(false)}>
-            Закрыть
+            Close
           </button>
         </dialog>
       )}

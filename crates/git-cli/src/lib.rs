@@ -1,3 +1,6 @@
+mod platform;
+#[cfg(windows)]
+pub mod windows_file;
 use std::{process::Stdio, time::Duration};
 
 use serde::Serialize;
@@ -35,7 +38,10 @@ fn invalid_output() -> GitError {
 
 /// Query Git without opening a repository or reading project configuration.
 pub async fn git_version() -> Result<String, GitError> {
-    let mut child = Command::new("git")
+    let mut command = Command::new(git_program());
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    let mut child = command
         .arg("--version")
         .env_remove("GIT_TRACE")
         .stdin(Stdio::null())
@@ -88,6 +94,32 @@ pub async fn git_version() -> Result<String, GitError> {
     }
 }
 
+fn git_program() -> std::ffi::OsString {
+    #[cfg(windows)]
+    for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(base) = std::env::var_os(key) {
+            let path = std::path::PathBuf::from(base).join("Git/cmd/git.exe");
+            if path.is_absolute() && path.is_file() {
+                return path.into_os_string();
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Some(paths) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&paths).filter(|p| p.is_absolute()) {
+                let git = dir.join("git.exe");
+                if git.is_file() {
+                    return git.into_os_string();
+                }
+            }
+        }
+        std::path::PathBuf::from(r"C:\Program Files\Git\cmd\git.exe").into_os_string()
+    }
+    #[cfg(unix)]
+    "git".into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,7 +152,7 @@ mod tests {
 }
 
 mod repository;
-pub use repository::{File, Layer, Patch, Status, diff, status};
+pub use repository::{File, Layer, Patch, Status, diff, diff_with_context, status};
 
 mod history;
 pub use history::*;
@@ -131,6 +163,8 @@ pub mod conflicts;
 pub mod merge;
 mod prepare;
 pub mod stash;
+pub mod sync;
+pub mod transport;
 
 #[cfg(test)]
 mod commit_tests;

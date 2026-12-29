@@ -1,0 +1,151 @@
+.changes-tree {
+  min-width: 0;
+  font-size: var(--ui-size);
+  padding: 0;
+}
+.changes-directory {
+  margin: 0;
+}
+.changes-directory > :is(.changes-file, .changes-directory) {
+  margin-left: 18px;
+}
+.changes-directory summary {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  list-style: none;
+  cursor: pointer;
+  min-height: 28px;
+  color: var(--muted);
+}
+.changes-directory summary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.changes-directory:not([open]) summary > svg:first-child {
+  transform: rotate(-90deg);
+}
+.changes-file {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.changes-file > button {
+  padding: 5px;
+  gap: 6px;
+}
+.changes-file > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.changes-file > button:first-child > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.changes-file > button:first-child > svg,
+.changes-file > button:first-child > small {
+  flex-shrink: 0;
+}
+.changes-file[data-status="A"] > button:first-child {
+  color: var(--positive);
+}
+.changes-file[data-status="D"] > button:first-child {
+  color: var(--negative);
+}
+.changes-file[data-status="M"] > button:first-child {
+  color: var(--accent);
+}
+.changes-commit-tabs {
+  display: flex;
+  overflow: auto;
+  gap: 4px;
+  padding: 4px 0;
+}
+.changes-commit-tabs button {
+  flex-shrink: 0;
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 6px;
+}
+.changes-commit-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--active);
+}
+.changes-tree button.show-diff {
+  position: relative;
+  z-index: 1;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  justify-content: center;
+  padding: 8px 16px;
+  border: 1px solid color-mix(in srgb, var(--accent), var(--text) 45%);
+  border-radius: var(--radius-medium);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--ui-large);
+  font-weight: 650;
+  box-shadow: 0 2px 6px var(--shadow);
+}
+.changes-tree button.show-diff:hover:enabled {
+  background: var(--accent-secondary);
+  border-color: var(--text);
+}
+.changes-tree button.show-diff:focus-visible {
+  outline-color: var(--on-accent);
+}
+.changes-tree button.show-diff:disabled {
+  opacity: 0.55;
+}
+.changes-tree p {
+  color: var(--muted);
+}
+
+/* Keep the action inside its island while only the file list scrolls. */
+.changes-tree {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.changes-tree-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px;
+  scrollbar-width: thin;
+}
+.changes-tree-actions {
+  position: relative;
+  flex-shrink: 0;
+  padding: 12px;
+}
+.changes-tree-actions::before {
+  content: "";
+  position: absolute;
+  inset: 0 12px auto;
+  height: 1px;
+  background: var(--frame);
+  pointer-events: none;
+}
+.outgoing .outgoing-tree {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.outgoing-tree > .changes-tree {
+  flex: 1;
+}
+.stash-content > .changes-tree.changes-tree,
+.diff-window-content .changes-tree.changes-tree {
+  overflow: hidden;
+}

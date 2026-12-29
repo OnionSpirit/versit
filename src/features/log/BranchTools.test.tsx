@@ -62,17 +62,17 @@ function view(changed = vi.fn().mockResolvedValue(undefined)) {
       changed={changed}
     />,
   );
-  fireEvent.click(screen.getByText("Ветки…"));
+  fireEvent.click(screen.getByText("Branches…"));
   return changed;
 }
 it("creates from selected OID and preserves explicit switch choice", async () => {
   const change = vi.spyOn(history, "changeBranch").mockResolvedValue();
   const changed = view();
-  fireEvent.change(screen.getByLabelText("Имя ветки"), {
+  fireEvent.change(screen.getByLabelText("Branch name"), {
     target: { value: "topic" },
   });
-  fireEvent.click(screen.getByLabelText("Переключиться после создания"));
-  fireEvent.click(screen.getByText("Применить"));
+  fireEvent.click(screen.getByLabelText("Switch after creation"));
+  fireEvent.click(screen.getByText("Apply"));
   await waitFor(() => expect(changed).toHaveBeenCalledOnce());
   expect(change).toHaveBeenCalledWith("repo", "1", "abc", "main", {
     kind: "create",
@@ -86,13 +86,17 @@ it("refreshes and retains refusal diagnostic without issuing another operation",
     .spyOn(history, "changeBranch")
     .mockRejectedValue({ message: "Local changes prevent switch" });
   const changed = view();
-  fireEvent.change(screen.getByLabelText("Действие с веткой"), {
+  fireEvent.change(screen.getByLabelText("Branch action"), {
     target: { value: "switch" },
   });
-  fireEvent.change(screen.getByLabelText("Локальная ветка"), {
+  const localSelect = await screen.findByLabelText("Local branch");
+  expect(
+    localSelect.querySelector('option[aria-current="true"]')?.textContent,
+  ).toContain("✓ main");
+  fireEvent.change(localSelect, {
     target: { value: "refs/heads/feature" },
   });
-  fireEvent.click(screen.getByText("Применить"));
+  fireEvent.click(screen.getByText("Apply"));
   await screen.findByText("Local changes prevent switch");
   expect(changed).toHaveBeenCalledOnce();
   expect(change).toHaveBeenCalledOnce();
@@ -112,14 +116,14 @@ it("compares resolved trees and labels base and common ancestor", async () => {
     .spyOn(history, "details")
     .mockResolvedValue({ message: "", files: [] });
   view();
-  fireEvent.change(screen.getByLabelText("База сравнения"), {
+  fireEvent.change(screen.getByLabelText("Comparison base"), {
     target: { value: "refs/heads/main" },
   });
-  fireEvent.change(screen.getByLabelText("Вершина сравнения"), {
+  fireEvent.change(screen.getByLabelText("Comparison tip"), {
     target: { value: "refs/heads/feature" },
   });
-  fireEvent.click(screen.getByText("Сравнить ветки"));
-  await screen.findByText("Общий предок ancestor");
+  fireEvent.click(screen.getByRole("button", { name: "Compare branches" }));
+  await screen.findByText("Merge base ancestor");
   expect(details).toHaveBeenCalledWith("repo", "def", "abc");
-  expect(screen.getByText(/База refs\/heads\/main/)).toBeTruthy();
+  expect(screen.getByText(/Base refs\/heads\/main/)).toBeTruthy();
 });

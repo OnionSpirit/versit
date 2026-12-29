@@ -1,0 +1,108 @@
+/* Sticky, zero net height. Edges stay within the list's clipping and stacking
+   context, including native dialogs. They never intercept clicks or scroll. */
+[data-scroll-above]::before,
+[data-scroll-below]::after {
+  content: "";
+  display: block;
+  position: sticky;
+  z-index: 2;
+  flex: none;
+  height: var(--scroll-edge);
+  width: calc(
+    100% + var(--scroll-inset-left, 0px) + var(--scroll-inset-right, 0px)
+  );
+  margin-left: calc(-1 * var(--scroll-inset-left, 0px));
+  margin-right: calc(-1 * var(--scroll-inset-right, 0px));
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  -webkit-mask-image: linear-gradient(
+    var(--edge-direction),
+    black,
+    transparent
+  );
+  mask-image: linear-gradient(var(--edge-direction), black, transparent);
+}
+[data-scroll-above]::before {
+  --edge-direction: to bottom;
+  top: calc(-1 * var(--scroll-inset-top, 0px));
+  margin-top: calc(-1 * var(--scroll-inset-top, 0px));
+  margin-bottom: calc(
+    -1 * var(--scroll-edge) + var(--scroll-inset-top, 0px) -
+      var(--scroll-edge-gap, 0px)
+  );
+}
+[data-scroll-below]::after {
+  --edge-direction: to top;
+  bottom: calc(-1 * var(--scroll-inset-bottom, 0px));
+  margin-bottom: calc(-1 * var(--scroll-inset-bottom, 0px));
+  margin-top: calc(
+    -1 * var(--scroll-edge) + var(--scroll-inset-bottom, 0px) -
+      var(--scroll-edge-gap, 0px)
+  );
+}
+
+/* The zero-height overlay shares the blur's sticky edge. Only the two
+   small buttons receive pointer events; list rows remain directly usable. */
+:root body .scroll-jumps {
+  all: unset;
+  display: block;
+  position: sticky;
+  top: 0;
+  /* Keep the overlay's margins independent of the preceding blur.
+     Adjacent negative margins collapse in block lists. */
+  transform: translateY(calc(-1 * var(--scroll-inset-top, 0px)));
+  z-index: 3;
+  flex: none;
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+  margin-bottom: calc(-1 * var(--scroll-edge-gap, 0px));
+  pointer-events: none;
+}
+:root body .scroll-jumps > button {
+  all: unset;
+  box-sizing: border-box;
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+}
+:root body button.list-chevron {
+  display: grid;
+  padding: 0;
+  place-items: center;
+  width: 32px;
+  height: 22px;
+  border-radius: var(--radius-medium);
+  color: var(--frame);
+  pointer-events: auto;
+  cursor: pointer;
+}
+:root body .scroll-jumps > button[data-scroll-jump="bottom"] {
+  top: calc(var(--scroll-viewport) - 22px);
+}
+:root body .scroll-jumps > button[hidden] {
+  display: none;
+}
+.list-chevron::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.list-chevron:is([data-scroll-jump="top"], [aria-expanded="true"])::after {
+  transform: translateY(2px) rotate(225deg);
+}
+:root body button.list-chevron:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: var(--workspace);
+}
+:root body button.list-chevron:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}

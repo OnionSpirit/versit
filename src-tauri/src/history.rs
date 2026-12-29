@@ -8,7 +8,7 @@ pub(crate) async fn check(window: &WebviewWindow, repos: &Repositories, id: &str
     if !authorized(window, &owner) {
         return Err(GitError {
             code: "wrongWindow",
-            message: "Проект недоступен в этом окне.",
+            message: "This project is unavailable in this window.",
         });
     }
     Ok(())
@@ -18,11 +18,30 @@ pub async fn list_branches(
     window: WebviewWindow,
     repos: State<'_, Repositories>,
     repo_id: String,
+    contains: Option<String>,
 ) -> Result<Vec<Branch>> {
     check(&window, &repos, &repo_id).await?;
     repos
         .with_root(&repo_id, |path| async move {
-            versit_git_cli::branches(&path).await
+            versit_git_cli::branches_containing(&path, contains.as_deref()).await
+        })
+        .await
+}
+#[tauri::command]
+pub async fn sync_range(
+    window: WebviewWindow,
+    repos: State<'_, Repositories>,
+    repo_id: String,
+    generation: String,
+    local: String,
+    upstream: String,
+    incoming: bool,
+) -> Result<versit_git_cli::SyncRange> {
+    check(&window, &repos, &repo_id).await?;
+    repos.check_selection(&repo_id, &generation, &[]).await?;
+    repos
+        .with_root(&repo_id, |path| async move {
+            versit_git_cli::sync_range(&path, &local, &upstream, incoming).await
         })
         .await
 }
@@ -63,11 +82,19 @@ pub async fn commit_diff(
     oid: String,
     parent: Option<String>,
     file_id: String,
+    full: Option<bool>,
 ) -> Result<Patch> {
     check(&window, &repos, &repo_id).await?;
     repos
         .with_root(&repo_id, |path| async move {
-            versit_git_cli::commit_diff(&path, oid, parent, file_id).await
+            versit_git_cli::commit_diff_with_context(
+                &path,
+                oid,
+                parent,
+                file_id,
+                full.unwrap_or(false),
+            )
+            .await
         })
         .await
 }
@@ -101,7 +128,7 @@ pub async fn compare_branches(
     if base.len() > 4096 || tip.len() > 4096 {
         return Err(GitError {
             code: "invalidBranch",
-            message: "Слишком длинное имя ветки.",
+            message: "The branch name is too long.",
         });
     }
     repos
@@ -142,6 +169,6 @@ pub async fn change_branch(
     result?;
     refreshed.map(|_| ()).map_err(|_| GitError {
         code: "branchRefresh",
-        message: "Git завершил операцию, но обновить проект не удалось. Проверьте ветку перед повтором.",
+        message: "Git completed the operation, but the project could not be refreshed. Check the branch before retrying.",
     })
 }

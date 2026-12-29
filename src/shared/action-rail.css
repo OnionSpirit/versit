@@ -1,0 +1,83 @@
+.action-rail {
+  --rail-inset: 7px;
+  --rail-size: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: var(--rail-inset) 4px;
+  --rail-surface: var(--island-secondary);
+  background: var(--rail-surface);
+  border-radius: var(--island-radius);
+}
+.action-rail > .tooltip-source {
+  flex: none;
+}
+.action-rail button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--rail-size);
+  height: var(--rail-size);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-medium);
+  color: var(--muted);
+}
+.action-rail button[aria-pressed="true"] {
+  --hint-fill: var(--active);
+  color: var(--accent);
+  background: var(--active);
+}
+.action-rail button:disabled {
+  opacity: 0.5;
+}
+.action-rail button:enabled:hover:not([aria-busy="true"]) {
+  color: var(--text);
+  background: var(--hint-fill);
+}
+
+/* Repository and Sync actions share icon colors and the fill that continues
+   into the expanded label. Keep the operation state visible while running. */
+.action-rail button[data-operation-kind] {
+  --operation-fill: color-mix(in srgb, var(--operation-color) 24%, var(--base));
+  --hint-fill: var(--operation-fill);
+}
+.action-rail button[data-operation-kind] > svg {
+  color: var(--operation-color);
+}
+.action-rail button[data-operation-kind="push"] {
+  --operation-color: var(--positive);
+}
+.action-rail button[data-operation-kind="update"] {
+  --operation-color: var(--accent-secondary);
+}
+.action-rail button[data-operation-kind="commit"] {
+  --operation-color: var(--yellow);
+}
+.action-rail button[data-operation-kind="fetch"] {
+  --operation-color: var(--sky);
+}
+.action-rail button[data-operation-kind="pull"] {
+  --operation-color: var(--blue);
+}
+.action-rail
+  button[data-operation-kind][aria-pressed="true"]:not([aria-busy="true"]),
+.action-rail
+  button[data-operation-kind]:enabled:focus-visible:not([aria-busy="true"]) {
+  color: var(--operation-color);
+  background: var(--operation-fill);
+}
+
+/* Only the rail's exposed corner meets the label. */
+:root body .action-rail:has([data-flush-top], [data-flush-bottom]) {
+  -webkit-mask-box-image: none;
+  border-radius: var(--island-radius);
+  &:has([data-flush-top]) {
+    border-top-right-radius: 0;
+  }
+  &:has([data-flush-bottom]) {
+    border-bottom-right-radius: 0;
+  }
+}

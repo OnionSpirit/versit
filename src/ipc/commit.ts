@@ -42,9 +42,11 @@ export const commits = {
     selection: Selection,
     amend: boolean,
     message: string,
+    localDraft = false,
   ) =>
     invoke<Preview>("preview_commit", {
       ...context(root),
+      localDraft,
       generation: root.generation,
       selections: Object.entries(selection).map(([fileId, value]) => ({
         fileId,

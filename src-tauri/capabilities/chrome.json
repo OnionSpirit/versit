@@ -3,7 +3,8 @@
   "description": "Local Versit title bars",
   "windows": [
     "main",
-    "tab-*"
+    "tab-*",
+    "diff-*"
   ],
   "permissions": [
     "core:window:allow-minimize",

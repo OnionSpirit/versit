@@ -6,14 +6,14 @@ export type Tab = {
   id: string;
   projectId: string;
   title: string;
-  kind: "project" | "log" | "file";
+  kind: "project" | "log" | "file" | "diff";
   repoId?: string;
   path?: string;
   oid?: string;
 };
 export type Floating = { tab: Tab; state: Record<string, unknown> };
 export const detached =
-  isTauri() && getCurrentWindow().label.startsWith("tab-");
+  isTauri() && /^(tab|diff)-/.test(getCurrentWindow().label);
 const cache = new Map<string, Record<string, unknown>>();
 export function takeState(id: string) {
   return cache.get(id) ?? {};
@@ -29,12 +29,14 @@ let latest: Promise<unknown> = Promise.resolve();
 export function flushTab() {
   return latest;
 }
-export function useTabState<T>(tabId: string, key: string, initial: T) {
+export function useTabState<T>(tabId: string | null, key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
+    if (tabId === null) return initial;
     const state = takeState(tabId);
     return Object.hasOwn(state, key) ? (state[key] as T) : initial;
   });
   useLayoutEffect(() => {
+    if (tabId === null) return;
     const state = { ...takeState(tabId), [key]: value };
     cache.set(tabId, state);
     if (detached)

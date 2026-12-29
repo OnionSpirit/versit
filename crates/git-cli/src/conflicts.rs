@@ -4,22 +4,23 @@ use crate::{
     repository::{args, run},
 };
 use serde::Serialize;
-use std::{
-    ffi::{CString, OsString},
-    io::Read,
-    os::fd::{AsRawFd, FromRawFd},
-    os::unix::{
+#[cfg(unix)]
+use std::os::{
+    fd::{AsRawFd, FromRawFd},
+    unix::{
         ffi::OsStrExt,
         fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     },
-    path::{Component, Path},
 };
+#[cfg(unix)]
+use std::{ffi::CString, io::Read, path::Component};
+use std::{ffi::OsString, path::Path};
 type Result<T> = std::result::Result<T, GitError>;
 const LIMIT: usize = 2 * 1024 * 1024;
 fn stale() -> GitError {
     GitError {
         code: "staleConflict",
-        message: "Конфликт или файл изменился. Обновите состояние перед повтором.",
+        message: "The conflict or file changed. Refresh before retrying.",
     }
 }
 #[derive(Debug, Serialize)]
@@ -39,7 +40,7 @@ pub struct Conflict {
 }
 async fn stages(root: &Path, file: &File) -> Result<Vec<u8>> {
     let mut a = args(&["ls-files", "-u", "-z", "--"]);
-    a.push(OsString::from(std::ffi::OsStr::from_bytes(&file.raw)));
+    a.push(OsString::from(crate::platform::path_bytes(&file.raw)?));
     run(root, a).await
 }
 pub async fn read(root: &Path, file: &File) -> Result<Conflict> {
@@ -69,7 +70,7 @@ pub async fn read(root: &Path, file: &File) -> Result<Conflict> {
         }
         if !matches!(fields[0], "100644" | "100755") {
             diagnostic = Some(
-                "Ссылка, submodule или особый режим. Разрешите конфликт средствами Git и обновите список.",
+                "Symlink, submodule or special file mode. Resolve the conflict using Git and refresh.",
             );
             continue;
         }
@@ -79,7 +80,7 @@ pub async fn read(root: &Path, file: &File) -> Result<Conflict> {
             .and_then(|s| s.trim().parse::<usize>().ok())
             .is_none_or(|n| n > LIMIT)
         {
-            diagnostic = Some("Сторона превышает 2 МиБ. Используйте внешний инструмент.");
+            diagnostic = Some("A conflict side exceeds 2 MiB. Use an external tool.");
             continue;
         }
         let content = run(root, args(&["cat-file", "blob", oid])).await?;
@@ -90,16 +91,12 @@ pub async fn read(root: &Path, file: &File) -> Result<Conflict> {
                     text,
                 })
             }
-            _ => {
-                diagnostic = Some(
-                    "Бинарный файл или неподдерживаемая кодировка. Используйте внешний инструмент.",
-                )
-            }
+            _ => diagnostic = Some("Binary file or unsupported encoding. Use an external tool."),
         }
     }
     if sides.iter().any(Option::is_none) && diagnostic.is_none() {
         diagnostic = Some(
-            "Отсутствует база или сторона конфликта (add/add, modify/delete или rename). Разрешите конфликт целиком средствами Git и обновите список.",
+            "The base or a conflict side is missing (add/add, modify/delete or rename). Resolve the entire conflict using Git and refresh.",
         );
     }
     let [base, ours, theirs] = sides;
@@ -111,6 +108,7 @@ pub async fn read(root: &Path, file: &File) -> Result<Conflict> {
         token: fingerprint(&bytes),
     })
 }
+#[cfg(unix)]
 fn working_info(root: &Path, file: &File) -> Result<(Vec<u8>, u32)> {
     if !root.is_absolute() {
         return Err(stale());
@@ -158,9 +156,11 @@ fn working_info(root: &Path, file: &File) -> Result<(Vec<u8>, u32)> {
     }
     Ok((bytes, meta.mode()))
 }
+#[cfg(unix)]
 fn working(root: &Path, file: &File) -> Result<Vec<u8>> {
     Ok(working_info(root, file)?.0)
 }
+#[cfg(unix)]
 fn indexed_mode(stages: &[u8]) -> Result<&'static str> {
     let mut selected = None;
     for record in stages.split(|b| *b == 0).filter(|r| !r.is_empty()) {
@@ -172,13 +172,18 @@ fn indexed_mode(stages: &[u8]) -> Result<&'static str> {
         if selected.is_some_and(|previous| previous != mode) {
             return Err(GitError {
                 code: "conflictMode",
-                message: "Стороны отличаются режимом файла. Проверьте права и разрешите конфликт средствами Git.",
+                message: "The sides have different file modes. Check permissions and resolve the conflict using Git.",
             });
         }
         selected = Some(mode);
     }
     selected.ok_or_else(stale)
 }
+#[cfg(windows)]
+pub async fn stage(_: &Path, _: &File, _: &str, _: &[u8]) -> Result<()> {
+    Err(crate::platform::unsupported())
+}
+#[cfg(unix)]
 pub async fn stage(root: &Path, file: &File, token: &str, expected: &[u8]) -> Result<()> {
     let dir = crate::commit::git_dir(root).await?;
     let mut lock = crate::commit::Lock::new(&dir)?;
@@ -202,7 +207,7 @@ pub async fn stage(root: &Path, file: &File, token: &str, expected: &[u8]) -> Re
     {
         return Err(GitError {
             code: "conflictMarkers",
-            message: "В файле остались маркеры конфликта. Сохраните результат без маркеров перед отметкой решения.",
+            message: "The file still contains conflict markers. Save the result without markers before marking it resolved.",
         });
     }
     if fingerprint(&stages(root, file).await?) != token || working(root, file)? != bytes {
@@ -219,7 +224,7 @@ pub async fn stage(root: &Path, file: &File, token: &str, expected: &[u8]) -> Re
             "conflict-marker-size",
             "--",
         ]);
-        a.push(OsString::from(std::ffi::OsStr::from_bytes(&file.raw)));
+        a.push(OsString::from(crate::platform::path_bytes(&file.raw)?));
         a
     })
     .await?;
@@ -231,7 +236,7 @@ pub async fn stage(root: &Path, file: &File, token: &str, expected: &[u8]) -> Re
     {
         return Err(GitError {
             code: "conflictAttributes",
-            message: "У пути заданы специальные атрибуты Git. Проверьте файл и отметьте решение средствами Git, затем обновите проект.",
+            message: "The path has special Git attributes. Check the file and mark it resolved using Git, then refresh the project.",
         });
     }
     let oid = crate::commit::indexed(
@@ -239,7 +244,7 @@ pub async fn stage(root: &Path, file: &File, token: &str, expected: &[u8]) -> Re
         &dir.join("index"),
         {
             let mut a = args(&["hash-object", "-w", "--stdin", "--path"]);
-            a.push(OsString::from(std::ffi::OsStr::from_bytes(&file.raw)));
+            a.push(OsString::from(crate::platform::path_bytes(&file.raw)?));
             a
         },
         &bytes,

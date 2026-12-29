@@ -1,0 +1,61 @@
+dialog.overlay-tile {
+  background: var(--base);
+  border: var(--tile-border);
+  border-radius: var(--island-radius);
+  color: var(--text);
+  max-height: 92vh;
+  max-width: 94vw;
+  overflow: auto;
+  padding: var(--tile-padding);
+}
+.overlay-tile::backdrop {
+  background: var(--tile-backdrop);
+}
+.overlay-tile > .overlay-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  background: var(--base);
+  border: 0;
+}
+.overlay-heading h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--ui-size);
+}
+.overlay-heading button {
+  padding: 7px;
+}
+.overlay-tile > .operation-heading {
+  flex: none;
+  padding-left: 6px;
+}
+.operation-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.overlay-heading h2[tabindex="-1"]:focus {
+  outline: none;
+}
+.operation-heading h2 span {
+  border-left: 1px solid var(--frame);
+  padding-left: 12px;
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.operation-heading h2 svg {
+  flex: none;
+}
+.operation-heading button {
+  color: var(--muted);
+}
+.operation-heading button:enabled:hover {
+  color: var(--text);
+}

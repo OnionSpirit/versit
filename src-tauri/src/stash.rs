@@ -1,7 +1,7 @@
 use crate::{history::check, repository::Repositories, windows::authorized};
 use tauri::{Emitter, Manager, State, WebviewWindow};
 use versit_git_cli::{
-    GitError, Patch,
+    GitError,
     stash::{self, Entry, Outcome, Request},
 };
 type Result<T> = std::result::Result<T, GitError>;
@@ -23,7 +23,7 @@ pub async fn stash_diff(
     repo_id: String,
     index: usize,
     oid: String,
-) -> Result<Patch> {
+) -> Result<Vec<stash::StashFiles>> {
     check(&window, &repos, &repo_id).await?;
     repos
         .with_root(&repo_id, |path| async move {

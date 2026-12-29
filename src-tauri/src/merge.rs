@@ -26,9 +26,18 @@ pub(crate) async fn refresh(
     repos: &Repositories,
     project: &str,
 ) -> Result<()> {
-    repos.refresh_locked(project, true).await.map_err(|_| GitError {
+    refresh_after_change(window, repos, project, None).await
+}
+
+pub(crate) async fn refresh_after_change(
+    window: &WebviewWindow,
+    repos: &Repositories,
+    project: &str,
+    changed_root: Option<&str>,
+) -> Result<()> {
+    repos.refresh_scoped(project, true,changed_root).await.map_err(|_| GitError {
         code: "outcomeUnknown",
-        message: "Не удалось обновить проект после операции. Сверьте HEAD, индекс и рабочие файлы перед повтором.",
+        message: "Could not refresh the project after the operation. Check HEAD, the index and working files before retrying.",
     })?;
     for target in window.webview_windows().into_values() {
         if authorized(&target, project) {
@@ -55,7 +64,7 @@ pub async fn change_merge(
     if editors.editing(&project) {
         return Err(GitError {
             code: "editorBusy",
-            message: "Сначала сохраните правки и закройте редактор этого проекта.",
+            message: "Save your changes and close this project's editor first.",
         });
     }
     let result = repos

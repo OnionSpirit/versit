@@ -1,17 +1,22 @@
+import { RepositoryLabel } from "../shared/ScrollingLabel";
+import { ActionRail } from "../shared/ActionRail";
+import { ErrorNotice } from "../shared/ErrorNotice";
+import { repositoryName } from "../repositoryView";
+import { IslandResizers } from "../shared/IslandResizers";
+import { useDiffDisplay } from "./diffPreferences";
+import { FullDiffButton } from "./FullDiffButton";
 import { useTabState } from "../tabs";
+import { Tooltip } from "../shared/Tooltip";
 import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import {
   RefreshCw,
-  Files,
+  ExternalLink,
   CheckCircle2,
-  X,
   FilePlus2,
   History,
   FileClock,
-  Archive,
   FilePenLine,
-  FolderOpen,
-  GitMerge,
+  FileSearch,
 } from "lucide-react";
 import {
   repositories,
@@ -24,18 +29,17 @@ import {
 } from "../ipc/repository";
 import { Changelists, type Selection } from "./changelists/Changelists";
 import { CommitPanel } from "./commit/CommitPanel";
+import { openWorkingDiff } from "./changes/DiffWindow";
 import { PatchViewer } from "./PatchViewer";
 
 import { editor, type EditorFile } from "../ipc/editor";
-import { Merge } from "./merge/Merge";
-import { Stash } from "./stash/Stash";
 
 const Editor = lazy(() =>
   import("./editor/Editor").then((m) => ({ default: m.Editor })),
 );
 const conflict = (f: Entry) =>
   f.xy.includes("U") || ["AA", "DD"].includes(f.xy);
-function layers(file: Entry): Layer[] {
+export function fileLayers(file: Entry): Layer[] {
   if (file.xy === "??") return ["untracked"];
   if (conflict(file)) return ["unstaged"];
   const options: Layer[] = [];
@@ -43,7 +47,9 @@ function layers(file: Entry): Layer[] {
   if (file.xy[0] !== ".") options.push("staged");
   return options;
 }
-function Preview({
+export function ChangesPreview({
+  projectId,
+  onError,
   reading,
   repo,
   file,
@@ -52,6 +58,8 @@ function Preview({
   onHunk,
   disabled,
 }: {
+  projectId: string;
+  onError: (error: string) => void;
   reading: { current: boolean };
   repo: Snapshot;
   file: Entry;
@@ -60,7 +68,9 @@ function Preview({
   onHunk: (value: Selection | undefined) => void;
   disabled: boolean;
 }) {
+  const { full, setFull } = useDiffDisplay();
   const identity = JSON.stringify([
+    full,
     repo.repoId,
     file.id,
     layer,
@@ -77,8 +87,10 @@ function Preview({
     let current = true;
     reading.current = true;
     const timer = setTimeout(() => {
-      void repositories
-        .diff(repo, file.id, layer)
+      const request = full
+        ? repositories.diff(repo, file.id, layer, true)
+        : repositories.diff(repo, file.id, layer);
+      void request
         .then((data) => {
           if (current)
             setResult({ identity, generation: repo.generation, data });
@@ -100,20 +112,20 @@ function Preview({
       reading.current = false;
       clearTimeout(timer);
     };
-  }, [repo, file.id, identity, layer]);
+  }, [repo, file.id, identity, layer, full]);
   const left =
     layer === "staged"
       ? repo.head
         ? "HEAD"
-        : "Пустое дерево"
+        : "Empty tree"
       : layer === "untracked"
-        ? "Новый файл"
-        : "Индекс";
-  const right = layer === "staged" ? "Индекс" : "Рабочая копия";
+        ? "New file"
+        : "Index";
+  const right = layer === "staged" ? "Index" : "Working copy";
   const data =
     result?.identity === identity
       ? result.data
-      : { patch: "", message: "Загрузка изменений…" };
+      : { patch: "", message: "Loading changes…" };
   const otherLayer =
     selection && selection !== "all" && selection.layer !== layer;
   const staleSelection =
@@ -124,20 +136,53 @@ function Preview({
     selection.patch !== data.fingerprint;
   return (
     <PatchViewer
+      fullContext={full}
+      extraControls={
+        <>
+          <FullDiffButton full={full} onChange={setFull} />
+          <Tooltip label="Open File Diff">
+            <button
+              className="open-working-diff"
+              aria-label="Open File Diff"
+              disabled={
+                disabled ||
+                !data.fingerprint ||
+                !!data.message ||
+                result?.generation !== repo.generation
+              }
+              onClick={() => {
+                if (data.fingerprint)
+                  void openWorkingDiff(
+                    projectId,
+                    repo,
+                    file,
+                    layer,
+                    data.fingerprint,
+                  ).catch((e) => onError(errorText(e)));
+              }}
+            >
+              <ExternalLink size={16} />
+            </button>
+          </Tooltip>
+        </>
+      }
       refreshing={
         result?.identity === identity && result.generation !== repo.generation
       }
       {...data}
       selectionNotice={
-        otherLayer
-          ? "Выбраны фрагменты другого слоя. Снимите выбор файла перед сменой слоя выбора."
-          : staleSelection
-            ? "Diff изменился. Выберите фрагменты заново перед коммитом."
-            : selection === "all" && file.xy === "MM"
-              ? "Выбран весь файл. Выбор фрагмента заменит его фрагментами показанного слоя."
-              : undefined
+        full
+          ? "Full file view preserves your selection. Show changed sections to select individual hunks."
+          : otherLayer
+            ? "Hunks are selected in the other layer. Deselect the file before switching layers."
+            : staleSelection
+              ? "The diff changed. Select the hunks again before committing."
+              : selection === "all" && file.xy === "MM"
+                ? "The entire file is selected. Selecting a hunk will limit the commit to selected hunks in this layer."
+                : undefined
       }
       hunkSelection={
+        !full &&
         data.fingerprint &&
         !data.message &&
         !conflict(file) &&
@@ -178,27 +223,29 @@ function Preview({
 }
 
 type Props = {
+  local?: boolean;
+  refreshLocal?: () => Promise<void>;
   project: Project;
   tabId: string;
   openHistory: (repoId?: string, path?: string) => void;
   openCommit?: (repoId: string, oid: string) => void;
   update: (repo: Project) => void;
   paused: boolean;
-  warning: string;
-  clearWarning: () => void;
 };
 export function Workspace({
+  local,
+  refreshLocal,
   project,
   tabId,
   openHistory,
   openCommit,
   update,
   paused,
-  warning,
-  clearWarning,
 }: Props) {
+  // Local tile fields must never enter the tab cache or detached window IPC.
+  const cacheId = local ? null : tabId;
   const [expanded, setExpanded] = useTabState<Record<string, boolean>>(
-    tabId,
+    cacheId,
     "groups",
     {},
   );
@@ -206,12 +253,12 @@ export function Workspace({
     root: string;
     id: string;
     layer?: Layer;
-  } | null>(tabId, "file", null);
+  } | null>(cacheId, "file", null);
   const [selections, setSelections] = useTabState<
     Record<string, Record<string, Selection>>
-  >(tabId, "selections", {});
+  >(cacheId, "selections", {});
   const [target, setTarget] = useTabState<string>(
-    tabId,
+    cacheId,
     "commitRoot",
     project.roots[0].repoId,
   );
@@ -220,8 +267,6 @@ export function Workspace({
     root: Snapshot;
     file: EditorFile;
   } | null>(null);
-  const [mergeRoot, setMergeRoot] = useState<string | null>(null);
-  const [stashRoot, setStashRoot] = useState<string | null>(null);
   const [toolError, setToolError] = useState("");
   const [opening, setOpening] = useState(false);
   const alive = useRef(true);
@@ -307,7 +352,7 @@ export function Workspace({
     repo.files.find(
       (f) => choice?.root === repo.repoId && f.id === choice.id,
     ) ?? repo.files.find((f) => f.xy !== "??");
-  const options = file ? layers(file) : [];
+  const options = file ? fileLayers(file) : [];
   const layer =
     choice?.root === repo.repoId &&
     choice?.id === file?.id &&
@@ -338,30 +383,9 @@ export function Workspace({
       setLoading(false);
     }
   };
-  const mergeTarget = roots.find((r) => r.repoId === mergeRoot);
   const pending = commitRoot.operation && commitRoot.operation.kind !== "idle";
-  async function refreshMerge() {
-    setToolError("");
-    update(await repositories.refresh(project.repoId));
-  }
-  const stashTarget = roots.find((r) => r.repoId === stashRoot);
-  async function showStash() {
-    setToolError("");
-    setOpening(true);
-    try {
-      const next = await repositories.refresh(project.repoId);
-      update(next);
-      if (!next.roots.some((r) => r.repoId === commitRoot.repoId))
-        throw Error("Рабочая копия больше недоступна.");
-      setStashRoot(commitRoot.repoId);
-    } catch (e) {
-      setToolError(errorText(e));
-    } finally {
-      setOpening(false);
-    }
-  }
   useEffect(() => {
-    if (paused || working || opening || mergeRoot || stashRoot) return;
+    if (paused || working || opening) return;
     const timer = setInterval(() => {
       if (!document.hidden && !inFlight.current && !reading.current)
         void refresh();
@@ -379,26 +403,11 @@ export function Workspace({
       window.removeEventListener("focus", refresh);
       window.removeEventListener("keydown", keyboard);
     };
-  }, [project.repoId, paused, working, opening, mergeRoot, stashRoot]);
+  }, [project.repoId, paused, working, opening]);
   return (
     <>
-      {mergeTarget && (
-        <Merge
-          root={mergeTarget}
-          key={mergeTarget.repoId}
-          errorMessage={toolError}
-          close={() => {
-            setMergeRoot(null);
-            setToolError("");
-          }}
-          refresh={refreshMerge}
-          resolve={(file) => {
-            if (!opening && !working) void edit(mergeTarget, file.id);
-          }}
-        />
-      )}
       {working && (
-        <Suspense fallback={<p role="status">Открытие редактора…</p>}>
+        <Suspense fallback={<p role="status">Opening editor…</p>}>
           <Editor
             root={working.root}
             file={working.file}
@@ -407,131 +416,89 @@ export function Workspace({
           />
         </Suspense>
       )}
-      {stashTarget && (
-        <Stash
-          key={stashTarget.repoId}
-          root={stashTarget}
-          close={() => setStashRoot(null)}
-          refresh={async () => {
-            update(await repositories.refresh(project.repoId));
-          }}
-        />
-      )}
-      <nav className="repo-nav">
-        <span>
-          <Files size={16} />
-          Изменения <small>{count}</small>
-        </span>
-        <button
-          title="Обновить (F5)"
-          disabled={loading || paused || busy}
-          onClick={refresh}
-        >
-          <RefreshCw size={15} />
-          Обновить
-        </button>
-        <button className="open-log" onClick={() => openHistory()}>
-          <History size={15} />
-          Git Log
-        </button>
-        {file && file.xy !== "??" && (
+      <ActionRail className="changes-rail" label="Change tools">
+        <Tooltip label="Refresh (F5)">
           <button
-            className="file-log"
-            aria-label="История файла"
-            title="История файла"
-            onClick={() => openHistory(repo.repoId, file.oldPath ?? file.path)}
+            aria-label="Refresh"
+            disabled={loading || paused || busy}
+            onClick={refresh}
           >
-            <FileClock size={16} /> <span>История файла</span>
+            <RefreshCw size={15} />
           </button>
+        </Tooltip>
+        <Tooltip label="Git Log for the selected repository">
+          <button
+            className="open-log"
+            aria-label="Git Log"
+            onClick={() => openHistory(commitRoot.repoId)}
+          >
+            <History size={17} />
+          </button>
+        </Tooltip>
+        {file && file.xy !== "??" && (
+          <Tooltip label="File history">
+            <button
+              className="file-log"
+              aria-label="File history"
+              onClick={() =>
+                openHistory(repo.repoId, file.oldPath ?? file.path)
+              }
+            >
+              <FileClock size={16} />
+            </button>
+          </Tooltip>
         )}
         {file && (
+          <Tooltip label={"Edit working file · " + file.path}>
+            <button
+              className="edit-working"
+              disabled={
+                busy ||
+                paused ||
+                opening ||
+                (conflict(file) && repo.operation?.kind === "unsupported")
+              }
+              aria-label="Edit working file"
+              onClick={() => void edit(repo, file.id)}
+            >
+              <FilePenLine size={16} />
+            </button>
+          </Tooltip>
+        )}
+        <Tooltip label={"Open file · " + commitRoot.path}>
           <button
-            className="edit-working"
-            disabled={
-              busy ||
-              paused ||
-              opening ||
-              (conflict(file) && repo.operation?.kind === "unsupported")
-            }
-            title={"Редактировать рабочий файл · " + file.path}
-            aria-label="Редактировать рабочий файл"
-            onClick={() => void edit(repo, file.id)}
+            className="choose-working"
+            disabled={busy || paused || opening}
+            aria-label="Open working copy file"
+            onClick={() => void edit(commitRoot, null)}
           >
-            <FilePenLine size={16} />
-            <span className="tool-label">Правка</span>
+            <FileSearch size={16} />
           </button>
-        )}
-        <button
-          className="choose-working"
-          disabled={busy || paused || opening}
-          title={"Открыть файл · " + commitRoot.path}
-          aria-label="Открыть файл рабочей копии"
-          onClick={() => void edit(commitRoot, null)}
-        >
-          <FolderOpen size={16} />
-        </button>
-        <button
-          className="open-stash"
-          disabled={busy || paused || opening}
-          title={"Stash · " + commitRoot.path}
-          onClick={() => void showStash()}
-        >
-          <Archive size={16} />
-          Stash
-        </button>
-        <button
-          className="open-merge"
-          data-operation={commitRoot.operation?.kind}
-          disabled={busy || paused || opening || loading}
-          title={"Слияние и конфликты · " + commitRoot.path}
-          onClick={() => {
-            setToolError("");
-            setMergeRoot(commitRoot.repoId);
-          }}
-        >
-          <GitMerge size={15} />
-          {pending
-            ? commitRoot.operation?.conflicts.length
-              ? "Конфликты"
-              : "Операция Git"
-            : "Слияние"}
-        </button>
-        {toolError || warning || failure ? (
-          <div role="alert">
-            {toolError || warning || failure}
-            {(warning || toolError) && (
+        </Tooltip>
+      </ActionRail>
+      {toolError && (
+        <ErrorNotice message={toolError} onDismiss={() => setToolError("")} />
+      )}
+      {failure && <ErrorNotice message={failure} />}
+      <div className="changes-context">
+        {file && !conflict(file) && layer !== "untracked" && (
+          <div className="layers">
+            {options.map((option) => (
               <button
-                aria-label="Скрыть ошибку"
-                onClick={() => {
-                  setToolError("");
-                  clearWarning();
-                }}
+                key={option}
+                aria-pressed={option === layer}
+                onClick={() =>
+                  setChoice({ root: repo.repoId, id: file.id, layer: option })
+                }
               >
-                <X size={14} />
+                {option === "staged" ? "Staged" : "Working copy"}
               </button>
-            )}
+            ))}
           </div>
-        ) : (
-          file &&
-          !conflict(file) &&
-          layer !== "untracked" && (
-            <div className="layers">
-              {options.map((option) => (
-                <button
-                  key={option}
-                  aria-pressed={option === layer}
-                  onClick={() =>
-                    setChoice({ root: repo.repoId, id: file.id, layer: option })
-                  }
-                >
-                  {option === "staged" ? "В индексе" : "В рабочей копии"}
-                </button>
-              ))}
-            </div>
-          )
         )}
-      </nav>
+      </div>
       <main className="live">
+        <IslandResizers />
         <aside>
           <div className="tree">
             {project.warnings.map((w, i) => (
@@ -539,30 +506,28 @@ export function Workspace({
                 {w}
               </p>
             ))}
-            {roots.map((root, index) => (
+            {roots.map((root) => (
               <section className="root-group" key={root.repoId}>
                 {roots.length > 1 && (
                   <button
                     className="repo-name"
-                    title={root.path}
+                    data-hint={root.path}
                     aria-pressed={root.repoId === commitRoot.repoId}
                     disabled={busy}
                     onClick={() => setTarget(root.repoId)}
                   >
-                    <strong>
-                      {index
-                        ? root.path.slice(roots[0].path.length + 1)
-                        : root.path.split("/").pop()}
-                    </strong>
-                    <small>
-                      {root.branch}
-                      {root.operation && root.operation.kind !== "idle"
-                        ? " · " + root.operation.kind
-                        : ""}
-                    </small>
+                    <RepositoryLabel
+                      name={repositoryName(root.path)}
+                      branch={root.branch}
+                      strong
+                    />
+                    {root.operation && root.operation.kind !== "idle" && (
+                      <small>{root.operation.kind}</small>
+                    )}
                   </button>
                 )}
                 <Changelists
+                  allowCreate={!!local}
                   root={root}
                   tabId={tabId}
                   selectedId={
@@ -594,6 +559,9 @@ export function Workspace({
             ))}
           </div>
           <CommitPanel
+            projectId={project.repoId}
+            local={local}
+            refreshLocal={refreshLocal}
             root={commitRoot}
             tabId={tabId}
             selection={Object.fromEntries(
@@ -612,7 +580,7 @@ export function Workspace({
                 ...previous,
                 [commitRoot.repoId]: {},
               }));
-              void refresh();
+              if (!refreshLocal) void refresh();
             }}
             openHistory={(id, oid) =>
               openCommit ? openCommit(id, oid) : openHistory(id)
@@ -621,10 +589,12 @@ export function Workspace({
         </aside>
         {failure ? (
           <div role="status" className="empty">
-            Список может быть устаревшим. Повторите обновление.
+            This list may be out of date. Refresh it before continuing.
           </div>
         ) : file ? (
-          <Preview
+          <ChangesPreview
+            projectId={project.repoId}
+            onError={setToolError}
             reading={reading}
             repo={repo}
             file={file}
@@ -656,13 +626,13 @@ export function Workspace({
                     })
                   }
                 >
-                  Раскрыть Untracked Files ({count})
+                  Show untracked files ({count})
                 </button>
               </>
             ) : (
               <>
                 <CheckCircle2 />
-                Рабочая копия чистая
+                Working tree clean
               </>
             )}
           </div>

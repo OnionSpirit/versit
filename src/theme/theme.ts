@@ -1,3 +1,4 @@
+import { updateCorners } from "./corners";
 export const modes = ["dark", "light", "system"] as const;
 export type Mode = (typeof modes)[number];
 export const key = "versit.theme";
@@ -14,6 +15,7 @@ export function followTheme(mode: Mode) {
   function update() {
     document.documentElement.dataset.theme =
       mode === "system" ? (media.matches ? "dark" : "light") : mode;
+    updateCorners();
   }
   update();
   if (mode === "system") media.addEventListener("change", update);

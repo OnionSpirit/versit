@@ -1,0 +1,157 @@
+.global-log,
+.global-graph {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  gap: var(--island-gap);
+  grid-template-columns: 258px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--crust);
+}
+.global-graph {
+  grid-template-columns: minmax(0, 1fr) clamp(240px, 36%, 420px);
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: 0;
+}
+/* Timeline also renders the details column. Span only the graph tracks. */
+.global-graph::before {
+  content: "";
+  grid-column: 1;
+  grid-row: 1 / -1;
+  background: var(--island-secondary);
+  border-radius: var(--island-radius);
+  pointer-events: none;
+}
+.global-log aside {
+  border-radius: var(--island-radius);
+  min-width: 0;
+  overflow: auto;
+  border: 0;
+  padding: 10px;
+  overflow-wrap: anywhere;
+  font-size: var(--ui-size);
+}
+.global-details {
+  grid-column: 2;
+  grid-row: 1/-1;
+}
+.global-log > .project-branches {
+  padding-inline: var(--menu-inset);
+}
+.project-branches input {
+  max-width: 100%;
+  padding: 6px;
+  width: 100%;
+}
+.global-graph > header {
+  grid-area: 1 / 1;
+  min-width: 0;
+  background: transparent;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  padding: 0;
+  border-radius: var(--island-radius) var(--island-radius) 0 0;
+}
+.global-graph .log-filter-heading {
+  margin-left: auto;
+  padding: 4px 8px 4px 0;
+}
+.global-log-roots {
+  flex: 1 1 130px;
+  min-width: 0;
+  padding: 4px 8px;
+}
+.global-log-roots,
+.log-repo-space,
+.log-repo-items {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.log-repo-space,
+.log-repo-scroll {
+  flex: 1;
+  min-width: 0;
+}
+.log-repo-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.log-repo-items {
+  width: max-content;
+}
+.global-log-roots > .tooltip-source button,
+.log-repo-items button,
+.global-log > aside button {
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 6px;
+  font-size: var(--ui-size);
+}
+.global-log-roots button[aria-pressed="false"] {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+.log-repo-trigger {
+  flex: none;
+  gap: 5px;
+  padding: 5px 8px;
+  background: var(--workspace);
+}
+.log-repo-trigger:hover {
+  background: var(--active);
+  color: var(--accent);
+}
+.log-repo-menu {
+  width: min(360px, calc(100vw - 16px));
+}
+.log-repo-list {
+  max-height: min(
+    calc(var(--dropdown-height) - 2px),
+    calc(9 * var(--menu-item-height) + 2 * var(--menu-inset))
+  );
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--menu-inset);
+  border-radius: inherit;
+}
+.log-repo-list .menu-row {
+  --menu-columns: 16px minmax(0, 1fr);
+  padding: 0 var(--menu-gap);
+  text-align: left;
+  line-height: 1.3;
+}
+.log-repo-list small {
+  display: block;
+  color: var(--muted);
+}
+.log-repo-list [aria-checked="false"] {
+  opacity: 0.65;
+}
+.global-log button[aria-pressed="true"] {
+  background: var(--active);
+}
+.global-timeline {
+  grid-area: 2 / 1;
+  min-width: 0;
+  overflow: auto;
+}
+.global-timeline .log-row > small {
+  max-width: 25%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.global-log p {
+  margin: 8px 0;
+}
+@media (max-width: 1050px) {
+  .global-log {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+  .global-graph {
+    grid-template-columns: minmax(0, 1fr) clamp(205px, 34%, 280px);
+  }
+}

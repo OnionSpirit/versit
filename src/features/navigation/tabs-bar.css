@@ -1,0 +1,205 @@
+.tabs-bar {
+  display: flex;
+  position: relative;
+  min-width: 0;
+  gap: var(--island-gap);
+  background: transparent;
+}
+.tabs-bar:has(> .tabs-menu) {
+  z-index: 40;
+}
+.tabs-bar-controls {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 3px;
+}
+.tabs-bar-controls button {
+  width: 30px;
+  height: 30px;
+  justify-content: center;
+}
+.tabs-bar .tab-strip {
+  position: relative;
+  flex: 1;
+  background: transparent;
+  align-items: stretch;
+  /* Let the active fill open the one-pixel frame above the strip. */
+  margin-top: -1px;
+  padding: 1px 20px 0 0;
+  scroll-padding-inline: 20px;
+  overflow-y: hidden;
+  gap: 0;
+  min-width: 0;
+  border: 0;
+  scrollbar-width: none;
+  overflow-x: auto;
+}
+/* Clip the visible strip so scrolling past the first tab keeps the same
+   rounded frame. A selected edge supplies its own continuous outline. */
+.tabs-bar:not([data-dock-left]) .tab-strip {
+  border-top-left-radius: var(--radius-medium);
+  border-bottom-left-radius: var(--radius-medium);
+}
+.tabs-bar:not([data-dock-right]):not(:has(.tabs-bar-controls)) .tab-strip {
+  border-top-right-radius: var(--radius-medium);
+  border-bottom-right-radius: var(--radius-medium);
+}
+.tabs-bar .tab-strip::-webkit-scrollbar {
+  display: none;
+}
+.tabs-bar .project-tab {
+  width: 220px;
+  position: relative;
+  height: 100%;
+  color: var(--muted);
+  pointer-events: none;
+  margin: 0;
+  flex-shrink: 0;
+
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 24px;
+  align-items: center;
+  padding: 0 14px;
+  gap: 2px;
+}
+.tabs-bar .activate-tab {
+  min-width: 0;
+  grid-column: 1 / -1;
+  padding: 0 26px;
+  position: static;
+  grid-row: 1;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  overflow: visible;
+}
+.tabs-bar .activate-tab .scroll-viewport {
+  pointer-events: auto;
+}
+.tabs-menu {
+  width: min(390px, calc(100vw - 24px));
+  --menu-columns: 16px minmax(0, 1fr) 5em;
+}
+.tabs-menu-scroll {
+  max-height: min(calc(100vh - 130px), calc(var(--dropdown-height) - 2px));
+  overflow: auto;
+  padding: var(--menu-inset);
+  border-radius: inherit;
+}
+.tabs-menu .menu-row {
+  user-select: none;
+  padding: 0 8px;
+  text-align: left;
+}
+.tabs-menu .menu-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabs-menu button small {
+  font-size: var(--ui-small);
+  text-align: right;
+}
+.tabs-menu button[aria-current="page"] {
+  color: var(--accent);
+  background: var(--active);
+}
+.tabs-menu [role="separator"] {
+  height: 1px;
+  background: var(--surface);
+  margin: 0.5em 1em;
+}
+.tabs-menu-heading {
+  color: var(--muted);
+  font-size: var(--ui-small);
+  margin: 0.6em 8px;
+}
+.tabs-menu .away {
+  color: var(--accent-secondary);
+}
+
+.tabs-menu .menu-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tabs-bar-controls {
+  order: 2;
+}
+.tabs-bar .activate-tab:hover {
+  background: transparent;
+}
+.tabs-bar .activate-tab {
+  touch-action: pan-y;
+  user-select: none;
+}
+.tabs-bar .project-tab.sliding {
+  z-index: 3;
+  cursor: grabbing;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tabs-bar .project-tab {
+    transition: none;
+  }
+}
+
+.tabs-bar .project-tab[data-root] .activate-tab {
+  padding: 0 4px;
+}
+.tabs-bar .project-tab > :is(.detach, .close-tab) {
+  position: relative;
+  pointer-events: auto;
+  z-index: 1;
+  grid-row: 1;
+  justify-self: center;
+}
+.tabs-bar .project-tab > .detach {
+  grid-column: 1;
+}
+.tabs-bar .project-tab > .close-tab {
+  grid-column: 3;
+}
+.tabs-bar .project-tab > :is(.detach, .close-tab) {
+  width: 24px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.tabs-bar .footer-tab-shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.footer-tab-fill {
+  pointer-events: fill;
+  cursor: pointer;
+  fill: var(--tab-idle);
+}
+.project-tab:hover .footer-tab-fill {
+  fill: var(--tab-hover);
+}
+.tabs-bar .project-tab.active:not(.sliding) {
+  z-index: 2;
+}
+.tabs-bar .project-tab:is(.active, :hover) {
+  color: var(--text);
+}
+.tabs-bar .project-tab.active {
+  font-weight: 600;
+}
+.project-tab.active .footer-tab-fill {
+  fill: var(--workspace);
+}
+
+.tabs-bar .project-tab.active .footer-tab-shape {
+  top: -1px;
+  height: calc(100% + 1px);
+}

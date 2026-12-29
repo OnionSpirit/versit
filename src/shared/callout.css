@@ -1,0 +1,50 @@
+.versit-tooltip.is-callout {
+  padding: 1em 1.25em;
+  border: 1px solid var(--frame);
+  border-radius: var(--radius-strong);
+  background: var(--callout-fill);
+  color: var(--text);
+  font-size: var(--ui-large);
+  line-height: 1.45;
+  pointer-events: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.versit-tooltip.is-callout > .hint-text {
+  max-height: calc(100vh - 60px);
+  white-space: pre-wrap;
+}
+.versit-tooltip.is-callout::after {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: var(--callout-fill);
+  border: 1px solid var(--frame);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.versit-tooltip.is-callout[data-side="bottom"]::after {
+  top: -6px;
+  left: calc(var(--callout-x) - 5px);
+  border-right: 0;
+  border-bottom: 0;
+}
+.versit-tooltip.is-callout[data-side="top"]::after {
+  bottom: -6px;
+  left: calc(var(--callout-x) - 5px);
+  border-left: 0;
+  border-top: 0;
+}
+.versit-tooltip.is-callout[data-side="right"]::after {
+  left: -6px;
+  top: calc(var(--callout-y) - 5px);
+  border-right: 0;
+  border-top: 0;
+}
+.versit-tooltip.is-callout[data-side="left"]::after {
+  right: -6px;
+  top: calc(var(--callout-y) - 5px);
+  border-left: 0;
+  border-bottom: 0;
+}

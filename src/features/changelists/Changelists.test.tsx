@@ -55,37 +55,37 @@ function Harness() {
 it("selects only tracked files through a group and keeps untracked selections explicit", () => {
   render(<Harness />);
   expect(screen.queryByText("new.rs")).toBeNull();
-  fireEvent.click(screen.getByLabelText("Включить список Changes"));
+  fireEvent.click(screen.getByLabelText("Include changelist Changes"));
   expect(
-    (screen.getByLabelText("Включить one.rs") as HTMLInputElement).checked,
+    (screen.getByLabelText("Include one.rs") as HTMLInputElement).checked,
   ).toBe(true);
   fireEvent.click(screen.getByText("Untracked Files"));
   expect(
-    (screen.getByLabelText("Включить new.rs") as HTMLInputElement).checked,
+    (screen.getByLabelText("Include new.rs") as HTMLInputElement).checked,
   ).toBe(false);
-  fireEvent.click(screen.getByLabelText("Включить one.rs"));
+  fireEvent.click(screen.getByLabelText("Include one.rs"));
   expect(
     screen
-      .getByLabelText("Включить список Changes")
+      .getByLabelText("Include changelist Changes")
       .getAttribute("aria-checked"),
   ).toBe("mixed");
 });
 it("creates active lists, moves paths and safely deletes lists while persisting only grouping", () => {
   render(<Harness />);
-  fireEvent.click(screen.getByText("Новый список"));
-  fireEvent.change(screen.getByLabelText("Название списка"), {
+  fireEvent.click(screen.getByText("New changelist"));
+  fireEvent.change(screen.getByLabelText("Changelist name"), {
     target: { value: "Refactor" },
   });
-  fireEvent.click(screen.getByText("Сохранить"));
-  fireEvent.change(screen.getByLabelText("Список для one.rs"), {
+  fireEvent.click(screen.getByText("Save"));
+  fireEvent.change(screen.getByLabelText("Changelist for one.rs"), {
     target: {
       value: JSON.parse(store.get(storageKey(root.path))!).lists[1].id,
     },
   });
-  fireEvent.click(screen.getByLabelText("Настроить Refactor"));
-  fireEvent.click(screen.getByText("Сделать активным"));
-  fireEvent.click(screen.getByLabelText("Настроить Refactor"));
-  fireEvent.click(screen.getByText("Удалить и перенести в Changes"));
+  fireEvent.click(screen.getByLabelText("Configure Refactor"));
+  fireEvent.click(screen.getByText("Set active"));
+  fireEvent.click(screen.getByLabelText("Configure Refactor"));
+  fireEvent.click(screen.getByText("Delete and move files to Changes"));
   expect(screen.getByText("one.rs")).toBeTruthy();
   const saved = JSON.parse(store.get(storageKey(root.path))!);
   expect(saved.lists).toEqual([{ id: "default", name: "Changes" }]);
@@ -108,12 +108,37 @@ it("marks partial hunk selections without persisting patch contents", () => {
     />,
   );
   expect(
-    screen.getByLabelText("Включить one.rs").getAttribute("aria-checked"),
+    screen.getByLabelText("Include one.rs").getAttribute("aria-checked"),
   ).toBe("mixed");
   expect(
     screen
-      .getByLabelText("Включить список Changes")
+      .getByLabelText("Include changelist Changes")
       .getAttribute("aria-checked"),
   ).toBe("mixed");
   expect(store.get(storageKey(root.path))).not.toContain("private content");
+});
+it("uses English action labels without altering non-English paths", () => {
+  const path = "Документы/план изменений.md";
+  render(
+    <Changelists
+      root={{ ...root, files: [{ ...root.files[0], path }] }}
+      tabId="language"
+      onSelect={() => {}}
+      selections={{}}
+      onToggle={() => {}}
+      disabled={false}
+      untrackedOpen={false}
+      onUntrackedOpen={() => {}}
+    />,
+  );
+  expect(
+    screen.getByRole("checkbox", { name: "Include " + path }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByText("New changelist"));
+  fireEvent.change(screen.getByLabelText("Changelist name"), {
+    target: { value: "Проверка" },
+  });
+  fireEvent.click(screen.getByText("Save"));
+  expect(screen.getByLabelText("Changelist for " + path)).toBeTruthy();
+  expect(screen.getAllByText("Проверка").length).toBeGreaterThan(0);
 });

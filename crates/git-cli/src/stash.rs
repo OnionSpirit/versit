@@ -1,6 +1,11 @@
 mod drop;
+#[cfg(unix)]
+mod stack;
+#[cfg(windows)]
+#[path = "stash/stack_windows.rs"]
+mod stack;
 use crate::{
-    GitError, Patch, commit,
+    GitError, HistoryFile, commit,
     repository::{args, command, run},
 };
 use serde::{Deserialize, Serialize};
@@ -9,13 +14,13 @@ type Result<T> = std::result::Result<T, GitError>;
 fn stale() -> GitError {
     GitError {
         code: "staleStash",
-        message: "HEAD или запись stash изменились. Обновите список перед повтором.",
+        message: "HEAD or the stash entry changed. Refresh the list before retrying.",
     }
 }
 fn failed() -> GitError {
     GitError {
         code: "stashFailed",
-        message: "Git не завершил операцию stash. Проверьте состояние рабочей копии перед повтором.",
+        message: "Git did not complete the stash operation. Check the working copy before retrying.",
     }
 }
 #[derive(Debug, Serialize, PartialEq)]
@@ -25,6 +30,7 @@ pub struct Entry {
     pub index: usize,
     pub message: String,
     pub can_drop: bool,
+    pub pop_token: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +53,12 @@ pub enum Action {
     Apply {
         index: usize,
         oid: String,
+    },
+    Pop {
+        token: String,
+        index: usize,
+        oid: String,
+        confirmed: bool,
     },
     Drop {
         index: usize,
@@ -87,12 +99,17 @@ pub async fn list(root: &Path) -> Result<Vec<Entry>> {
         entries.push(Entry {
             oid,
             can_drop: false,
+            pop_token: None,
             index: entries.len(),
             message,
         });
     }
-    if let [only] = entries.as_mut_slice() {
-        only.can_drop = drop::supported(root, &only.oid).await;
+    // Unsupported storage still allows inspection and Apply. An interrupted
+    // ref update makes even the apparent position of the newest stash suspect.
+    if let Err(error) = stack::authorize(root, &mut entries).await
+        && error.code == "stashRecovery"
+    {
+        return Err(error);
     }
     Ok(entries)
 }
@@ -107,33 +124,76 @@ async fn checked(root: &Path, index: usize, oid: &str) -> Result<()> {
     }
     Ok(())
 }
-pub async fn diff(root: &Path, index: usize, oid: &str) -> Result<Patch> {
-    checked(root, index, oid).await?;
-    let bytes = run(
+#[derive(Debug, Serialize)]
+pub struct StashFiles {
+    pub layer: crate::Layer,
+    pub oid: String,
+    pub parent: Option<String>,
+    pub files: Vec<HistoryFile>,
+}
+
+async fn parents(root: &Path, oid: &str) -> Result<Vec<String>> {
+    let output = run(
         root,
         args(&[
-            "stash",
             "show",
-            "--include-untracked",
-            "--patch",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-color",
+            "--no-patch",
+            "--no-show-signature",
+            "--format=%P",
             oid,
             "--",
         ]),
     )
     .await?;
-    match String::from_utf8(bytes) {
-        Ok(patch) => Ok(Patch {
-            patch,
-            message: None,
-        }),
-        Err(_) => Ok(Patch {
-            patch: String::new(),
-            message: Some("Diff содержит неподдерживаемую кодировку.".into()),
-        }),
+    let ids: Vec<_> = std::str::from_utf8(&output)
+        .map_err(|_| stale())?
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    if ids.iter().any(|id| !valid_oid(id)) {
+        return Err(stale());
     }
+    Ok(ids)
+}
+
+pub async fn diff(root: &Path, index: usize, oid: &str) -> Result<Vec<StashFiles>> {
+    checked(root, index, oid).await?;
+    // A stash stores tracked work against its original HEAD and untracked
+    // files in an optional, independent root commit. Never diff that root
+    // against HEAD, which would turn unrelated files into deletions.
+    let ids = parents(root, oid).await?;
+    if !matches!(ids.len(), 2 | 3) {
+        return Err(stale());
+    }
+    // Keep both sides of a staged edit reverted in the worktree.
+    let mut groups = Vec::new();
+    for (layer, base, tip) in [
+        (crate::Layer::Staged, ids[0].as_str(), ids[1].as_str()),
+        (crate::Layer::Unstaged, ids[1].as_str(), oid),
+    ] {
+        let files = crate::history::changed(root, tip, Some(base)).await?;
+        if !files.is_empty() {
+            groups.push(StashFiles {
+                layer,
+                oid: tip.into(),
+                parent: Some(base.into()),
+                files,
+            });
+        }
+    }
+    if let Some(extra) = ids.get(2) {
+        if !parents(root, extra).await?.is_empty() {
+            return Err(stale());
+        }
+        groups.push(StashFiles {
+            layer: crate::Layer::Untracked,
+            oid: extra.clone(),
+            parent: None,
+            files: crate::history::changed(root, extra, None).await?,
+        });
+    }
+    groups.retain(|group| !group.files.is_empty());
+    Ok(groups)
 }
 pub async fn change(root: &Path, r: &Request) -> Result<Outcome> {
     let dir = commit::git_dir(root).await?;
@@ -151,6 +211,7 @@ pub async fn change(root: &Path, r: &Request) -> Result<Outcome> {
         return Err(failed());
     }
     let entries = list(root).await?;
+    let mut stack_edit = None;
     let mut values = match &r.action {
         Action::Push {
             message,
@@ -166,7 +227,7 @@ pub async fn change(root: &Path, r: &Request) -> Result<Outcome> {
             {
                 return Err(GitError {
                     code: "emptyStash",
-                    message: "Нет изменений для сохранения в stash.",
+                    message: "No changes to stash.",
                 });
             }
             let mut v = args(&["stash", "push", "--message", message]);
@@ -179,6 +240,27 @@ pub async fn change(root: &Path, r: &Request) -> Result<Outcome> {
             checked(root, *index, oid).await?;
             args(&["stash", "apply", oid])
         }
+        Action::Pop {
+            token,
+            index,
+            oid,
+            confirmed,
+        } => {
+            if !confirmed {
+                return Err(GitError {
+                    code: "confirmation",
+                    message: "Confirm applying and removing the stash entry.",
+                });
+            }
+            let entry = entries.get(*index).ok_or_else(stale)?;
+            if entry.oid != *oid || entry.pop_token.as_ref() != Some(token) {
+                return Err(stale());
+            }
+            if entries.len() > 1 {
+                stack_edit = Some(stack::prepare(root, &entries, *index).await?);
+            }
+            args(&["stash", "apply", oid])
+        }
         Action::Drop {
             index,
             oid,
@@ -187,8 +269,11 @@ pub async fn change(root: &Path, r: &Request) -> Result<Outcome> {
             if !confirmed {
                 return Err(GitError {
                     code: "confirmation",
-                    message: "Подтвердите удаление записи stash.",
+                    message: "Confirm deletion of the stash entry.",
                 });
+            }
+            if !entries.get(*index).is_some_and(|entry| entry.can_drop) {
+                return Err(stale());
             }
             return drop::remove(root, &entries, *index, oid).await;
         }
@@ -219,6 +304,44 @@ pub async fn change(root: &Path, r: &Request) -> Result<Outcome> {
         .collect::<Vec<_>>();
     let now = list(root).await?;
     match &r.action {
+        Action::Pop { index, oid, .. } => {
+            if now != entries || after.head != before.head || after.branch != before.branch {
+                return Err(GitError {
+                    code: "stashPopIncomplete",
+                    message: "The stash or checkout changed while applying. Changes may be present. The application did not remove the stash entry. Refresh and inspect the working copy before retrying.",
+                });
+            }
+            if !conflicts.is_empty() {
+                return Ok(Outcome {
+                    conflicts,
+                    oid: Some(oid.clone()),
+                });
+            }
+            if !result.success() {
+                return Err(GitError {
+                    code: "stashPopFailed",
+                    message: "Git did not finish applying the stash. The entry was kept. Inspect the working copy before retrying.",
+                });
+            }
+            if commit::check_operation(&dir).is_err() || crate::status(root).await? != after {
+                return Err(GitError {
+                    code: "stashPopIncomplete",
+                    message: "Changes were applied, but the working copy changed before removal. The stash entry was kept. Refresh and inspect it before retrying.",
+                });
+            }
+            let removed = match stack_edit {
+                Some(edit) => edit.finish(root, oid).await,
+                None => drop::remove(root, &entries, *index, oid).await,
+            };
+            removed.map_err(|error| GitError {
+                code: "stashPopIncomplete",
+                message: if error.code == "outcomeUnknown" {
+                    "Changes were applied, but removal could not be confirmed. Refresh and inspect the stash list before retrying."
+                } else {
+                    "Changes were applied, but the stash entry could not be removed. The entry was kept. Refresh and inspect it before retrying."
+                },
+            })
+        }
         Action::Apply { oid, .. } => {
             if now != entries {
                 return Err(stale());
@@ -243,7 +366,7 @@ pub async fn change(root: &Path, r: &Request) -> Result<Outcome> {
                 })
                 .ok_or(GitError {
                     code: "outcomeUnknown",
-                    message: "После сохранения список stash отличается от ожидаемого. Проверьте записи и рабочие файлы.",
+                    message: "The stash list differs from the expected result after saving. Check entries and working files.",
                 })?
                 .oid
                 .clone();
@@ -258,6 +381,7 @@ pub async fn change(root: &Path, r: &Request) -> Result<Outcome> {
 
 #[cfg(test)]
 mod tests {
+    mod pop_tests;
     use super::*;
     use std::{
         fs,
@@ -327,6 +451,172 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn pop_applies_then_deletes_only_after_confirmation() {
+        let r = Repo::new();
+        fs::write(r.0.join("file"), "staged\n").unwrap();
+        r.git(&["add", "file"]);
+        fs::write(r.0.join("file"), "working\n").unwrap();
+        r.git(&["stash", "push", "-m", "pop me"]);
+        let entry = list(&r.0).await.unwrap().remove(0);
+        let head = r.git(&["rev-parse", "HEAD"]);
+        let index = r.git(&["ls-files", "--stage"]);
+        assert!(
+            r.change(Action::Pop {
+                token: entry.pop_token.clone().unwrap(),
+                index: 0,
+                oid: entry.oid.clone(),
+                confirmed: false
+            })
+            .await
+            .is_err()
+        );
+        assert_eq!(fs::read(r.0.join("file")).unwrap(), b"base\n");
+        assert_eq!(list(&r.0).await.unwrap(), vec![entry]);
+        let entry = list(&r.0).await.unwrap().remove(0);
+        let result = r
+            .change(Action::Pop {
+                token: entry.pop_token.clone().unwrap(),
+                index: 0,
+                oid: entry.oid.clone(),
+                confirmed: true,
+            })
+            .await
+            .unwrap();
+        assert!(result.conflicts.is_empty());
+        assert_eq!(result.oid, Some(entry.oid));
+        assert!(list(&r.0).await.unwrap().is_empty());
+        assert_eq!(fs::read(r.0.join("file")).unwrap(), b"working\n");
+        assert_eq!(r.git(&["ls-files", "--stage"]), index);
+        assert_eq!(r.git(&["rev-parse", "HEAD"]), head);
+    }
+    #[tokio::test]
+    async fn pop_preserves_the_entry_after_conflict_or_failed_apply() {
+        for conflict in [false, true] {
+            let r = Repo::new();
+            fs::write(r.0.join("file"), "stashed\n").unwrap();
+            r.git(&["stash", "push"]);
+            let entries = list(&r.0).await.unwrap();
+            fs::write(r.0.join("file"), "other\n").unwrap();
+            if conflict {
+                r.git(&["commit", "-qam", "other"]);
+            }
+            let head = r.git(&["rev-parse", "HEAD"]);
+            let result = r
+                .change(Action::Pop {
+                    token: entries[0].pop_token.clone().unwrap(),
+                    index: 0,
+                    oid: entries[0].oid.clone(),
+                    confirmed: true,
+                })
+                .await;
+            if conflict {
+                assert_eq!(result.unwrap().conflicts, ["file"]);
+                assert!(!r.git(&["ls-files", "-u"]).is_empty());
+            } else {
+                assert_eq!(result.unwrap_err().code, "stashPopFailed");
+                assert_eq!(fs::read(r.0.join("file")).unwrap(), b"other\n");
+            }
+            assert_eq!(list(&r.0).await.unwrap(), entries);
+            assert_eq!(r.git(&["rev-parse", "HEAD"]), head);
+        }
+    }
+    #[tokio::test]
+    async fn pop_rejects_stale_entry_and_foreign_locks_before_apply() {
+        let r = Repo::new();
+        fs::write(r.0.join("file"), "first\n").unwrap();
+        r.git(&["stash", "push"]);
+        let first = list(&r.0).await.unwrap().remove(0);
+        fs::write(r.0.join("file"), "second\n").unwrap();
+        r.git(&["stash", "push"]);
+        let entries = list(&r.0).await.unwrap();
+        assert!(
+            r.change(Action::Pop {
+                index: 0,
+                oid: first.oid,
+                token: first.pop_token.unwrap(),
+                confirmed: true,
+            })
+            .await
+            .is_err()
+        );
+        assert_eq!(list(&r.0).await.unwrap(), entries);
+        assert_eq!(fs::read(r.0.join("file")).unwrap(), b"base\n");
+
+        // A foreign lock on either file must prevent application, and survive.
+        for path in [".git/refs/stash.lock", ".git/logs/refs/stash.lock"] {
+            fs::write(r.0.join(path), b"other client").unwrap();
+            assert!(
+                r.change(Action::Pop {
+                    index: 1,
+                    oid: entries[1].oid.clone(),
+                    token: entries[1].pop_token.clone().unwrap(),
+                    confirmed: true,
+                })
+                .await
+                .is_err()
+            );
+            assert_eq!(fs::read(r.0.join(path)).unwrap(), b"other client");
+            fs::remove_file(r.0.join(path)).unwrap();
+            assert_eq!(list(&r.0).await.unwrap(), entries);
+            assert_eq!(fs::read(r.0.join("file")).unwrap(), b"base\n");
+        }
+    }
+    #[tokio::test]
+    async fn pop_rejects_a_changed_head_before_applying() {
+        let r = Repo::new();
+        fs::write(r.0.join("file"), "saved\n").unwrap();
+        r.git(&["stash", "push"]);
+        let entry = list(&r.0).await.unwrap().remove(0);
+        let before = crate::status(&r.0).await.unwrap();
+        r.git(&["commit", "--allow-empty", "-qm", "advanced"]);
+        let head = r.git(&["rev-parse", "HEAD"]);
+        let result = change(
+            &r.0,
+            &Request {
+                head: before.head,
+                branch: before.branch,
+                action: Action::Pop {
+                    token: entry.pop_token.clone().unwrap(),
+                    index: 0,
+                    oid: entry.oid.clone(),
+                    confirmed: true,
+                },
+            },
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code, "staleStash");
+        assert_eq!(list(&r.0).await.unwrap(), vec![entry]);
+        assert_eq!(r.git(&["rev-parse", "HEAD"]), head);
+        assert_eq!(fs::read(r.0.join("file")).unwrap(), b"base\n");
+    }
+    #[tokio::test]
+    async fn preview_keeps_staged_content_even_when_worktree_reverts_it() {
+        let r = Repo::new();
+        fs::write(r.0.join("file"), "only in index\n").unwrap();
+        r.git(&["add", "file"]);
+        fs::write(r.0.join("file"), "base\n").unwrap();
+        r.git(&["stash", "push", "-m", "two layers"]);
+        let entry = list(&r.0).await.unwrap().remove(0);
+        let groups = diff(&r.0, 0, &entry.oid).await.unwrap();
+        assert_eq!(groups.len(), 2);
+        for (group, expected) in [
+            (&groups[0], "+only in index"),
+            (&groups[1], "-only in index"),
+        ] {
+            let patch = crate::commit_diff(
+                &r.0,
+                group.oid.clone(),
+                group.parent.clone(),
+                group.files[0].id.clone(),
+            )
+            .await
+            .unwrap();
+            assert!(patch.patch.contains(expected));
+        }
+        assert_eq!(r.git(&["show", ":file"]), b"base\n");
+        assert_eq!(fs::read(r.0.join("file")).unwrap(), b"base\n");
+    }
+    #[tokio::test]
     async fn push_diff_apply_keep_and_confirmed_drop() {
         let r = Repo::new();
         fs::write(r.0.join("file"), "changed\n").unwrap();
@@ -340,8 +630,31 @@ mod tests {
         let entries = list(&r.0).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert!(!r.0.join("new file").exists());
-        let patch = diff(&r.0, 0, &entries[0].oid).await.unwrap();
-        assert!(patch.patch.contains("+changed") && patch.patch.contains("+new"));
+        let before = r.git(&["ls-files", "--stage"]);
+        let groups = diff(&r.0, 0, &entries[0].oid).await.unwrap();
+        assert_eq!(groups.len(), 2);
+        for (group, path, expected) in [
+            (&groups[0], "file", "+changed"),
+            (&groups[1], "new file", "+new"),
+        ] {
+            assert_eq!(group.files.len(), 1);
+            assert_eq!(group.files[0].path, path);
+            let patch = crate::commit_diff(
+                &r.0,
+                group.oid.clone(),
+                group.parent.clone(),
+                group.files[0].id.clone(),
+            )
+            .await
+            .unwrap();
+            assert!(patch.patch.contains(expected));
+        }
+        assert_eq!(before, r.git(&["ls-files", "--stage"]));
+        assert_eq!(r.git(&["status", "--porcelain"]), b"");
+        assert_eq!(
+            diff(&r.0, 1, &entries[0].oid).await.unwrap_err().code,
+            "staleStash"
+        );
         let oid = entries[0].oid.clone();
         r.change(Action::Apply {
             index: 0,

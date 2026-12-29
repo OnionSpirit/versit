@@ -4,29 +4,28 @@ use crate::{
 };
 use std::{
     ffi::OsString,
-    os::unix::ffi::OsStrExt,
     path::{Component, Path},
 };
 
 fn invalid() -> GitError {
     GitError {
         code: "selectionConflict",
-        message: "Выбранные изменения пересекаются с подготовкой или устарели. Перечитайте diff и измените выбор.",
+        message: "Selected changes overlap staged changes or are stale. Reload the diff and revise your selection.",
     }
 }
 fn args(values: &[&str]) -> Vec<OsString> {
     values.iter().map(OsString::from).collect()
 }
-fn paths(file: &File) -> Vec<OsString> {
-    let mut values = vec![OsString::from(std::ffi::OsStr::from_bytes(&file.raw))];
+fn paths(file: &File) -> Result<Vec<OsString>, GitError> {
+    let mut values = vec![OsString::from(crate::platform::path_bytes(&file.raw)?)];
     if let Some(old) = &file.old {
-        values.push(OsString::from(std::ffi::OsStr::from_bytes(old)));
+        values.push(OsString::from(crate::platform::path_bytes(old)?));
     }
-    values
+    Ok(values)
 }
 fn safe_working_path(root: &Path, raw: &[u8]) -> Result<(), GitError> {
     let mut path = root.to_path_buf();
-    let components: Vec<_> = Path::new(std::ffi::OsStr::from_bytes(raw))
+    let components: Vec<_> = Path::new(crate::platform::path_bytes(raw)?)
         .components()
         .collect();
     for (i, c) in components.iter().enumerate() {
@@ -190,7 +189,7 @@ async fn apply(root: &Path, index: &Path, patch: &str, file: &File) -> Result<()
     let mut show = args(&["show"]);
     let mut object = vec![b':'];
     object.extend_from_slice(&file.raw);
-    show.push(OsString::from(std::ffi::OsStr::from_bytes(&object)));
+    show.push(OsString::from(crate::platform::path_bytes(&object)?));
     let base = indexed(root, index, show, &[]).await?;
     exact_context(patch, &base)?;
     indexed(
@@ -244,7 +243,7 @@ pub(crate) async fn prepare(
                 "diff",
                 "--",
             ]);
-            attr.extend(paths(file));
+            attr.extend(paths(file)?);
             let attrs = indexed(root, commit_index, attr, &[]).await?;
             if String::from_utf8_lossy(&attrs)
                 .lines()
@@ -269,7 +268,7 @@ pub(crate) async fn prepare(
                     "--inter-hunk-context=0",
                     "--",
                 ]);
-                args.extend(paths(file));
+                args.extend(paths(file)?);
                 String::from_utf8(indexed(root, future_index, args, &[]).await?)
                     .map_err(|_| invalid())?
             } else {
@@ -280,7 +279,7 @@ pub(crate) async fn prepare(
                 apply(root, future_index, &reposition(&patch, "")?, file).await?;
             }
         } else {
-            let path = OsString::from(std::ffi::OsStr::from_bytes(&file.raw));
+            let path = OsString::from(crate::platform::path_bytes(&file.raw)?);
             if file.xy == "??"
                 && files.iter().any(|f| {
                     f.xy != "??"
@@ -314,7 +313,7 @@ pub(crate) async fn prepare(
             rm.push(path);
             if file.xy.starts_with('R') {
                 let old = file.old.as_ref().ok_or_else(invalid)?;
-                rm.push(OsString::from(std::ffi::OsStr::from_bytes(old)));
+                rm.push(OsString::from(crate::platform::path_bytes(old)?));
             }
             indexed(root, commit_index, rm, &[]).await?;
             if !entries.is_empty() {

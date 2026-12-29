@@ -1,12 +1,8 @@
 use crate::GitError;
 use serde::{Deserialize, Serialize};
-use std::{
-    ffi::OsString,
-    os::unix::ffi::{OsStrExt, OsStringExt},
-    path::Path,
-    process::Stdio,
-    time::Duration,
-};
+#[cfg(unix)]
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::{ffi::OsString, path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncReadExt, process::Command};
 
 const LIMIT: u64 = 2 * 1024 * 1024;
@@ -27,7 +23,14 @@ pub struct File {
 }
 impl File {
     pub fn relative_path(&self) -> &Path {
-        Path::new(std::ffi::OsStr::from_bytes(&self.raw))
+        #[cfg(unix)]
+        {
+            Path::new(std::ffi::OsStr::from_bytes(&self.raw))
+        }
+        #[cfg(windows)]
+        {
+            Path::new(&self.path)
+        }
     }
 }
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -37,7 +40,7 @@ pub struct Status {
     pub head: Option<String>,
     pub files: Vec<File>,
 }
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Layer {
     Staged,
@@ -56,7 +59,9 @@ fn note(message: &str) -> Patch {
     }
 }
 pub(crate) fn command(root: &Path) -> Command {
-    let mut c = Command::new("git");
+    let mut c = Command::new(crate::git_program());
+    #[cfg(windows)]
+    c.creation_flags(0x08000000);
     c.current_dir(root).args([
         "--no-pager",
         "--literal-pathspecs",
@@ -66,7 +71,11 @@ pub(crate) fn command(root: &Path) -> Command {
         "color.ui=false",
     ]);
     for (name, _) in std::env::vars_os() {
-        if name.as_bytes().starts_with(b"GIT_") {
+        if name
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
             c.env_remove(name);
         }
     }
@@ -89,30 +98,54 @@ pub(crate) async fn run(root: &Path, args: Vec<OsString>) -> Result<Vec<u8>, Git
     let mut child = command(root)
         .args(args)
         .spawn()
-        .map_err(|_| error("gitFailed", "Не удалось запустить Git."))?;
+        .map_err(|_| error("gitFailed", "Could not start Git."))?;
     let result = tokio::time::timeout(Duration::from_secs(15), async {
         let mut output = Vec::new();
-        child.stdout.take().expect("piped stdout").take(LIMIT+1)
-            .read_to_end(&mut output).await
-            .map_err(|_| error("gitFailed","Не удалось прочитать ответ Git."))?;
+        child
+            .stdout
+            .take()
+            .expect("piped stdout")
+            .take(LIMIT + 1)
+            .read_to_end(&mut output)
+            .await
+            .map_err(|_| error("gitFailed", "Could not read the Git response."))?;
         if output.len() as u64 > LIMIT {
-            return Err(error("outputTooLarge","Ответ Git превышает лимит просмотра 2 МиБ."));
+            return Err(error(
+                "outputTooLarge",
+                "Git response exceeds the 2 MiB preview limit.",
+            ));
         }
-        let status = child.wait().await.map_err(|_| error("gitFailed","Не удалось дождаться Git."))?;
+        let status = child
+            .wait()
+            .await
+            .map_err(|_| error("gitFailed", "Could not wait for Git to finish."))?;
         if !status.success() {
-            return Err(error("gitFailed","Git не смог прочитать репозиторий. Проверьте права доступа и настройку safe.directory."));
+            return Err(error(
+                "gitFailed",
+                "Git could not read the repository. Check permissions and safe.directory settings.",
+            ));
         }
         Ok(output)
-    }).await;
+    })
+    .await;
     match result {
-        Ok(Ok(bytes)) => Ok(bytes),
+        Ok(Ok(bytes)) => {
+            #[cfg(windows)]
+            if std::str::from_utf8(&bytes).is_err() {
+                return Err(error("invalidGitOutput", "Git returned non-UTF-8 output."));
+            }
+            Ok(bytes)
+        }
         Ok(Err(e)) => {
             let _ = child.kill().await;
             Err(e)
         }
         Err(_) => {
             let _ = child.kill().await;
-            Err(error("gitTimeout", "Git не ответил за пятнадцать секунд."))
+            Err(error(
+                "gitTimeout",
+                "Git did not respond within fifteen seconds.",
+            ))
         }
     }
 }
@@ -122,7 +155,10 @@ pub(crate) fn args(values: &[&str]) -> Vec<OsString> {
 pub(crate) async fn validate(root: &Path) -> Result<(), GitError> {
     // Reject parent discovery: the requested root must itself be a worktree root.
     if !root.join(".git").exists() {
-        return Err(error("notRepository", "Выберите корень рабочей копии Git."));
+        return Err(error(
+            "notRepository",
+            "Select the root of a Git working copy.",
+        ));
     }
     let bytes = run(
         root,
@@ -130,17 +166,24 @@ pub(crate) async fn validate(root: &Path) -> Result<(), GitError> {
     )
     .await?;
     if bytes != b"true\n\n" {
-        return Err(error("notRepository", "Выберите корень рабочей копии Git."));
+        return Err(error(
+            "notRepository",
+            "Select the root of a Git working copy.",
+        ));
     }
     Ok(())
 }
 fn file(raw: &[u8], old: Option<&[u8]>, xy: &[u8]) -> Result<File, GitError> {
+    #[cfg(windows)]
+    if std::str::from_utf8(raw).is_err() || old.is_some_and(|p| std::str::from_utf8(p).is_err()) {
+        return Err(error("invalidGitOutput", "Git returned a non-UTF-8 path."));
+    }
     if raw.is_empty()
-        || Path::new(std::ffi::OsStr::from_bytes(raw))
+        || Path::new(crate::platform::path_bytes(raw)?)
             .components()
             .any(|c| !matches!(c, std::path::Component::Normal(_)))
     {
-        return Err(error("invalidGitOutput", "Git вернул некорректный путь."));
+        return Err(error("invalidGitOutput", "Git returned an invalid path."));
     }
     Ok(File {
         id: format!(
@@ -186,26 +229,19 @@ fn parse(bytes: &[u8]) -> Result<Status, GitError> {
             }
             b'#' | b'!' => continue,
             _ => {
-                return Err(error(
-                    "invalidGitOutput",
-                    "Неподдерживаемая запись статуса Git.",
-                ));
+                return Err(error("invalidGitOutput", "Unsupported Git status entry."));
             }
         };
         let parts: Vec<_> = record.splitn(count, |b| *b == b' ').collect();
         if parts.len() != count || parts[1].len() != 2 {
-            return Err(error(
-                "invalidGitOutput",
-                "Некорректная запись статуса Git.",
-            ));
+            return Err(error("invalidGitOutput", "Invalid Git status entry."));
         }
         let old = if rename {
-            Some(records.next().ok_or_else(|| {
-                error(
-                    "invalidGitOutput",
-                    "Отсутствует исходный путь переименования.",
-                )
-            })?)
+            Some(
+                records
+                    .next()
+                    .ok_or_else(|| error("invalidGitOutput", "Rename source path is missing."))?,
+            )
         } else {
             None
         };
@@ -243,6 +279,14 @@ pub async fn status(root: &Path) -> Result<Status, GitError> {
     )
 }
 pub async fn diff(root: &Path, file: &File, layer: Layer) -> Result<Patch, GitError> {
+    diff_with_context(root, file, layer, false).await
+}
+pub async fn diff_with_context(
+    root: &Path,
+    file: &File,
+    layer: Layer,
+    full: bool,
+) -> Result<Patch, GitError> {
     validate(root).await?;
     let valid_layer = match layer {
         Layer::Untracked => file.xy == "??",
@@ -252,12 +296,12 @@ pub async fn diff(root: &Path, file: &File, layer: Layer) -> Result<Patch, GitEr
     if !valid_layer {
         return Err(error(
             "invalidLayer",
-            "Выбранный слой изменений недоступен.",
+            "The selected change layer is unavailable.",
         ));
     }
     if file.xy.contains('U') || matches!(file.xy.as_str(), "AA" | "DD") {
         return Ok(note(
-            "Неразрешённый конфликт. Разрешение конфликтов пока недоступно.",
+            "Unresolved conflict. Conflict resolution is unavailable for this preview.",
         ));
     }
     if matches!(layer, Layer::Untracked) {
@@ -265,7 +309,7 @@ pub async fn diff(root: &Path, file: &File, layer: Layer) -> Result<Patch, GitEr
         let raw = file.raw.clone();
         return tokio::task::spawn_blocking(move || untracked(&path, &raw))
             .await
-            .map_err(|_| error("fileUnavailable", "Не удалось прочитать файл."))?;
+            .map_err(|_| error("fileUnavailable", "Could not read the file."))?;
     }
     let mut values = args(&[
         "diff",
@@ -275,16 +319,20 @@ pub async fn diff(root: &Path, file: &File, layer: Layer) -> Result<Patch, GitEr
         "--no-relative",
         "--ignore-submodules=all",
         "--find-renames",
-        "--unified=3",
+        if full {
+            "--unified=2147483647"
+        } else {
+            "--unified=3"
+        },
     ]);
     if matches!(layer, Layer::Staged) {
         values.push("--cached".into());
     }
     values.push("--".into());
-    values.push(OsString::from_vec(file.raw.clone()));
+    values.push(crate::platform::owned_path_bytes(file.raw.clone())?);
     if matches!(layer, Layer::Staged) {
         if let Some(old) = &file.old {
-            values.push(OsString::from_vec(old.clone()));
+            values.push(crate::platform::owned_path_bytes(old.clone())?);
         }
     }
     match run(root, values).await {
@@ -293,15 +341,20 @@ pub async fn diff(root: &Path, file: &File, layer: Layer) -> Result<Patch, GitEr
                 patch,
                 message: None,
             }),
-            Err(_) => Ok(note(
-                "Diff содержит текст в кодировке, отличной от UTF-8. Просмотр недоступен.",
-            )),
+            Err(_) => Ok(note("Diff contains non-UTF-8 text. Preview unavailable.")),
         },
-        Err(e) if e.code == "outputTooLarge" => Ok(note("Diff превышает лимит 2 МиБ.")),
+        Err(e) if e.code == "outputTooLarge" => Ok(note("Diff exceeds the 2 MiB limit.")),
         Err(e) => Err(e),
     }
 }
 
+#[cfg(windows)]
+fn untracked(root: &Path, raw: &[u8]) -> Result<Patch, GitError> {
+    let relative = Path::new(crate::platform::path_bytes(raw)?);
+    let (_parents, input) = crate::windows_file::open(root, relative, LIMIT)?;
+    untracked_patch(input)
+}
+#[cfg(unix)]
 fn untracked(root: &Path, raw: &[u8]) -> Result<Patch, GitError> {
     // Open every component through an already opened directory. No ancestor
     // symlink is followed, and O_NONBLOCK prevents waiting on a replaced FIFO.
@@ -313,7 +366,7 @@ fn untracked(root: &Path, raw: &[u8]) -> Result<Patch, GitError> {
                 libc::O_NOFOLLOW | libc::O_NONBLOCK | if directory { libc::O_DIRECTORY } else { 0 },
             )
             .open(path)
-            .map_err(|_| error("fileUnavailable", "Не удалось безопасно прочитать файл."))
+            .map_err(|_| error("fileUnavailable", "Could not safely read the file."))
     };
     let mut directory = open(root, true)?;
     let components: Vec<_> = raw.split(|b| *b == b'/').collect();
@@ -324,36 +377,43 @@ fn untracked(root: &Path, raw: &[u8]) -> Result<Patch, GitError> {
             true,
         )?;
     }
-    let mut input = open(
+    let input = open(
         &Path::new(&format!("/proc/self/fd/{}", directory.as_raw_fd()))
             .join(OsString::from_vec(components.last().unwrap().to_vec())),
         false,
     )?;
     let meta = input
         .metadata()
-        .map_err(|_| error("fileUnavailable", "Не удалось прочитать свойства файла."))?;
+        .map_err(|_| error("fileUnavailable", "Could not read file properties."))?;
     if !meta.is_file() {
-        return Ok(note("Просмотр доступен только для обычных файлов."));
+        return Ok(note("Preview is available for regular files only."));
     }
     if meta.len() > LIMIT {
-        return Ok(note("Размер файла превышает 2 МиБ."));
+        return Ok(note("File exceeds 2 MiB."));
     }
+    untracked_patch(input)
+}
+
+fn untracked_patch(input: std::fs::File) -> Result<Patch, GitError> {
+    use std::io::Read;
     let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::Read::take(&mut input, LIMIT + 1), &mut bytes)
-        .map_err(|_| error("fileUnavailable", "Не удалось прочитать файл."))?;
+    input
+        .take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| error("fileUnavailable", "Could not read the file."))?;
     if bytes.len() as u64 > LIMIT {
-        return Ok(note("Размер файла превышает 2 МиБ."));
+        return Ok(note("File exceeds 2 MiB."));
     }
     let text = match std::str::from_utf8(&bytes) {
         Ok(t) if !bytes.contains(&0) => t,
         _ => {
             return Ok(note(
-                "Бинарный файл или кодировка отличается от UTF-8. Текстовый просмотр недоступен.",
+                "Binary file or non-UTF-8 encoding. Text preview unavailable.",
             ));
         }
     };
     if bytes.is_empty() {
-        return Ok(note("Новый пустой файл."));
+        return Ok(note("New empty file."));
     }
     let mut patch = format!(
         "--- /dev/null\n+++ new file\n@@ -0,0 +1,{} @@\n",
@@ -394,7 +454,7 @@ mod tests {
             repo
         }
         fn git(&self, a: &[&str]) -> Vec<u8> {
-            let o = SyncCommand::new("git")
+            let o = SyncCommand::new(crate::git_program())
                 .current_dir(&self.0)
                 .args(a)
                 .env("HOME", &self.0)
@@ -417,6 +477,28 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+    #[tokio::test]
+    async fn full_working_diff_keeps_context_without_changing_the_index() {
+        let r = Repo::new();
+        let base = (0..35).map(|i| format!("line {i}\n")).collect::<String>();
+        r.write("file", base.as_bytes());
+        r.git(&["add", "file"]);
+        r.git(&["commit", "-qm", "base"]);
+        r.write("file", base.replace("line 0", "edited").as_bytes());
+        let index = r.git(&["ls-files", "--stage"]);
+        let file = &status(&r.0).await.unwrap().files[0];
+        let normal = diff(&r.0, file, Layer::Unstaged).await.unwrap();
+        assert!(!normal.patch.contains("line 34"));
+        let full = diff_with_context(&r.0, file, Layer::Unstaged, true)
+            .await
+            .unwrap();
+        assert!(
+            full.patch.contains("line 34")
+                && full.patch.contains("+edited")
+                && full.patch.contains("-line 0\n")
+        );
+        assert_eq!(r.git(&["ls-files", "--stage"]), index);
     }
     #[tokio::test]
     async fn real_status_layers_and_read_only() {

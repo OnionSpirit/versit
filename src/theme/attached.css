@@ -1,0 +1,204 @@
+/* The strip and panel meet on a single line, open under the active tab. */
+.attached-strip {
+  position: relative;
+  isolation: isolate;
+}
+/* Hover belongs to the entire tab. Its independent controls get a second
+   accent without repainting the rectangular label area. */
+:is(.tabs-bar-controls, .overlay-heading, .project-tab)
+  > button:not(.activate-tab, .branch-picker, .project-menu-trigger),
+:is(.tabs-bar-controls, .overlay-heading, .project-tab)
+  > .tooltip-source
+  > button:not(.branch-picker, .project-menu-trigger) {
+  &:enabled:hover:not(.attached-trigger[aria-expanded="true"]) {
+    background: var(--control-hover);
+    color: var(--on-accent);
+  }
+}
+/* The first hover frame and the extended action use the same surface. */
+:root
+  body
+  .live-header
+  button:enabled:not(
+    [data-extension],
+    .attached-trigger[aria-expanded="true"],
+    .common-action[aria-pressed="true"],
+    [aria-busy="true"],
+    [role="menu"] button,
+    dialog button
+  ):hover {
+  color: var(--text);
+  background: var(--hint-fill);
+  border-radius: var(--radius-medium);
+}
+.live-header .window-buttons button {
+  height: 34px;
+}
+
+/* Each open source flares out along the panel outline. The two quarter
+   circles include the outline pixel and never extend the hit target. */
+
+.attached-join {
+  position: absolute;
+  height: calc(var(--radius-medium) + 1px);
+  pointer-events: none;
+  background: linear-gradient(var(--join-fill), var(--join-fill)) center
+    bottom / calc(100% - 2px) 1px no-repeat;
+}
+.attached-join::before,
+.attached-join::after {
+  content: "";
+  position: absolute;
+  width: calc(var(--radius-medium) + 1px);
+  height: 100%;
+  background: radial-gradient(
+    circle at top left,
+    transparent calc(var(--radius-medium) - 0.5px),
+    var(--join-line) var(--radius-medium),
+    var(--join-line) calc(var(--radius-medium) + 0.5px),
+    var(--join-fill) calc(var(--radius-medium) + 1px)
+  );
+}
+.attached-join::before {
+  right: calc(100% - 1px);
+}
+.attached-join::after {
+  left: calc(100% - 1px);
+  transform: scaleX(-1);
+}
+
+/* The panel overlaps one stroke of the source. Its children own scrolling
+   so the shoulders can extend beyond the panel even inside a popover. */
+:root .attached-trigger[aria-expanded="true"] {
+  position: relative;
+  z-index: 39;
+  background: var(--base);
+  color: var(--accent);
+  border-radius: var(--radius-medium) var(--radius-medium) 0 0;
+}
+.attached-trigger[aria-expanded="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 var(--radius-medium);
+  border: 1px solid var(--frame);
+  border-bottom: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+:root .attached-dropdown {
+  position: fixed;
+  inset: auto;
+  z-index: 40;
+  margin: 0;
+  max-height: var(--dropdown-height);
+  overflow: visible;
+  background: var(--base);
+  border: var(--tile-border);
+  border-radius: var(--radius-medium);
+  box-shadow: var(--menu-shadow);
+}
+.attached-dropdown > .attached-join {
+  --join-fill: var(--base);
+  --join-line: var(--frame);
+  bottom: 100%;
+  left: calc(var(--trigger-x) - 1px);
+  width: var(--trigger-width);
+}
+:root .attached-dropdown[data-flush-left] {
+  border-top-left-radius: 0;
+}
+:root .attached-dropdown[data-flush-right] {
+  border-top-right-radius: 0;
+}
+.attached-dropdown[data-flush-left] > .attached-join::before,
+.attached-dropdown[data-flush-right] > .attached-join::after {
+  width: 1px;
+  background: var(--join-line);
+}
+:root .attached-trigger[aria-expanded="true"][data-drop-up] {
+  border-radius: 0 0 var(--radius-medium) var(--radius-medium);
+}
+.attached-trigger[aria-expanded="true"][data-drop-up]::before {
+  inset: var(--radius-medium) 0 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--frame);
+}
+:root .attached-dropdown[data-drop-up] {
+  border-top-left-radius: var(--radius-medium);
+  border-top-right-radius: var(--radius-medium);
+  &[data-flush-left] {
+    border-bottom-left-radius: 0;
+  }
+  &[data-flush-right] {
+    border-bottom-right-radius: 0;
+  }
+}
+.attached-dropdown[data-drop-up] > .attached-join {
+  top: 100%;
+  bottom: auto;
+  transform: scaleY(-1);
+}
+
+/* Let both header menus meet the workspace line with the same inset. */
+.live-header :is(.project-menu-list, dialog.branch-menu).attached-dropdown {
+  --tracking-inset: 14px;
+  padding: var(--tracking-inset);
+  width: min(320px, calc(100vw - 16px));
+}
+
+/* The repository strip docks to the underside of the workspace. */
+#root:has(> .tabs-bar) {
+  grid-template-rows: var(--header-height) minmax(0, 1fr) var(--tabs-height);
+}
+#root > .tabs-bar {
+  grid-row: 3;
+}
+#root > .tab-body {
+  grid-row: 2;
+}
+
+/* Let the window gradient show between the rounded workspace and the
+   rounded tab strip. Only a selected repository opens this seam. */
+#root > .tabs-bar:not(:has(.project-tab.active)) ~ .tab-body {
+  height: auto;
+  margin-bottom: var(--window-frame);
+}
+#root > .live-header:has(.common-action[aria-pressed="true"]) ~ .tab-body,
+#root > .tabs-bar:has(.project-tab.active) ~ .tab-body {
+  box-shadow: inset 0 0 0 1px var(--tab-line);
+}
+#root > .tabs-bar[data-dock-left] ~ .tab-body {
+  border-bottom-left-radius: 0;
+}
+#root > .tabs-bar[data-dock-right] ~ .tab-body {
+  border-bottom-right-radius: 0;
+}
+
+/* Extend the centered action to the top workspace stroke. */
+#root > .live-header > .common-action[aria-pressed="true"] {
+  --join-fill: var(--workspace);
+  --join-line: var(--tab-line);
+  --join-bottom: -1px;
+  isolation: isolate;
+  z-index: 1;
+  background: transparent;
+  color: var(--accent);
+}
+.live-header .common-action[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: 0 0 calc(var(--join-bottom) + 1px);
+  border-radius: var(--radius-medium) var(--radius-medium) 0 0;
+  background: var(--join-fill);
+  box-shadow:
+    inset 0 1px var(--join-line),
+    inset 1px 0 var(--join-line),
+    inset -1px 0 var(--join-line);
+}
+.live-header .common-action > .attached-join {
+  left: 0;
+  right: 0;
+  bottom: var(--join-bottom);
+}

@@ -3,18 +3,20 @@ use crate::{
     repository::{args, command, run},
 };
 use serde::{Deserialize, Serialize};
-use std::{fs, path::Path, process::Stdio};
+#[cfg(unix)]
+use std::fs;
+use std::{path::Path, process::Stdio};
 type Result<T> = std::result::Result<T, GitError>;
 fn stale() -> GitError {
     GitError {
         code: "staleMerge",
-        message: "Состояние Git изменилось или операция недоступна. Обновите и проверьте данные.",
+        message: "Git state changed or the operation is unavailable. Refresh and review the data.",
     }
 }
 fn failed() -> GitError {
     GitError {
         code: "mergeFailed",
-        message: "Git не завершил операцию. Проверьте HEAD, индекс и состояние слияния перед повтором.",
+        message: "Git did not complete the operation. Check HEAD, the index and merge state before retrying.",
     }
 }
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -53,6 +55,11 @@ pub enum Action {
 fn oid(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
+#[cfg(windows)]
+fn read(_: &Path) -> Result<Vec<u8>> {
+    Err(crate::platform::unsupported())
+}
+#[cfg(unix)]
 fn read(path: &Path) -> Result<Vec<u8>> {
     use std::{io::Read, os::unix::fs::OpenOptionsExt};
     let f = fs::OpenOptions::new()
@@ -219,12 +226,12 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
         can_abort: merge && !hidden,
         conflicts,
         diagnostic: if hidden {
-            Some("Невозможно проверить все рабочие файлы, либо индекс содержит скрытые пути или submodule. Завершите или отмените слияние системным Git после проверки локальных данных.".into())
+            Some("Cannot verify all working files, or the index contains hidden paths or a submodule. Check local data, then complete or abort the merge using system Git.".into())
         } else if matches!(
             kind,
             "rebase" | "cherryPick" | "revert" | "unsupported" | "unmerged"
         ) {
-            Some("Завершите операцию средствами Git. Конфликты без MERGE_HEAD не имеют действия продолжения слияния.".into())
+            Some("Complete the operation using Git. Conflicts without MERGE_HEAD cannot continue a merge.".into())
         } else {
             None
         },
@@ -267,6 +274,11 @@ async fn clean(root: &Path) -> Result<bool> {
     .await?
     .is_empty())
 }
+#[cfg(windows)]
+async fn tracked_bytes(_: &Path, _: &crate::Status) -> Result<Vec<u8>> {
+    Err(crate::platform::unsupported())
+}
+#[cfg(unix)]
 async fn tracked_bytes(root: &Path, status: &crate::Status) -> Result<Vec<u8>> {
     let mut paths = Vec::new();
     for file in &status.files {
@@ -435,7 +447,7 @@ pub async fn preview(root: &Path, source: &str) -> Result<Preview> {
     if ignored_collision(root, &target).await? {
         return Err(GitError {
             code: "ignoredCollision",
-            message: "Источник пересекается с локальными игнорируемыми файлами. Перенесите их в безопасное место перед слиянием.",
+            message: "The source overlaps local ignored files. Move them to a safe location before merging.",
         });
     }
     let mode = if ancestor(root, &target, &head).await? {
@@ -474,6 +486,10 @@ pub async fn preview(root: &Path, source: &str) -> Result<Preview> {
     })
 }
 pub async fn change(root: &Path, action: &Action) -> Result<()> {
+    // A non-fast-forward merge would leave a state we cannot safely resume.
+    if cfg!(windows) {
+        return Err(crate::platform::unsupported());
+    }
     let values = match action {
         Action::Start { source, token } => {
             let p = preview(root, source).await?;
@@ -502,7 +518,7 @@ pub async fn change(root: &Path, action: &Action) -> Result<()> {
                 if status.code() != Some(1) {
                     return Err(GitError {
                         code: "mergeOptions",
-                        message: "Ветка задаёт mergeOptions. Для безопасного слияния используйте системный Git.",
+                        message: "The branch defines mergeOptions. Use system Git to merge safely.",
                     });
                 }
             }

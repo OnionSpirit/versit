@@ -6,9 +6,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { Editor } from "./Editor";
 import { editor } from "../../ipc/editor";
+vi.mock("../../WindowControls", () => ({ WindowControls: () => null }));
 const updates = vi.hoisted(() => ({
   change: null as
     | null
@@ -21,6 +23,7 @@ vi.mock("codemirror", () => ({ basicSetup: [] }));
 vi.mock("@codemirror/state", () => ({
   EditorState: {
     create: vi.fn(({ doc }) => ({ doc })),
+    fromJSON: vi.fn(({ doc }) => ({ doc })),
     readOnly: { of: () => [] },
   },
   Compartment: class {
@@ -36,9 +39,10 @@ vi.mock("@codemirror/view", () => ({
   keymap: { of: () => [] },
   EditorView: Object.assign(
     class {
-      state = { doc: { length: 3 } };
+      state = { doc: { length: 3 }, toJSON: () => ({ doc: "draft" }) };
       constructor() {}
       dispatch() {}
+      focus() {}
       destroy() {}
     },
     {
@@ -77,7 +81,16 @@ beforeEach(() => {
       this.setAttribute("open", "");
     },
   });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+    },
+  });
   vi.spyOn(editor, "external").mockResolvedValue(false);
+  vi.spyOn(editor, "listExternal").mockResolvedValue([
+    { id: "org.editor", name: "Text Editor" },
+  ]);
   vi.spyOn(editor, "reload").mockResolvedValue({
     ...file,
     text: "external",
@@ -90,14 +103,14 @@ afterEach(() => {
 });
 it("shows a disk comparison without replacing the initial buffer", async () => {
   render(<Editor root={root} file={file} close={() => {}} saved={() => {}} />);
-  fireEvent.click(screen.getByText("Сравнить с диском"));
+  fireEvent.click(screen.getByText("Compare with disk"));
   await screen.findByText("external");
   expect(editor.reload).toHaveBeenCalledWith(root, file);
-  expect(screen.getByText("Перечитать и заменить буфер")).toBeTruthy();
+  expect(screen.getByText("Reload and replace buffer")).toBeTruthy();
 });
 it("passes exact file identity to the external editor chooser", async () => {
   render(<Editor root={root} file={file} close={() => {}} saved={() => {}} />);
-  fireEvent.click(screen.getByText("Во внешнем редакторе…"));
+  fireEvent.click(screen.getByText("Open in external editor…"));
   await waitFor(() => expect(editor.external).toHaveBeenCalledWith(root, file));
 });
 it("keeps unsupported files read only", () => {
@@ -110,9 +123,7 @@ it("keeps unsupported files read only", () => {
     />,
   );
   expect(screen.getByText("Unsupported encoding")).toBeTruthy();
-  expect((screen.getByText("Сохранить") as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  expect((screen.getByText("Save") as HTMLButtonElement).disabled).toBe(true);
 });
 
 it("retains edited text after a stale save and requires explicit disk replacement", async () => {
@@ -127,24 +138,22 @@ it("retains edited text after a stale save and requires explicit disk replacemen
       state: { doc: { toString: () => "my edits" } },
     }),
   );
-  fireEvent.click(screen.getByText("Сохранить"));
+  fireEvent.click(screen.getByText("Save"));
   await screen.findByText("Changed externally");
   expect(save).toHaveBeenCalledWith(root, file, "my edits");
-  expect((screen.getByText("Сохранить") as HTMLButtonElement).disabled).toBe(
-    true,
-  );
-  fireEvent.click(screen.getByText("Закрыть"));
+  expect((screen.getByText("Save") as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText("Close"));
   expect(close).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Продолжить редактирование"));
-  fireEvent.click(screen.getByText("Сравнить с диском"));
+  fireEvent.click(screen.getByRole("button", { name: "Close prompt" }));
+  fireEvent.click(screen.getByText("Compare with disk"));
   await screen.findByText("external");
-  expect(screen.getByText(/Ваш буфер сохранён/)).toBeTruthy();
+  expect(screen.getByText(/Your buffer is preserved/)).toBeTruthy();
 });
 
 it("retains edits typed while a replacement read is pending", async () => {
   const save = vi.spyOn(editor, "save").mockResolvedValue(file);
   render(<Editor root={root} file={file} close={() => {}} saved={() => {}} />);
-  fireEvent.click(screen.getByText("Сравнить с диском"));
+  fireEvent.click(screen.getByText("Compare with disk"));
   await screen.findByText("external");
   let resolve!: (value: typeof file) => void;
   vi.mocked(editor.reload).mockReturnValueOnce(
@@ -152,7 +161,7 @@ it("retains edits typed while a replacement read is pending", async () => {
       resolve = done;
     }),
   );
-  fireEvent.click(screen.getByText("Перечитать и заменить буфер"));
+  fireEvent.click(screen.getByText("Reload and replace buffer"));
   act(() =>
     updates.change?.({
       docChanged: true,
@@ -161,9 +170,9 @@ it("retains edits typed while a replacement read is pending", async () => {
   );
   await act(async () => resolve({ ...file, text: "external", version: "v2" }));
   expect(screen.getByRole("alert").textContent).toContain(
-    "буфер или файл изменился",
+    "buffer or file changed",
   );
-  fireEvent.click(screen.getByText("Сохранить"));
+  fireEvent.click(screen.getByText("Save"));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith(root, file, "new typing"),
   );
@@ -171,17 +180,142 @@ it("retains edits typed while a replacement read is pending", async () => {
 
 it("requires a fresh confirmation if disk changes after comparison", async () => {
   render(<Editor root={root} file={file} close={() => {}} saved={() => {}} />);
-  fireEvent.click(screen.getByText("Сравнить с диском"));
+  fireEvent.click(screen.getByText("Compare with disk"));
   await screen.findByText("external");
   vi.mocked(editor.reload).mockResolvedValueOnce({
     ...file,
     text: "new disk",
     version: "v3",
   });
-  fireEvent.click(screen.getByText("Перечитать и заменить буфер"));
+  fireEvent.click(screen.getByText("Reload and replace buffer"));
   await screen.findByText("new disk");
   expect(screen.getByRole("alert").textContent).toContain(
-    "буфер или файл изменился",
+    "buffer or file changed",
   );
   expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(file.path);
+});
+
+const workspace = () => ({
+  detached: false,
+  detach: vi.fn().mockResolvedValue(undefined),
+  ready: vi.fn(),
+  draft: { text: "draft", history: "{}" },
+});
+it("opens the workspace editor without a modal and keeps its draft on cancelled navigation", () => {
+  const close = vi.fn(),
+    options = workspace();
+  render(
+    <Editor
+      root={root}
+      file={file}
+      close={close}
+      saved={() => {}}
+      workspace={options}
+    />,
+  );
+  expect(document.querySelector("dialog.file-editor")).toBeNull();
+  expect(options.ready).toHaveBeenCalledOnce();
+  expect(screen.queryByText("Undo edit")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Back to Diff" }));
+  expect(close).not.toHaveBeenCalled();
+  expect(screen.getByText("There are unsaved changes.")).toBeTruthy();
+  expect(screen.queryByText("Keep editing")).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Discard" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Close prompt" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Back to Diff" }));
+  fireEvent.click(screen.getByText("Discard"));
+  expect(close).toHaveBeenCalledOnce();
+});
+it("saves before leaving and keeps the editor open after a failed save", async () => {
+  const close = vi.fn();
+  const save = vi
+    .spyOn(editor, "save")
+    .mockRejectedValueOnce(new Error("Disk unavailable"))
+    .mockResolvedValueOnce({ ...file, text: "draft", version: "v2" });
+  render(
+    <Editor
+      root={root}
+      file={file}
+      close={close}
+      saved={() => {}}
+      workspace={workspace()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Back to Diff" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByText("Save"));
+  await screen.findByText("Disk unavailable");
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByText("Save"));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(save).toHaveBeenLastCalledWith(root, file, "draft");
+});
+it("detaches the exact unsaved buffer and retains it if detaching fails", async () => {
+  const options = workspace();
+  options.detach.mockRejectedValue(new Error("Cannot detach"));
+  render(
+    <Editor
+      root={root}
+      file={file}
+      close={() => {}}
+      saved={() => {}}
+      workspace={options}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Detach editor" }));
+  await screen.findByText("Cannot detach");
+  expect(options.detach).toHaveBeenCalledWith(file, options.draft);
+  expect(
+    (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(false);
+});
+it("lists installed editors and launches the chosen editor for this file", async () => {
+  render(
+    <Editor
+      root={root}
+      file={file}
+      close={() => {}}
+      saved={() => {}}
+      workspace={workspace()}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Open in external editor…" }),
+  );
+  fireEvent.click(await screen.findByText("Text Editor"));
+  await waitFor(() =>
+    expect(editor.external).toHaveBeenCalledWith(root, file, "org.editor"),
+  );
+});
+
+it("blocks overlapping actions until the workspace releases the file", async () => {
+  let reject!: (e: Error) => void;
+  const close = vi.fn(
+    () =>
+      new Promise<void>((_, failed) => {
+        reject = failed;
+      }),
+  );
+  render(
+    <Editor
+      root={root}
+      file={file}
+      close={close}
+      saved={() => {}}
+      workspace={{ ...workspace(), draft: { text: file.text, history: "{}" } }}
+    />,
+  );
+  const back = screen.getByRole("button", {
+    name: "Back to Diff",
+  }) as HTMLButtonElement;
+  fireEvent.click(back);
+  expect(back.disabled).toBe(true);
+  fireEvent.click(back);
+  expect(close).toHaveBeenCalledOnce();
+  reject(new Error("Cannot close"));
+  await screen.findByText("Cannot close");
+  expect(back.disabled).toBe(false);
 });

@@ -1,9 +1,15 @@
 .stash-dialog {
-  width: min(1100px, 94vw);
-  max-height: 92vh;
-  padding: 18px;
-  font-size: 13px;
+  font-size: var(--ui-size);
   overflow: auto;
+}
+.stash-dialog,
+.global-stash {
+  display: flex;
+  flex-direction: column;
+}
+.stash-dialog > :not(.stash-content),
+.global-stash > header {
+  flex: none;
 }
 .stash-dialog header,
 .stash-dialog fieldset,
@@ -39,7 +45,6 @@
   flex: 1;
   background: var(--mantle);
   border: var(--edge);
-  border-radius: 5px;
   padding: 9px;
   color: var(--text);
 }
@@ -55,12 +60,14 @@
 .stash-content {
   display: grid;
   grid-template-columns: minmax(170px, 26%) minmax(0, 1fr);
-  height: clamp(225px, 49vh, 540px);
-  border: var(--edge);
-  border-radius: 6px;
+  flex: 1;
+  min-height: 135px;
+  gap: var(--island-gap);
+  border-radius: var(--island-radius);
   overflow: hidden;
 }
 .stash-content aside {
+  border: 0;
   overflow: auto;
   display: block;
   background: var(--mantle);
@@ -76,22 +83,25 @@
   color: var(--muted);
   display: block;
   margin-bottom: 6px;
-  font-family: monospace;
+  font-family: var(--app-font);
 }
 .stash-entry[aria-pressed="true"] {
   background: var(--active);
-  color: var(--blue);
+  color: var(--accent);
 }
 .stash-actions {
+  flex-wrap: wrap;
   justify-content: flex-end;
   margin-top: 12px;
 }
 .stash-dialog .stash-warning,
 .stash-dialog [role="alert"],
 .stash-confirmation p {
-  color: var(--peach);
+  color: var(--warning);
 }
 .stash-confirmation code {
+  display: block;
+  overflow-wrap: anywhere;
   user-select: text;
   background: var(--mantle);
   padding: 6px;
@@ -99,13 +109,40 @@
 }
 .stash-drop,
 .stash-confirm {
-  color: var(--red);
+  color: var(--negative);
 }
 .stash-confirmation button {
   display: inline-flex;
 }
-@media (max-width: 1020px) {
-  .repo-nav button .tool-label {
-    display: none;
-  }
+
+.global-stash {
+  padding: 18px;
+  overflow: auto;
+  height: 100%;
+}
+.global-stash > header {
+  flex-wrap: wrap;
+  background: var(--island-secondary);
+  border-radius: var(--island-radius);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 12px;
+}
+.global-stash select {
+  max-width: min(60vw, 700px);
+}
+.global-stash .stash-dialog {
+  flex: 1;
+  min-height: 0;
+  width: auto;
+  max-height: none;
+  padding: 0;
+}
+.stash-content > .changes-tree {
+  overflow: auto;
+  min-height: 0;
+}
+.stash-actions {
+  flex-wrap: wrap;
 }

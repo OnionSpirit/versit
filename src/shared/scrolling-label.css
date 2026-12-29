@@ -1,0 +1,62 @@
+.scroll-viewport {
+  display: block;
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.scroll-track {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scroll-track:has(> .repository-branch-icon) {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto minmax(0, max-content);
+  align-items: center;
+  gap: 6px;
+}
+.scroll-track > :is(.tab-title, .menu-text, .ref-badge) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scroll-track > .ref-badge {
+  font-weight: 400;
+}
+:is(:hover, :focus-visible)
+  > .scroll-viewport[data-overflow="true"]
+  > .scroll-track {
+  max-width: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(:hover, :focus-visible)
+    > .scroll-viewport[data-overflow="true"]
+    > .scroll-track {
+    animation: label-scroll var(--scroll-duration) linear infinite alternate;
+    animation-timing-function: linear(
+      0,
+      0 var(--scroll-pause),
+      1 calc(100% - var(--scroll-pause)),
+      1
+    );
+  }
+}
+@keyframes label-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(var(--scroll-travel));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-viewport[data-overflow="true"] {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+}

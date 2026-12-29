@@ -4,10 +4,6 @@ use std::{
     collections::HashMap,
     fs,
     io::{Read, Write},
-    os::unix::{
-        ffi::OsStrExt,
-        fs::{DirBuilderExt, OpenOptionsExt},
-    },
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
@@ -22,16 +18,17 @@ type Result<T> = std::result::Result<T, GitError>;
 fn failure() -> GitError {
     GitError {
         code: "commitPreviewExpired",
-        message: "Предпросмотр недоступен. Проверьте изменения и запросите его заново.",
+        message: "The preview is unavailable. Review the changes and request a new preview.",
     }
 }
 fn storage() -> GitError {
     GitError {
         code: "draftStorage",
-        message: "Не удалось прочитать или сохранить черновик коммита.",
+        message: "Could not read or save the commit draft.",
     }
 }
 struct Pending {
+    local_draft: bool,
     window: String,
     repo: String,
     generation: String,
@@ -73,9 +70,11 @@ fn draft_path(app: &tauri::AppHandle, root: &Path) -> Result<PathBuf> {
         .map_err(|_| storage())?
         .join("drafts-v1");
     if !dir.exists() {
-        fs::DirBuilder::new()
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
             .recursive(true)
-            .mode(0o700)
             .create(&dir)
             .map_err(|_| storage())?;
     }
@@ -89,15 +88,11 @@ fn draft_path(app: &tauri::AppHandle, root: &Path) -> Result<PathBuf> {
     }
     Ok(dir.join(format!(
         "{}.json",
-        commit::fingerprint(root.as_os_str().as_bytes())
+        commit::fingerprint(root.as_os_str().as_encoded_bytes())
     )))
 }
 fn read_draft(path: &Path) -> Result<Drafts> {
-    let mut file = match fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-    {
+    let mut file = match crate::platform::private_file().read(true).open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Drafts::default()),
         Err(_) => return Err(storage()),
@@ -130,10 +125,9 @@ fn write_draft(path: &Path, drafts: &Drafts) -> Result<()> {
         SERIAL.fetch_add(1, Ordering::Relaxed)
     ));
     let result = (|| {
-        let mut f = fs::OpenOptions::new()
+        let mut f = crate::platform::private_file()
             .create_new(true)
             .write(true)
-            .mode(0o600)
             .open(&temp)
             .map_err(|_| storage())?;
         f.write_all(&serde_json::to_vec(drafts).map_err(|_| storage())?)
@@ -212,6 +206,7 @@ pub async fn preview_commit(
     amend: bool,
     message: String,
     selections: Vec<Selection>,
+    local_draft: Option<bool>,
 ) -> Result<Preview> {
     check(&window, &repos, &repo_id).await?;
     if message.len() > 65536
@@ -278,6 +273,7 @@ pub async fn preview_commit(
     pending.insert(
         token,
         Pending {
+            local_draft: local_draft.unwrap_or(false),
             window: window.label().to_owned(),
             repo: repo_id,
             generation,
@@ -331,6 +327,7 @@ pub async fn create_commit(
     repos
         .check_selection(&repo_id, &entry.generation, &entry.request.selections)
         .await?;
+    let local_draft = entry.local_draft;
     let was_amend = entry.request.amend;
     let result = repos
         .with_root(&repo_id, |root| async move {
@@ -357,9 +354,9 @@ pub async fn create_commit(
             let mut error = CommitError::from(e);
             if let Some((oid, path)) = diagnostic {
                 error.message = format!(
-                    "{} Текущий HEAD {}. Данные восстановления {}.",
+                    "{} Current HEAD {}. Recovery data {}.",
                     error.message,
-                    oid.as_deref().unwrap_or("недоступен"),
+                    oid.as_deref().unwrap_or("unavailable"),
                     path.as_deref().unwrap_or("versit-pending")
                 );
                 error.oid = oid;
@@ -368,6 +365,9 @@ pub async fn create_commit(
             return Err(error);
         }
     };
+    if local_draft {
+        return Ok(oid);
+    }
     // A committed HEAD must be reported even if clearing the private draft fails.
     let _draft_guard = state.drafts.lock().await;
     let _ = repos
@@ -390,7 +390,7 @@ pub async fn create_commit(
     Ok(oid)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

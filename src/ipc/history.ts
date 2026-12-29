@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Patch } from "./repository";
+import type { Patch, Snapshot } from "./repository";
 export type Branch = {
   name: string;
   refName: string;
@@ -41,6 +41,7 @@ export type Details = { message: string; files: ChangedFile[] };
 export type BranchAction =
   | { kind: "create"; name: string; oid: string; switch: boolean }
   | { kind: "switch"; name: string; oid: string }
+  | { kind: "checkoutRemote"; name: string; oid: string; remoteRef: string }
   | { kind: "rename"; name: string; oid: string; newName: string }
   | { kind: "delete"; name: string; oid: string }
   | {
@@ -52,6 +53,55 @@ export type BranchAction =
     };
 export type Comparison = { base: string; tip: string; mergeBase: string };
 export const history = {
+  knownBranches: (projectId: string, repoId: string) =>
+    invoke<{ root: Snapshot; branches: Branch[] }>("known_branches", {
+      projectId,
+      repoId,
+    }),
+  changeKnownBranch: (
+    projectId: string,
+    repoId: string,
+    generation: string,
+    head: string | null,
+    branch: string,
+    action: BranchAction,
+  ) =>
+    invoke<void>("change_known_branch", {
+      projectId,
+      repoId,
+      generation,
+      request: { head, branch, action },
+    }),
+  compareKnownBranches: (
+    projectId: string,
+    repoId: string,
+    generation: string,
+    base: string,
+    tip: string,
+  ) =>
+    invoke<Comparison & { files: ChangedFile[] }>("compare_known_branches", {
+      projectId,
+      repoId,
+      generation,
+      base,
+      tip,
+    }),
+  knownBranchDiff: (
+    projectId: string,
+    repoId: string,
+    generation: string,
+    baseRef: string,
+    tipRef: string,
+    baseOid: string,
+    tipOid: string,
+    fileId: string,
+  ) =>
+    invoke<Patch>("known_branch_diff", {
+      projectId,
+      repoId,
+      generation,
+      request: { baseRef, tipRef, baseOid, tipOid, fileId },
+    }),
   changeBranch: (
     repoId: string,
     generation: string,
@@ -67,6 +117,8 @@ export const history = {
   compareBranches: (repoId: string, base: string, tip: string) =>
     invoke<Comparison>("compare_branches", { repoId, base, tip }),
   branches: (repoId: string) => invoke<Branch[]>("list_branches", { repoId }),
+  containing: (repoId: string, contains: string) =>
+    invoke<Branch[]>("list_branches", { repoId, contains }),
   log: (repoId: string, query: Query) =>
     invoke<LogPage>("git_log", { repoId, query }),
   details: (repoId: string, oid: string, parent: string | null) =>
@@ -77,6 +129,11 @@ export const history = {
     parent: string | null,
     fileId: string,
   ) => invoke<string>("file_version", { repoId, oid, parent, fileId }),
-  diff: (repoId: string, oid: string, parent: string | null, fileId: string) =>
-    invoke<Patch>("commit_diff", { repoId, oid, parent, fileId }),
+  diff: (
+    repoId: string,
+    oid: string,
+    parent: string | null,
+    fileId: string,
+    full = false,
+  ) => invoke<Patch>("commit_diff", { repoId, oid, parent, fileId, full }),
 };

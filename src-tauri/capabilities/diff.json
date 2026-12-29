@@ -1,0 +1,24 @@
+{
+  "identifier": "diff",
+  "description": "Historical and working-copy diffs with editing restricted to their bound files",
+  "windows": [
+    "diff-*"
+  ],
+  "permissions": [
+    "allow-window-tab",
+    "allow-detach-tab",
+    "allow-detach-editor",
+    "allow-accept-editor",
+    "allow-get-git-version",
+    "allow-commit-details",
+    "allow-commit-diff",
+    "allow-file-version",
+    "allow-read-diff",
+    "allow-open-working-file",
+    "allow-reload-working-file",
+    "allow-save-working-file",
+    "allow-close-working-file",
+    "allow-list-external-editors",
+    "allow-external-editor"
+  ]
+}

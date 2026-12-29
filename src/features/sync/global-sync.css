@@ -1,0 +1,176 @@
+.global-sync:not([hidden]) {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: 0;
+  column-gap: var(--island-gap);
+  background: var(--workspace);
+  font-size: var(--ui-size);
+}
+.global-sync > .sync-heading {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  align-self: start;
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin-top: var(--island-gap);
+}
+.global-sync > .batch-body,
+.global-sync > .batch-controls {
+  grid-column: 2;
+}
+.global-sync .batch-controls {
+  padding: 0 var(--tile-padding) var(--tile-padding);
+}
+
+.batch-controls,
+.batch-messages {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.batch-controls button {
+  padding: 7px 12px;
+}
+.batch-row button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--active);
+}
+.batch-body {
+  padding: var(--island-gap);
+  background: var(--workspace);
+  display: grid;
+  grid-template-columns: clamp(170px, 24%, 280px) minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+}
+.batch-body > aside,
+.batch-main {
+  overflow: auto;
+  min-width: 0;
+  padding: 14px;
+  background: var(--island-bg);
+  border-radius: var(--island-radius);
+  overflow-wrap: anywhere;
+}
+.batch-repositories h3,
+.batch-main > h3 {
+  margin: 0 0 12px;
+  font-size: var(--ui-size);
+}
+.batch-row,
+.batch-result {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.batch-row button {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding: 9px;
+}
+.batch-result small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.batch-note {
+  color: var(--warning);
+}
+.batch-controls {
+  justify-content: flex-end;
+}
+.batch-controls label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-right: auto;
+}
+.batch-messages label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 140px;
+}
+.batch-messages textarea {
+  min-width: 0;
+  width: 100%;
+}
+.batch-messages textarea {
+  height: 64px;
+}
+.batch-main > .batch-commit-content {
+  margin-top: 10px;
+  height: max(280px, calc(100% - 155px));
+}
+.batch-main article,
+.batch-result {
+  border-top: var(--edge);
+  padding: 14px 0;
+}
+.batch-main article > code,
+.batch-main article > pre,
+.batch-main details pre {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30vh;
+  overflow: auto;
+}
+.batch-result strong {
+  text-transform: capitalize;
+  flex: 0 0 100px;
+  color: var(--muted);
+}
+.batch-result[data-status="success"] strong {
+  color: var(--positive);
+}
+.batch-result:is([data-status="failed"], [data-status="conflict"]) strong,
+.batch-main [role="alert"] {
+  color: var(--negative);
+}
+.batch-result[data-status="partial"] strong {
+  color: var(--warning);
+}
+@media (max-width: 760px) {
+  .batch-body > aside,
+  .batch-main {
+    padding: 8px;
+  }
+  .global-sync .outgoing,
+  .global-sync .batch-commit-content {
+    --island-layout: stacked-batch;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.batch-preview-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.batch-body > aside {
+  border: 0;
+}
+.batch-repositories {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.batch-repository-list {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.batch-controls button:disabled {
+  opacity: 0.5;
+}

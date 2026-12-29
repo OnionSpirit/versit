@@ -1,0 +1,165 @@
+:root {
+  --app-font: "Fira Code", "FiraCode Nerd Font", ui-monospace, monospace;
+  --ui-small: 12px;
+  --ui-size: 14px;
+  --ui-large: 16px;
+  --brand-size: 20px;
+  --tabs-height: 42px;
+  --radius-weak: 3px;
+  --radius-medium: 10px;
+  --radius-strong: 16px;
+  --edge: 1px solid var(--surface);
+  --island-gap: 8px;
+  --island-radius: var(--radius-medium);
+  --separator-inset: 1em;
+  --tile-border: 1px solid var(--frame);
+  --tile-padding: 16px;
+}
+@media (max-width: 930px), (max-height: 610px) {
+  :root {
+    --island-gap: 6px;
+  }
+}
+
+#root > .tabs-bar {
+  background: var(--chrome-gradient);
+}
+.window-workspace.tab-body {
+  padding: var(--island-gap);
+}
+.tab-body :is(.repository-panel, .repository-rail, .global-log, .global-graph) {
+  background: var(--workspace);
+}
+.tab-body .global-log .global-details {
+  background: var(--island-bg);
+}
+.tab-body :is(.global-log > .project-branches, .log-details, .changes-context) {
+  background: var(--island-secondary);
+}
+
+.tab-body > .global-stash,
+.changes-panel > .live > :is(aside, .real-diff, .empty) {
+  border-radius: var(--island-radius);
+  background: var(--island-bg);
+  border: 0;
+}
+.changes-panel > .live > aside {
+  background: var(--island-secondary);
+}
+.changes-panel > .live {
+  column-gap: var(--island-gap);
+}
+.live > .real-diff {
+  overflow: hidden;
+}
+.changes-panel > .changes-context {
+  border-radius: var(--island-radius);
+  margin-bottom: var(--island-gap);
+}
+.repository-content > :is(.merge-dialog, .stash-dialog, .sync-remotes) {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  max-height: none;
+  padding: var(--tile-padding);
+}
+:is(.repository-content, .global-stash)
+  > :is(.merge-dialog, .stash-dialog, .sync-remotes) {
+  font-size: var(--ui-size);
+  overflow-wrap: anywhere;
+}
+:is(.merge-dialog, .stash-dialog, .sync-remotes) button {
+  padding: 8px 12px;
+}
+:is(.merge-dialog, .stash-dialog, .sync-remotes) h2 {
+  font-size: var(--ui-size);
+  margin: 10px 0;
+}
+:is(.merge-dialog, .stash-dialog, .sync-remotes) code {
+  font: var(--ui-size) var(--app-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:is(.merge-dialog, .stash-dialog, .sync-remotes) fieldset {
+  min-width: 0;
+}
+:is(.merge-dialog, .stash-dialog, .sync-remotes) :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A continuous superellipse where available. Older WebKit uses the same
+   three radii with rounded corners. */
+*,
+*::before,
+*::after {
+  corner-shape: superellipse(1.6);
+}
+:where(h1, h2, h3, h4, h5, h6, pre, code, kbd, samp, legend, summary) {
+  font-size: var(--ui-size);
+}
+small,
+sub,
+sup,
+time,
+.menu-row small {
+  font-size: var(--ui-small);
+}
+:where(
+  select,
+  textarea,
+  input:not([type="checkbox"], [type="radio"], [type="range"])
+) {
+  color: var(--text);
+  background: var(--mantle);
+  border: var(--edge);
+}
+:where(input, select, textarea) {
+  accent-color: var(--accent);
+}
+button,
+:where(
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  textarea,
+  select
+) {
+  border-radius: var(--radius-medium);
+}
+.ref-badge {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--positive) 48%, transparent);
+  border-radius: var(--radius-strong);
+  background: color-mix(in srgb, var(--positive) 12%, var(--base));
+  color: var(--positive);
+  font-size: var(--ui-small);
+  line-height: 1.4;
+}
+dialog:not(.branch-menu)::backdrop {
+  background: var(--tile-backdrop);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+@supports not (corner-shape: superellipse(1.6)) {
+  :root[data-continuous] dialog:not(.branch-menu) {
+    border-image: var(--tile-corners);
+    background-color: transparent;
+  }
+  @supports (-webkit-mask-box-image: none) {
+    :is(
+      .repository-rail-group,
+      .log-branches,
+      .global-log > .project-branches,
+      .log-details,
+      .changes-context,
+      .changes-panel > .live > aside
+    ) {
+      border-radius: 0;
+      -webkit-mask-box-image: url("./continuous.svg") 16 fill /
+        var(--radius-medium);
+    }
+  }
+}

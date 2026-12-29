@@ -1,3 +1,14 @@
+import { RepositoryLabel } from "../../shared/ScrollingLabel";
+import { ErrorNotice, OperationNotice } from "../../shared/ErrorNotice";
+import { repositoryName } from "../../repositoryView";
+import {
+  commitTarget,
+  dismissOperation,
+  pushCreated,
+  runOperation,
+  operationFor,
+  useOperation,
+} from "../sync/operations";
 import { useEffect, useRef, useState } from "react";
 import { GitCommitHorizontal, ExternalLink } from "lucide-react";
 import {
@@ -12,6 +23,9 @@ import { errorText, type Snapshot } from "../../ipc/repository";
 import "./commit.css";
 
 type Props = {
+  projectId?: string;
+  local?: boolean;
+  refreshLocal?: () => Promise<void>;
   root: Snapshot;
   selection: Selection;
   tabId: string;
@@ -25,6 +39,9 @@ export function CommitPanel(props: Props) {
   return <Panel key={props.root.repoId} {...props} />;
 }
 function Panel({
+  projectId,
+  local,
+  refreshLocal,
   root,
   selection,
   tabId,
@@ -33,17 +50,29 @@ function Panel({
   disabled,
   openHistory,
 }: Props) {
-  const [draft, setDraft] = useTabState<Draft>(tabId, "draft-" + root.path, {
-    message: "",
-    amend: "",
-    head: null,
-  });
+  const [draft, setDraft] = useTabState<Draft>(
+    local ? null : tabId,
+    "draft-" + root.path,
+    {
+      message: "",
+      amend: "",
+      head: null,
+    },
+  );
+  const operation = useOperation(root.repoId);
+  const [target, setTarget] =
+    useState<Awaited<ReturnType<typeof commitTarget>>>();
   const [amend, setAmend] = useState(false);
   const [info, setInfo] = useState<Info | null>(null);
   const infoKey = useRef("");
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(!!local);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const commitId = useRef<string | undefined>(undefined);
+  function dismissCommitResult() {
+    if (commitId.current && operationFor(root.repoId)?.id === commitId.current)
+      dismissOperation(root.repoId);
+  }
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewHead, setPreviewHead] = useState<string | null>(null);
@@ -52,21 +81,23 @@ function Panel({
   const flight = useRef(false);
   const edited = useRef(false);
   const saving = useRef<Promise<void>>(Promise.resolve());
+  const previewEpoch = useRef(0);
   const latest = useRef(root);
   latest.current = root;
   useEffect(() => {
     live.current = true;
-    void commits
-      .drafts(root)
-      .then((value) => {
-        if (live.current && !edited.current) setDraft(value);
-      })
-      .catch((e) => {
-        if (live.current) setError(errorText(e));
-      })
-      .finally(() => {
-        if (live.current) setReady(true);
-      });
+    if (!local)
+      void commits
+        .drafts(root)
+        .then((value) => {
+          if (live.current && !edited.current) setDraft(value);
+        })
+        .catch((e) => {
+          if (live.current) setError(errorText(e));
+        })
+        .finally(() => {
+          if (live.current) setReady(true);
+        });
     return () => {
       live.current = false;
       onBusy(false);
@@ -90,17 +121,17 @@ function Panel({
     };
   }, [root.repoId, root.head, root.branch, root.generation]);
   useEffect(() => {
-    if (amend && draft.head !== root.head) {
+    if (!busy && amend && draft.head !== root.head) {
       setAmend(false);
       setPreview(null);
       setBusy(false);
       flight.current = false;
       onBusy(false);
-      setError("HEAD изменился. Проверьте состав коммита заново.");
+      setError("HEAD changed. Review the commit contents again.");
     }
-  }, [root.head, amend, draft.head]);
+  }, [root.head, amend, draft.head, busy]);
   useEffect(() => {
-    if (!ready || !edited.current) return;
+    if (local || !ready || !edited.current) return;
     saving.current = saving.current
       .catch(() => {})
       .then(() => commits.saveDrafts(root, draft))
@@ -111,6 +142,15 @@ function Panel({
   useEffect(() => {
     if (preview) dialog.current?.showModal();
   }, [preview]);
+  useEffect(() => {
+    if (local && disabled) {
+      previewEpoch.current++;
+      if (preview) {
+        setPreview(null);
+        onBusy(false);
+      }
+    }
+  }, [local, disabled]);
   function change(value: Partial<Draft>) {
     edited.current = true;
     setDraft({ ...draft, ...value });
@@ -133,24 +173,35 @@ function Panel({
     setPreview(null);
     onBusy(false);
   }
-  async function prepare() {
+  async function prepare(push: boolean) {
     if (flight.current) return;
     flight.current = true;
     setBusy(true);
     onBusy(true);
     setError("");
     setSuccess("");
+    const epoch = previewEpoch.current;
     const expected = root.head;
     try {
+      const destination = push ? await commitTarget(root) : undefined;
       const result = await commits.preview(
         root,
         selection,
         amend,
         amend ? draft.amend : draft.message,
+        !!local,
       );
       if (!live.current) return;
-      if (latest.current.head !== expected)
-        throw Error("HEAD изменился. Создайте новый предпросмотр.");
+      if (epoch !== previewEpoch.current) {
+        onBusy(false);
+        return;
+      }
+      if (
+        latest.current.head !== expected ||
+        latest.current.generation !== root.generation
+      )
+        throw Error("HEAD changed. Preview the commit again.");
+      setTarget(destination);
       setPreviewHead(expected);
       setPreview(result);
     } catch (e) {
@@ -168,7 +219,7 @@ function Panel({
   async function create() {
     if (flight.current || !preview) return;
     if (root.head !== previewHead) {
-      setError("HEAD изменился. Создайте новый предпросмотр.");
+      setError("HEAD changed. Preview the commit again.");
       setPreview(null);
       onBusy(false);
       return;
@@ -178,8 +229,42 @@ function Panel({
     onBusy(true);
     setError("");
     try {
+      if (local) setPreview(null);
       await saving.current;
-      const oid = await commits.create(root, preview.token);
+      let oid = "";
+      const completed = await runOperation(
+        root,
+        "commit",
+        async (id) => {
+          commitId.current = id;
+          oid = await commits.create(root, preview.token);
+          if (target) {
+            try {
+              await pushCreated(
+                projectId ?? root.repoId,
+                root,
+                oid,
+                target,
+                id,
+              );
+            } catch (e) {
+              throw Error(
+                "Commit " +
+                  oid.slice(0, 10) +
+                  " created. Push failed. " +
+                  errorText(e),
+              );
+            }
+          }
+        },
+        refreshLocal ?? (async () => {}),
+      );
+      if (!completed) {
+        const failure =
+          operationFor(root.repoId)?.error ?? "Another operation is running.";
+        if (!oid) throw Error(failure);
+        if (live.current) setError(failure);
+      }
       if (!live.current) return;
       setPreview(null);
       setSuccess(oid);
@@ -191,12 +276,13 @@ function Panel({
       edited.current = false;
       onSuccess(oid);
       await saving.current.catch(() => {});
-      await commits.saveDrafts(root, next).catch((e) => {
-        if (live.current)
-          setError(
-            "Коммит создан. Не удалось очистить черновик. " + errorText(e),
-          );
-      });
+      if (!local)
+        await commits.saveDrafts(root, next).catch((e) => {
+          if (live.current)
+            setError(
+              "Commit created. Could not clear the draft. " + errorText(e),
+            );
+        });
     } catch (e) {
       if (live.current) {
         setPreview(null);
@@ -208,13 +294,14 @@ function Panel({
   }
   const message = amend ? draft.amend : draft.message;
   const count = Object.keys(selection).length;
-  const blocked = disabled || busy || !ready || !info?.canCommit;
+  const blocked =
+    disabled || operation?.running || busy || !ready || !info?.canCommit;
   return (
-    <section className="real-commit" aria-label="Подготовка коммита">
+    <section className="real-commit" aria-label="Prepare commit">
       <div className="commit-title">
         <strong>
           <GitCommitHorizontal size={16} />
-          Коммит
+          Commit
         </strong>
         <label>
           <input
@@ -226,14 +313,20 @@ function Panel({
           Amend
         </label>
       </div>
-      <div className="commit-target" title={root.path}>
-        {root.path.split("/").pop()} · {root.branch}
+      <div
+        className="commit-target"
+        data-hint={root.path + " · " + root.branch}
+      >
+        <RepositoryLabel
+          name={repositoryName(root.path)}
+          branch={root.branch}
+        />
       </div>
       {amend && (
         <details className="amend-files">
           <summary>
-            Последний коммит {root.head?.slice(0, 8)} ·{" "}
-            {info?.files.length ?? 0} файлов
+            Last commit {root.head?.slice(0, 8)} · {info?.files.length ?? 0}{" "}
+            files
           </summary>
           <ul>
             {info?.files.map((path) => (
@@ -244,18 +337,20 @@ function Panel({
       )}
       {amend && info?.published && (
         <p className="commit-warning">
-          Коммит уже известен удалённой ветке. Amend перепишет его историю.
+          A remote branch contains this commit. Amending it will rewrite
+          history.
         </p>
       )}
       {!amend &&
         draft.message &&
         draft.branch &&
         draft.branch !== root.branch && (
-          <p className="commit-warning">Черновик из ветки {draft.branch}</p>
+          <p className="commit-warning">Draft from branch {draft.branch}</p>
         )}
       <textarea
-        aria-label="Сообщение коммита"
-        placeholder="Сообщение коммита"
+        data-initial-focus={local || undefined}
+        aria-label="Commit message"
+        placeholder="Commit message"
         value={message}
         disabled={busy || !!preview || !ready}
         onChange={(e) =>
@@ -266,29 +361,55 @@ function Panel({
           )
         }
       />
-      <div className="commit-count">Выбрано файлов · {count}</div>
+      <div className="commit-count">Selected files · {count}</div>
       {info?.reason && <p className="commit-warning">{info.reason}</p>}
       {error && (
-        <p role="alert" className="commit-error">
-          {error}
-        </p>
+        <ErrorNotice
+          message={error}
+          onDismiss={() => {
+            setError("");
+            if (operation?.error === error) dismissCommitResult();
+          }}
+        />
       )}
       {success && (
-        <button
-          className="commit-success"
-          title={success}
-          onClick={() => openHistory(root.repoId, success)}
-        >
-          Создан {success.slice(0, 10)} <ExternalLink size={13} />
-        </button>
+        <OperationNotice
+          key={success}
+          onDismiss={() => {
+            setSuccess("");
+            if (!operation?.error) dismissCommitResult();
+          }}
+          message={
+            <button
+              className="commit-success"
+              data-hint={success}
+              onClick={() => openHistory(root.repoId, success)}
+            >
+              Created {success.slice(0, 10)} <ExternalLink size={13} />
+            </button>
+          }
+        />
       )}
-      <button
-        className="primary commit-action"
-        disabled={blocked || !!preview || !message.trim() || (!count && !amend)}
-        onClick={prepare}
-      >
-        {busy ? "Подготовка…" : amend ? "Проверить Amend" : "Проверить коммит"}
-      </button>
+      <div className="commit-buttons">
+        <button
+          className="primary commit-action"
+          disabled={
+            blocked || !!preview || !message.trim() || (!count && !amend)
+          }
+          onClick={() => void prepare(false)}
+        >
+          {busy ? "Preparing…" : amend ? "Amend commit" : "Commit"}
+        </button>
+        <button
+          className="commit-and-push"
+          disabled={
+            blocked || !!preview || !message.trim() || (!count && !amend)
+          }
+          onClick={() => void prepare(true)}
+        >
+          Commit and Push
+        </button>
+      </div>
       {preview && (
         <dialog
           ref={dialog}
@@ -300,27 +421,34 @@ function Panel({
           }}
         >
           <h2 id="confirm-title">
-            {amend ? "Подтвердить Amend" : "Подтвердить коммит"}
+            {amend ? "Confirm amend" : "Confirm commit"}
           </h2>
           <p>
-            {root.path} · {root.branch}
+            {repositoryName(root.path)} · {root.branch}
           </p>
+          {target && (
+            <p>
+              Push to {target.remote.name} · refs/heads/{target.branch} ·{" "}
+              {target.remote.pushUrl}
+            </p>
+          )}
           <pre className="preview-message">{message}</pre>
           {!!preview.mixed?.length && (
             <p className="commit-warning">
-              Выбраны файлы целиком. Версия с диска заменит их подготовленную
-              версию в индексе. Изменения, оставшиеся только в индексе, будут
-              потеряны. Проверьте эти пути — {preview.mixed.join(", ")}.
+              You selected entire files. The working copies will replace the
+              staged versions. Changes that exist only in the index will be
+              lost. Review these paths before committing —{" "}
+              {preview.mixed.join(", ")}.
             </p>
           )}
           {preview.published && amend && (
             <p className="commit-warning">
-              Вы изменяете коммит, известный удалённой ветке.
+              You are amending a commit that a remote branch already contains.
             </p>
           )}
           {amend && (
             <details>
-              <summary>Уже в HEAD · {root.head?.slice(0, 10)}</summary>
+              <summary>Already in HEAD · {root.head?.slice(0, 10)}</summary>
               <ul>
                 {info?.files.map((path) => (
                   <li key={path}>{path}</li>
@@ -330,8 +458,8 @@ function Panel({
           )}
           <details open>
             <summary>
-              {amend ? "Дополнительные изменения" : "Состав коммита"} ·{" "}
-              {preview.files.length} файлов
+              {amend ? "Additional changes" : "Commit contents"} ·{" "}
+              {preview.files.length} files
             </summary>
             <ul>
               {preview.files.map((path) => (
@@ -340,18 +468,20 @@ function Panel({
             </ul>
           </details>
           <pre className="commit-patch" tabIndex={0}>
-            {preview.patch || "Содержимое файлов не меняется."}
+            {preview.patch || "File contents will not change."}
           </pre>
           <div>
             <button disabled={busy} onClick={cancel}>
-              Отмена
+              Cancel
             </button>
             <button className="primary" disabled={busy} onClick={create}>
               {busy
-                ? "Создание…"
-                : amend
-                  ? "Применить Amend"
-                  : "Создать коммит"}
+                ? "Creating…"
+                : target
+                  ? "Commit and Push"
+                  : amend
+                    ? "Amend commit"
+                    : "Create commit"}
             </button>
           </div>
         </dialog>

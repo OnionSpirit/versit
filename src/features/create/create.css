@@ -1,0 +1,52 @@
+.create-dialog {
+  width: min(540px, 90vw);
+  max-height: 90vh;
+  overflow: auto;
+}
+.create-dialog fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.create-dialog .create-mode,
+.create-dialog .create-trust,
+.welcome .create-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 14px 0;
+}
+.create-dialog .create-mode button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--active);
+}
+.create-dialog input[type="text"] {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 9px;
+  color: var(--text);
+  background: var(--mantle);
+  border: var(--edge);
+}
+.create-dialog p,
+.create-dialog label {
+  font-size: var(--ui-size);
+  line-height: 1.55;
+}
+.create-dialog .pick-destination,
+.welcome .create-actions button {
+  background: var(--mantle);
+  color: var(--accent);
+  padding: 8px 12px;
+}
+.create-dialog code {
+  margin-top: 12px;
+}
+.create-dialog [role="alert"] {
+  color: var(--negative);
+}
+.create-dialog button:disabled {
+  opacity: 0.5;
+}

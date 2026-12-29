@@ -3,38 +3,41 @@
   min-width: 0;
   height: 100%;
   display: grid;
-  grid-template-columns: 200px minmax(340px, 1fr) minmax(290px, 40%);
-  grid-template-rows: 40px minmax(0, 1fr);
-  background: var(--base);
+  grid-template-columns: 258px minmax(340px, 1fr) minmax(290px, 0.91fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--island-gap);
+  padding: 0;
+  background: transparent;
 }
-.log-toolbar {
-  grid-column: 1/-1;
+.log-branch-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 12px;
-  border-bottom: var(--edge);
-  background: var(--mantle);
+  padding-right: 8px;
 }
-.log-toolbar > span {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.log-branch-actions h3 {
+  flex: 1;
+  min-width: 0;
 }
-.log-toolbar > button {
+.log-branches .log-branch-actions button,
+.commit-heading .pin-compare {
   padding: 5px;
-  border-radius: 4px;
+  width: auto;
+  flex-shrink: 0;
+}
+.commit-heading .pin-compare[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--active);
 }
 .log-branches {
+  border: 0;
+  border-radius: var(--island-radius);
+  background: var(--island-secondary);
   overflow: auto;
   display: block;
-  font-size: 12px;
+  font-size: var(--ui-size);
 }
 .log-branches h3 {
-  font-size: 12px;
+  font-size: var(--ui-small);
   padding: 0 12px;
   color: var(--muted);
   font-weight: 500;
@@ -47,23 +50,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--ui-size);
 }
-.log-branches .root-heading {
-  font-weight: 600;
-  flex-wrap: wrap;
-  gap: 5px;
+.branch-filter.menu-row {
+  --menu-columns: 16px minmax(0, 1fr);
+  text-align: left;
+  padding-block: 0;
 }
-.log-branches .root-heading small {
-  font-weight: 400;
-  width: 100%;
-  padding-left: 20px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.log-branches button[aria-pressed="true"] {
+.log-branches .branch-filter[aria-pressed="true"] {
   background: var(--active);
-  color: var(--blue);
+  color: var(--accent);
 }
 .log-branches details button {
   padding-left: 25px;
@@ -74,41 +70,15 @@
   color: var(--muted);
 }
 .log-center {
+  background: var(--island-secondary);
   display: grid;
-  grid-template-rows: auto minmax(100px, 1fr) minmax(100px, 32%);
+  grid-template-rows: auto minmax(100px, 1fr);
   position: relative;
   min-width: 0;
   min-height: 0;
-  border-right: var(--edge);
-}
-.log-filters {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 8px;
-  background: var(--mantle);
-  font-size: 11px;
-}
-.log-filters label {
-  gap: 4px;
-}
-.log-filters input {
-  min-width: 0;
-  width: 130px;
-  border: 1px solid var(--surface);
-  background: var(--base);
-  border-radius: 4px;
-  padding: 4px 6px;
-  font-size: 12px;
-  cursor: text;
-}
-.log-filters input[type="date"] {
-  width: 115px;
-}
-.log-filters button {
-  font-size: 11px;
-  padding: 3px 6px;
-  color: var(--blue);
+  border: 0;
+  border-radius: var(--island-radius);
+  overflow: hidden;
 }
 .log-table {
   overflow: auto;
@@ -123,8 +93,8 @@
   gap: 9px;
   align-items: center;
   padding-right: 10px;
-  font-size: 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--surface) 30%, transparent);
+  font-size: var(--ui-size);
+
   text-align: left;
 }
 .log-row svg {
@@ -135,6 +105,15 @@
 .commit-files button[aria-pressed="true"] {
   background: var(--active);
 }
+/* Use full-list neighbors so virtualization never rounds an internal join. */
+.log-row[aria-pressed="true"][data-selected-before="true"] {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.log-row[aria-pressed="true"][data-selected-after="true"] {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
 .log-subject {
   flex: 1;
   min-width: 80px;
@@ -143,8 +122,8 @@
   text-overflow: ellipsis;
 }
 .log-row code {
-  color: var(--mauve);
-  font: 11px monospace;
+  color: var(--accent-secondary);
+  font: var(--ui-small) var(--app-font);
   flex-shrink: 0;
 }
 .log-author {
@@ -155,162 +134,50 @@
   color: var(--muted);
 }
 .log-row time {
-  font-size: 10px;
+  font-size: var(--ui-small);
   color: var(--muted);
   white-space: nowrap;
 }
 .log-ref {
-  font-size: 10px;
-  background: var(--surface);
-  color: var(--green);
-  padding: 1px 5px;
-  border-radius: 3px;
+  display: inline-block;
+  max-width: 45%;
   margin-right: 5px;
+  vertical-align: middle;
 }
 .load-log {
   padding: 10px;
   width: 100%;
   justify-content: center;
-  color: var(--blue);
-  font-size: 12px;
+  color: var(--accent);
+  font-size: var(--ui-size);
 }
 .load-log:disabled {
   color: var(--muted);
   cursor: default;
 }
-.log-details {
-  overflow: auto;
-  border-top: var(--edge);
-  font-size: 12px;
-}
-.commit-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 10px;
-  flex-wrap: wrap;
-  color: var(--muted);
-}
-.commit-heading code {
-  color: var(--mauve);
-  font-family: monospace;
-}
-.commit-heading label {
-  margin-left: auto;
-  font-size: 11px;
-}
-.commit-heading select {
-  background: var(--base);
-  color: var(--text);
-  border: 1px solid var(--surface);
-  max-width: 140px;
-  padding: 3px;
-}
-.log-details pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  margin: 0;
-  padding: 4px 12px 12px;
-  font: 12px/1.5 system-ui;
-}
-.commit-files > div {
-  display: flex;
-  align-items: center;
-}
-.commit-files button:first-child {
-  flex: 1;
-  padding: 5px 12px;
-  min-width: 0;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  display: block;
-  text-align: left;
-}
-.commit-files small {
-  color: var(--peach);
-  padding-right: 7px;
-}
-.commit-files button:last-child {
-  padding: 6px 10px;
-  color: var(--blue);
-}
-.log-preview {
-  min-height: 0;
-  min-width: 0;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-}
-.log-preview .diff {
-  grid-template-rows: 42px 31px minmax(0, 1fr);
-}
-.log-preview .diffbar {
-  gap: 5px;
-  padding: 0 8px;
-}
-.log-preview .views {
-  gap: 0;
-}
-.log-preview .views button {
-  padding: 5px;
-}
-.log-preview .source {
-  font-size: 11px;
-}
 .log-empty {
   padding: 20px;
   color: var(--muted);
-  font-size: 12px;
-}
-.log-error {
-  position: absolute;
-  z-index: 2;
-  top: 78px;
-  background: var(--base);
-  color: var(--red);
-  margin: 0;
-  padding: 8px;
-  max-width: 100%;
-  font-size: 12px;
+  font-size: var(--ui-small);
 }
 @media (max-width: 1050px) {
   .git-log {
-    grid-template-columns: 155px minmax(300px, 1fr);
-    grid-template-rows: 40px minmax(0, 1fr) minmax(200px, 42%);
+    --island-layout: stacked-log;
+    grid-template-columns: 220px minmax(300px, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(215px, 44%);
   }
-  .log-toolbar {
-    grid-column: 1/-1;
-  }
+
   .log-branches {
-    grid-row: 2/4;
+    grid-row: 1/3;
   }
-  .log-preview {
+  .log-details {
     grid-column: 2;
   }
-  .log-center {
-    border-bottom: var(--edge);
-  }
+
   .log-author,
   .log-row time {
     display: none;
   }
-}
-.log-filters .empty-date:not(:focus) {
-  color: var(--muted);
-  opacity: 0.7;
-}
-.log-branches .root-heading {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.log-toolbar .pin-compare,
-.log-toolbar .show-version {
-  flex-shrink: 0;
-  font-size: 12px;
-  padding: 4px 8px;
-}
-.log-toolbar button[aria-pressed="true"] {
-  color: var(--blue);
-  background: var(--active);
 }
 .historical-file {
   min-height: 0;
@@ -318,7 +185,7 @@
   grid-template-rows: auto minmax(0, 1fr);
 }
 .historical-file strong {
-  font-size: 13px;
+  font-size: var(--ui-size);
   border-bottom: var(--edge);
   padding: 12px;
   overflow-wrap: anywhere;
@@ -327,7 +194,7 @@
   overflow: auto;
   margin: 0;
   padding: 16px;
-  font: 13px/1.6 monospace;
+  font: var(--ui-size)/1.6 var(--app-font);
   tab-size: 4;
 }
 .branch-tools {
@@ -343,12 +210,11 @@
 }
 .branch-tools select,
 .branch-tools input,
-.log-branches > input {
+.log-branches .log-branch-search {
   background: var(--base);
   color: var(--text);
   border: 1px solid var(--surface);
   padding: 5px;
-  border-radius: 4px;
   max-width: 100%;
 }
 .branch-tools p {
@@ -356,7 +222,7 @@
 }
 .branch-tools [role="alert"],
 .branch-warning {
-  color: var(--peach);
+  color: var(--warning);
 }
 .branch-comparison .real-diff {
   height: 360px;
@@ -364,12 +230,12 @@
 }
 .log-branches button small {
   display: block;
-  font-size: 10px;
+  font-size: var(--ui-small);
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.log-branches > input {
+.log-branches .log-branch-search {
   width: calc(100% - 20px);
   margin: 0 10px 10px;
 }
@@ -390,14 +256,11 @@
   border-color: var(--border);
 }
 .branch-tools h3 {
-  font-size: 15px;
+  font-size: var(--ui-size);
 }
 .branch-tools p {
   margin: 6px 0;
-  font-size: 13px;
-}
-.branch-tools .branch-root {
-  user-select: text;
+  font-size: var(--ui-size);
 }
 .branch-tools button:disabled {
   opacity: 0.5;
@@ -408,9 +271,14 @@
 }
 .branch-comparison > button[aria-pressed="true"] {
   background: var(--active);
-  color: var(--blue);
+  color: var(--accent);
 }
 .branch-comparison .real-diff {
   border: var(--edge);
   margin: 8px 0;
+}
+
+.repository-content:has(> .git-log) {
+  background: transparent;
+  border-radius: 0;
 }

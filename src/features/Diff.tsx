@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { Tooltip } from "../shared/Tooltip";
+import { useDiffDisplay } from "./diffPreferences";
 import { Columns2, Rows2, FileCode2 } from "lucide-react";
 import { stats, type Change } from "./sample";
 function code(line: string) {
@@ -43,7 +44,7 @@ function line(number: number | null, value: string | null, sign: string) {
   );
 }
 export function Diff({ file }: { file: Change }) {
-  const [split, setSplit] = useState(true);
+  const { split, setSplit } = useDiffDisplay();
   let left = file.start,
     right = file.start;
   const { add, del } = stats(file);
@@ -57,17 +58,17 @@ export function Diff({ file }: { file: Change }) {
         <div className="views">
           {[true, false].map((side) => {
             const Icon = side ? Columns2 : Rows2;
-            const name = side ? "Рядом" : "Единый diff";
+            const name = side ? "Side by side" : "Unified diff";
             return (
-              <button
-                key={name}
-                title={name}
-                aria-label={name}
-                aria-pressed={split === side}
-                onClick={() => setSplit(side)}
-              >
-                <Icon size={16} />
-              </button>
+              <Tooltip inline key={name} label={name}>
+                <button
+                  aria-label={name}
+                  aria-pressed={split === side}
+                  onClick={() => setSplit(side)}
+                >
+                  <Icon size={16} />
+                </button>
+              </Tooltip>
             );
           })}
         </div>
@@ -76,17 +77,17 @@ export function Diff({ file }: { file: Change }) {
         {split ? (
           <>
             <span>HEAD</span>
-            <span>Рабочая копия</span>
+            <span>Working copy</span>
           </>
         ) : (
-          <span>HEAD → Рабочая копия</span>
+          <span>HEAD → Working copy</span>
         )}
       </div>
       <div
         className="source"
         key={file.path + split}
         tabIndex={0}
-        aria-label="Различия"
+        aria-label="Diff"
       >
         {file.lines.map((row, i) => {
           const change = typeof row !== "string";

@@ -1,3 +1,4 @@
+import { Tooltip } from "../../shared/Tooltip";
 import { useState } from "react";
 import { ChevronRight, FileCode2, Plus, Settings2 } from "lucide-react";
 import type { Entry, Snapshot } from "../../ipc/repository";
@@ -7,6 +8,7 @@ import "./changelists.css";
 export type Selection =
   "all" | { layer: "staged" | "unstaged"; indices: number[]; patch: string };
 export type Props = {
+  allowCreate?: boolean;
   root: Snapshot;
   tabId: string;
   selectedId?: string;
@@ -45,6 +47,7 @@ function Box({
   );
 }
 export function Changelists({
+  allowCreate = true,
   root,
   selectedId,
   onSelect,
@@ -69,7 +72,7 @@ export function Changelists({
       name.length > 100 ||
       model.lists.some((l) => l.name === name && l.id !== editor?.id)
     ) {
-      setError("Укажите уникальное название до 100 символов.");
+      setError("Enter a unique name of up to 100 characters.");
       return;
     }
     setModel((prev) =>
@@ -110,7 +113,7 @@ export function Changelists({
     return (
       <div className="changelist-row" key={file.id}>
         <Box
-          label={"Включить " + file.path}
+          label={"Include " + file.path}
           checked={selected === "all"}
           partial={partial}
           disabled={disabled || conflict}
@@ -120,7 +123,7 @@ export function Changelists({
           className="file-row"
           disabled={disabled}
           aria-current={file.id === selectedId}
-          title={name}
+          data-hint={name}
           onClick={() => onSelect(file)}
         >
           <FileCode2 size={15} />
@@ -133,7 +136,7 @@ export function Changelists({
         </button>
         {!untracked && model.lists.length > 1 && (
           <select
-            aria-label={"Список для " + file.path}
+            aria-label={"Changelist for " + file.path}
             disabled={disabled}
             value={model.paths[file.path] ?? model.active}
             onChange={(e) =>
@@ -186,28 +189,29 @@ export function Changelists({
               {files.length}
             </small>
             {list?.id === model.active && (
-              <small title="Активный список">●</small>
+              <small data-hint="Active changelist">●</small>
             )}
           </button>
           {list && (
             <>
               <Box
-                label={"Включить список " + title}
+                label={"Include changelist " + title}
                 checked={all}
                 partial={count > 0 && !all}
                 disabled={disabled || !eligible.length}
                 change={(checked) => onToggle(eligible, checked)}
               />
-              <button
-                className="list-settings"
-                title={"Настроить " + title}
-                aria-label={"Настроить " + title}
-                onClick={() =>
-                  setManaging(managing === list.id ? null : list.id)
-                }
-              >
-                <Settings2 size={13} />
-              </button>
+              <Tooltip inline label={"Configure " + title}>
+                <button
+                  className="list-settings"
+                  aria-label={"Configure " + title}
+                  onClick={() =>
+                    setManaging(managing === list.id ? null : list.id)
+                  }
+                >
+                  <Settings2 size={13} />
+                </button>
+              </Tooltip>
             </>
           )}
         </div>
@@ -220,7 +224,7 @@ export function Changelists({
                 setManaging(null);
               }}
             >
-              Сделать активным
+              Set active
             </button>
             <button
               disabled={disabled}
@@ -229,11 +233,11 @@ export function Changelists({
                 setManaging(null);
               }}
             >
-              Переименовать
+              Rename
             </button>
             {list.id !== "default" && (
               <button disabled={disabled} onClick={() => remove(list.id)}>
-                Удалить и перенести в Changes
+                Delete and move files to Changes
               </button>
             )}
           </div>
@@ -244,18 +248,20 @@ export function Changelists({
   }
   return (
     <div className="changelists">
-      <div className="lists-toolbar">
-        <button
-          disabled={disabled || model.lists.length >= 100}
-          onClick={() => {
-            setEditor({ id: null, name: "" });
-            setError("");
-          }}
-        >
-          <Plus size={14} />
-          Новый список
-        </button>
-      </div>
+      {allowCreate && (
+        <div className="lists-toolbar">
+          <button
+            disabled={disabled || model.lists.length >= 100}
+            onClick={() => {
+              setEditor({ id: null, name: "" });
+              setError("");
+            }}
+          >
+            <Plus size={14} />
+            New changelist
+          </button>
+        </div>
+      )}
       {editor && (
         <form
           className="list-editor"
@@ -266,12 +272,12 @@ export function Changelists({
         >
           <input
             autoFocus
-            aria-label="Название списка"
+            aria-label="Changelist name"
             value={editor.name}
             onChange={(e) => setEditor({ ...editor, name: e.target.value })}
             maxLength={100}
           />
-          <button disabled={disabled}>Сохранить</button>
+          <button disabled={disabled}>Save</button>
           <button
             type="button"
             onClick={() => {
@@ -279,7 +285,7 @@ export function Changelists({
               setError("");
             }}
           >
-            Отмена
+            Cancel
           </button>
           {error && <p role="alert">{error}</p>}
         </form>

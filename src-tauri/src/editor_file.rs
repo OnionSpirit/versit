@@ -20,13 +20,13 @@ const LIMIT: usize = 2 * 1024 * 1024;
 fn failure() -> GitError {
     GitError {
         code: "editorFile",
-        message: "Файл недоступен для безопасной правки. Проверьте путь, права и тип файла.",
+        message: "The file cannot be edited safely. Check its path, permissions and type.",
     }
 }
 fn stale() -> GitError {
     GitError {
         code: "staleFile",
-        message: "Файл изменился извне. Перечитайте его и сравните с буфером перед сохранением.",
+        message: "The file changed externally. Reload it and compare it with the buffer before saving.",
     }
 }
 #[derive(Debug, Serialize)]
@@ -134,11 +134,11 @@ fn buffer(open: &Opened) -> Result<Buffer> {
         || meta.uid() != unsafe { libc::geteuid() }
         || !plain_metadata(&open.file)
     {
-        Some("Права или владелец файла не допускают безопасное сохранение.".into())
+        Some("The file permissions or ownership prevent safe saving.".into())
     } else if valid.is_none() {
-        Some("Кодировка или бинарный формат не поддерживаются.".into())
+        Some("Unsupported encoding or binary format.".into())
     } else if mixed {
-        Some("Смешанные окончания строк. Сохранение отключено.".into())
+        Some("Mixed line endings. Saving is disabled.".into())
     } else {
         None
     };

@@ -1,0 +1,89 @@
+.error-stack {
+  position: fixed;
+  inset: auto var(--island-gap) var(--island-gap) auto;
+  width: min(440px, calc(100vw - 2 * var(--island-gap)));
+  max-height: 45vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 18;
+  pointer-events: none;
+  scrollbar-width: thin;
+}
+body:has(#root > .tabs-bar) .error-stack {
+  bottom: calc(var(--tabs-height) + var(--island-gap));
+}
+/* Only the top interaction surface owns visible notifications. */
+body:has(dialog:modal) > .error-stack,
+dialog:has(dialog:modal) > .error-stack,
+.error-stack > div:empty {
+  display: none;
+}
+.error-stack :is(.error-island[role="alert"], .operation-notice) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  margin: var(--island-gap) 0 0;
+  padding: 14px;
+  border-radius: var(--island-radius);
+  border: 1px solid
+    color-mix(in srgb, var(--notice-color, var(--negative)) 52%, var(--frame));
+  background: var(--island-secondary);
+  color: var(--text);
+  font: var(--ui-size)/1.45 var(--app-font);
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  text-align: left;
+}
+.operation-notice {
+  --notice-color: var(--positive);
+}
+.operation-notice[data-kind="progress"] {
+  --notice-color: var(--accent);
+}
+.error-stack :is(.operation-notice, .error-island) > svg {
+  color: var(--notice-color, var(--negative));
+  margin-top: 1px;
+}
+.error-stack button.dismiss-notice {
+  position: relative;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: -4px;
+  color: var(--text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .error-island,
+  .operation-notice {
+    animation: error-rise 180ms ease-out;
+  }
+}
+@keyframes error-rise {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+.notice-countdown {
+  position: absolute;
+  inset: 0;
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke-width: 1.5px;
+}
+.notice-countdown-track {
+  stroke: var(--frame);
+}
+.notice-countdown-progress {
+  stroke: var(--notice-color);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  stroke-linecap: round;
+}

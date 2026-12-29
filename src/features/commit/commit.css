@@ -1,7 +1,8 @@
 .real-commit {
   padding: 12px 14px;
-  border-top: var(--edge);
-  font-size: 12px;
+  background: linear-gradient(var(--surface), var(--surface)) center top /
+    calc(100% - 2 * var(--separator-inset)) 1px no-repeat;
+  font-size: var(--ui-size);
   max-height: 52vh;
   overflow: auto;
   flex-shrink: 0;
@@ -18,7 +19,7 @@
 .commit-target,
 .commit-count {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--ui-small);
   margin: 6px 0;
   overflow-wrap: anywhere;
 }
@@ -28,35 +29,32 @@
   margin: 6px 0;
   cursor: text;
 }
+.commit-and-push,
 .commit-action {
   width: 100%;
   justify-content: center;
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--ui-size);
 }
 .real-commit button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.commit-error,
 .commit-warning {
   margin: 8px 0;
   overflow-wrap: anywhere;
-  font-size: 12px;
-}
-.commit-error {
-  color: var(--red);
+  font-size: var(--ui-small);
 }
 .commit-warning {
-  color: var(--peach);
+  color: var(--warning);
 }
 .commit-success {
-  color: var(--green);
-  font-size: 12px;
+  color: var(--positive);
+  font-size: var(--ui-small);
   overflow-wrap: anywhere;
 }
 .amend-files {
-  font-size: 11px;
+  font-size: var(--ui-size);
 }
 .amend-files ul {
   padding-left: 18px;
@@ -68,7 +66,7 @@
   max-height: 85vh;
 }
 .commit-confirm p {
-  font-size: 12px;
+  font-size: var(--ui-size);
   overflow-wrap: anywhere;
 }
 .commit-confirm ul {
@@ -78,13 +76,46 @@
 .preview-message {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: 13px system-ui;
+  font: var(--ui-size) var(--app-font);
 }
 .commit-patch {
   max-height: 35vh;
   overflow: auto;
   background: var(--mantle);
   padding: 10px;
-  font: 12px/1.6 monospace;
+  font: var(--ui-size)/1.6 var(--app-font);
   white-space: pre;
+}
+.commit-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.commit-buttons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 6px;
+}
+.commit-buttons button {
+  padding: 7px 4px;
+}
+.commit-and-push {
+  background: var(--surface);
+}
+@media (max-height: 650px) {
+  .real-commit {
+    padding: 7px 10px;
+    max-height: 58%;
+  }
+  .real-commit textarea {
+    height: 60px;
+    margin: 2px 0;
+  }
+  .commit-target,
+  .commit-count {
+    margin: 3px 0;
+  }
+  .commit-buttons button {
+    margin-top: 3px;
+  }
 }

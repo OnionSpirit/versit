@@ -1,23 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { ErrorNotice } from "./shared/ErrorNotice";
+import { AppBrand } from "./shared/AppBrand";
+import { useTiles } from "./shared/useTiles";
+import { GlobalSync } from "./features/sync/GlobalSync";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import {
-  GitFork,
-  GitBranch,
-  FolderOpen,
-  FolderGit2,
-  X,
-  ShieldQuestion,
-  ArrowRight,
-  Plus,
-  History,
-  FileClock,
-  ExternalLink,
-  AppWindow,
-} from "lucide-react";
+import { ShieldQuestion } from "lucide-react";
+import { Create } from "./features/create/Create";
+import { Navigation } from "./features/navigation/Navigation";
+import { ProjectMenu } from "./features/navigation/ProjectMenu";
+import { TabsBar } from "./features/navigation/TabsBar";
+import { readWorkspaceLayout, saveWorkspaceLayout } from "./workspaceLayout";
+import { HeaderActionLayout } from "./shared/HeaderActionLayout";
+import { HeaderActions } from "./shared/HeaderActions";
 import { Demo } from "./Demo";
 import { WindowControls } from "./WindowControls";
-import { gitInfo } from "./ipc/git";
 import {
   repositories,
   errorText,
@@ -25,6 +22,12 @@ import {
   type Project,
 } from "./ipc/repository";
 import { TabPanel } from "./TabPanel";
+import {
+  repositoryTab,
+  repositoryViews,
+  isRepositoryTab,
+} from "./repositoryView";
+import { BranchMenu } from "./features/log/BranchMenu";
 import {
   takeState,
   restoreState,
@@ -39,9 +42,10 @@ function Trust({
   decide,
 }: {
   choice: Choice;
-  decide: (trust: boolean) => void;
+  decide: (trust: boolean, remember?: boolean) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [remember, setRemember] = useState(false);
   useEffect(() => {
     ref.current?.showModal();
   }, []);
@@ -49,14 +53,18 @@ function Trust({
     <dialog
       ref={ref}
       aria-labelledby="trust-title"
-      onCancel={() => decide(false)}
+      className="trust-dialog"
+      onCancel={(event) => {
+        event.preventDefault();
+        decide(false);
+      }}
     >
       <ShieldQuestion size={26} />
-      <h2 id="trust-title">Доверяете этому репозиторию?</h2>
+      <h2 id="trust-title">Do you trust this repository?</h2>
       <code>{choice.path}</code>
       {choice.nested.length > 0 && (
         <details open>
-          <summary>Вложенные репозитории ({choice.nested.length})</summary>
+          <summary>Nested repositories ({choice.nested.length})</summary>
           <ul>
             {choice.nested.map((path) => (
               <li key={path}>{path}</li>
@@ -70,18 +78,66 @@ function Trust({
         </p>
       ))}
       <p>
-        Доверие распространяется на все перечисленные рабочие копии. Локальные
-        настройки Git и фильтры могут запускать программы даже при просмотре
-        изменений. При коммите Git также запускает hooks и настроенную подпись.
-        Открывайте только знакомые проекты.
+        Trust applies to every listed working copy. Local Git settings and
+        filters may run programs even when viewing changes. Git can also run
+        hooks and configured signing commands when committing. Open only
+        projects you trust.
       </p>
+      <label className="remember-trust">
+        <input
+          type="checkbox"
+          checked={remember}
+          disabled={choice.warnings.length > 0}
+          onChange={(event) => setRemember(event.target.checked)}
+        />
+        Don't ask again
+      </label>
+      <small>
+        {choice.warnings.length
+          ? "Trust can be saved after all nested repositories are discovered."
+          : "For this folder and its listed nested repositories."}
+      </small>
       <div>
         <button autoFocus onClick={() => decide(false)}>
-          Отмена
+          Cancel
         </button>
-        <button className="primary" onClick={() => decide(true)}>
-          Доверять и открыть
+        <button className="primary" onClick={() => decide(true, remember)}>
+          Trust and open
         </button>
+      </div>
+    </dialog>
+  );
+}
+
+function OpenLocation({
+  choice,
+  decide,
+}: {
+  choice: Choice;
+  decide: (location: "current" | "new" | null) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="open-location"
+      aria-labelledby="open-location-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        decide(null);
+      }}
+    >
+      <h2 id="open-location-title">Where do you want to open this project?</h2>
+      <code>{choice.path}</code>
+      <div className="open-location-options">
+        <button className="primary" autoFocus onClick={() => decide("current")}>
+          Current instance
+        </button>
+        <button onClick={() => decide("new")}>New instance</button>
+        <button onClick={() => decide(null)}>Cancel</button>
       </div>
     </dialog>
   );
@@ -95,30 +151,58 @@ const projectTab = (project: Project): Tab => ({
 });
 
 export function App() {
-  const [info, setInfo] = useState("Проверка Git…");
-  const [demo, setDemo] = useState(false);
+  const [demo, setDemo] = useState(
+    () => import.meta.env.MODE === "demo" && !isTauri(),
+  );
   const [recent, setRecent] = useState<Choice[]>([]);
+  const [creating, setCreating] = useState<"init" | "clone" | null>(null);
   const [pending, setPending] = useState<Choice | null>(null);
+  const [destination, setDestination] = useState<Choice | null>(null);
+  const [branchTarget, setBranchTarget] = useState<{
+    projectId: string;
+    repoId: string;
+    branch: string;
+    id: string;
+  }>();
+  const navigation = useTiles<"navigation">();
+  const navigationOpen = navigation.active === "navigation";
+  const [retained, setRetained] = useState<string[]>([]);
+  const retain = useCallback((id: string, keep: boolean) => {
+    setRetained((old) =>
+      keep ? [...old, id] : old.filter((item) => item !== id),
+    );
+  }, []);
   const [projects, setProjects] = useState<Record<string, Project>>({});
   const [tabs, setTabs] = useState<Tab[]>([]);
+  const [areas, setAreas] = useState<
+    Record<string, "changes" | "stash" | "log" | "sync">
+  >({});
   const [active, setActive] = useState("");
   const [out, setOut] = useState<string[]>([]);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const tab = tabs.find((t) => t.id === active && !out.includes(t.id));
   const project = tab && projects[tab.projectId];
-  const repo = project?.roots[0];
+  const projectTabs = tabs.filter((item) => item.kind === "project");
+  const headerProject = project ?? projects[projectTabs[0]?.projectId];
+  const changesTab =
+    headerProject &&
+    projectTabs.find((item) => item.projectId === headerProject.repoId);
+  const area = areas[headerProject?.repoId ?? ""] ?? "changes";
+  const repo = headerProject?.roots[0];
   const fail = (e: unknown) => setError(errorText(e));
-  const [menu, setMenu] = useState(false);
-  const actions = useRef({ open, returned });
-  actions.current = { open, returned };
+  const lastActive = useRef<Record<string, string>>({});
+  const revisions = useRef<Record<string, number>>({});
+  const closingProjects = useRef(new Set<string>());
+  const stoppedDetached = useRef(new Set<string>());
+  const actions = useRef({ open, returned, incoming });
+  actions.current = { open, returned, incoming };
   useEffect(() => {
-    void gitInfo().then(setInfo);
     void repositories
       .list()
-      .then(({ recent, startup }) => {
+      .then(async ({ recent, startup }) => {
         setRecent(recent);
-        setPending(startup);
+        if (startup) await routeChoice(startup, false);
       })
       .catch(fail)
       .finally(() => setBusy(false));
@@ -127,15 +211,7 @@ export function App() {
       listen<string>("branches-changed", ({ payload }) => {
         void repositories
           .snapshot(payload)
-          .then((project) => {
-            setProjects((prev) =>
-              prev[payload] &&
-              (prev[payload].branchRevision ?? 0) <=
-                (project.branchRevision ?? 0)
-                ? { ...prev, [payload]: project }
-                : prev,
-            );
-          })
+          .then((project) => actions.current.incoming(project))
           .catch(fail);
       }),
       listen<Floating>("tab-returned", (event) =>
@@ -149,20 +225,125 @@ export function App() {
       );
   }, []);
   useEffect(() => {
+    if (tab) lastActive.current[tab.projectId] = tab.id;
     document
       .querySelector(".project-tab.active")
       ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [active]);
-  function update(project: Project) {
-    setProjects((prev) =>
-      (prev[project.repoId]?.branchRevision ?? 0) >
-      (project.branchRevision ?? 0)
-        ? prev
-        : { ...prev, [project.repoId]: project },
+  useEffect(() => {
+    for (const item of Object.values(projects)) {
+      if (
+        !closingProjects.current.has(item.repoId) &&
+        tabs.some(
+          (entry) =>
+            entry.projectId === item.repoId && entry.kind === "project",
+        )
+      )
+        saveWorkspaceLayout(item, tabs, out);
+    }
+  }, [projects, tabs, out]);
+  function incoming(project: Project) {
+    if (revisions.current[project.repoId] !== undefined) update(project);
+  }
+  function update(project: Project, opening = false) {
+    if (closingProjects.current.has(project.repoId)) return;
+    const revision = project.branchRevision ?? 0;
+    if ((revisions.current[project.repoId] ?? 0) > revision) return;
+    const wasOpen = revisions.current[project.repoId] !== undefined;
+    if (!wasOpen && !opening) return;
+    revisions.current[project.repoId] = revision;
+    setProjects((prev) => ({ ...prev, [project.repoId]: project }));
+    if (!wasOpen || !project.repositories) return;
+    const views = repositoryViews(project, out);
+    const tracked = new Set(
+      project.roots
+        .filter((root) => views.get(root.repoId)?.snapshot)
+        .map((root) => root.repoId),
     );
+    const removed = tabs
+      .filter(
+        (item) =>
+          item.projectId === project.repoId &&
+          item.repoId &&
+          !tracked.has(item.repoId),
+      )
+      .map((item) => item.id);
+    if (removed.length) {
+      for (const item of tabs)
+        if (
+          isRepositoryTab(item) &&
+          removed.includes(item.id) &&
+          out.includes(item.id)
+        )
+          stoppedDetached.current.add(item.repoId);
+      setOut((prev) => prev.filter((id) => !removed.includes(id)));
+      setActive((prev) =>
+        removed.includes(prev) ? projectTab(project).id : prev,
+      );
+    }
+    setTabs((previous) => {
+      const remaining = previous.filter(
+        (item) =>
+          item.projectId !== project.repoId ||
+          !item.repoId ||
+          tracked.has(item.repoId),
+      );
+      const additions = project.roots
+        .filter((root) => tracked.has(root.repoId))
+        .map((root) => repositoryTab(project, root))
+        .filter((item) => !remaining.some((entry) => entry.id === item.id));
+      return additions.length || remaining.length !== previous.length
+        ? [...additions, ...remaining]
+        : previous;
+    });
+  }
+  async function changeTracking(
+    project: Project,
+    ids: string[],
+    tracked: boolean,
+    restoreDetached: string[] = [],
+  ) {
+    const revision =
+      revisions.current[project.repoId] ?? project.branchRevision;
+    if (revision === undefined)
+      throw Error("Refresh the project before changing tracking.");
+    setBusy(true);
+    try {
+      const next = await repositories.setTracking(
+        project.repoId,
+        ids,
+        tracked,
+        revision,
+      );
+      update(next);
+      if (tracked)
+        for (const repoId of ids) {
+          const snapshot = next.roots.find((root) => root.repoId === repoId);
+          if (
+            !snapshot ||
+            (revisions.current[next.repoId] ?? 0) > (next.branchRevision ?? 0)
+          )
+            return;
+          const restored = repositoryTab(next, snapshot);
+          const wasDetached = stoppedDetached.current.delete(repoId);
+          if (wasDetached && restoreDetached.includes(repoId)) {
+            try {
+              await invoke("detach_tab", {
+                entry: { tab: restored, state: takeState(restored.id) },
+              });
+              setOut((previous) => [...previous, restored.id]);
+            } catch (e) {
+              setActive(restored.id);
+              fail(e);
+            }
+          } else setActive(restored.id);
+        }
+    } finally {
+      setBusy(false);
+    }
   }
   function open(next: Tab) {
-    const editing = !!document.querySelector(".file-editor[open]");
+    const editing = !!document.querySelector("dialog[open]");
     const match = tabs.find(
       (other) =>
         other.projectId === next.projectId &&
@@ -175,21 +356,51 @@ export function App() {
       void invoke("focus_tab", { id: match.id }).catch(fail);
       return;
     }
-    if (!match) setTabs((prev) => [...prev, next]);
+    if (!match) setTabs((prev) => [next, ...prev]);
     if (!editing) setActive(match?.id ?? next.id);
     setError("");
   }
   function returned({ tab, state }: Floating) {
-    if (!tabs.some((t) => t.id === tab.id)) return;
+    if (
+      closingProjects.current.has(tab.projectId) ||
+      !tabs.some((t) => t.id === tab.id)
+    )
+      return;
     restoreState({ tab, state });
+    setTabs((previous) => {
+      const returning = previous.find((item) => item.id === tab.id);
+      return returning
+        ? [returning, ...previous.filter((item) => item.id !== tab.id)]
+        : previous;
+    });
     setOut((prev) => prev.filter((id) => id !== tab.id));
-    if (!document.querySelector(".file-editor[open]")) setActive(tab.id);
-    void repositories.snapshot(tab.projectId).then(update).catch(fail);
+    if (!document.querySelector("dialog[open]")) setActive(tab.id);
+    void repositories
+      .snapshot(tab.projectId)
+      .then((next) => {
+        if (
+          tab.repoId &&
+          tab.id === "repo-" + tab.repoId &&
+          next.repositories?.some(
+            (item) => item.repoId === tab.repoId && !item.tracked,
+          )
+        )
+          stoppedDetached.current.add(tab.repoId);
+        incoming(next);
+      })
+      .catch(fail);
   }
   function fallback(removed: string[]) {
-    return (
-      tabs.find((t) => !out.includes(t.id) && !removed.includes(t.id))?.id ?? ""
+    const candidates = tabs.filter(
+      (item) => !out.includes(item.id) && !removed.includes(item.id),
     );
+    const project = candidates.find((item) => item.kind === "project");
+    const previous =
+      project &&
+      candidates.find(
+        (item) => item.id === lastActive.current[project.projectId],
+      );
+    return previous?.id ?? project?.id ?? candidates[0]?.id ?? "";
   }
   async function detach(target: Tab) {
     setBusy(true);
@@ -207,29 +418,116 @@ export function App() {
       setBusy(false);
     }
   }
-  async function choose(id: string | null) {
-    setMenu(false);
+  async function refreshRecent() {
+    try {
+      setRecent((await repositories.list()).recent);
+    } catch (e) {
+      fail(e);
+    }
+  }
+  async function revokeTrust(id: string) {
     setBusy(true);
     setError("");
     try {
-      setPending(await repositories.choose(id));
+      await repositories.revokeTrust(id);
+      await refreshRecent();
     } catch (e) {
       fail(e);
     } finally {
       setBusy(false);
     }
   }
-  async function decide(trust: boolean) {
-    if (!pending) return;
-    setPending(null);
-    if (!trust) return;
+  async function choose(id: string | null) {
     setBusy(true);
     setError("");
     try {
-      const project = await repositories.open(pending.id);
-      update(project);
-      open(projectTab(project));
-      setRecent((await repositories.list()).recent);
+      const item = recent.find((entry) => entry.id === id);
+      const existing = item?.openProjectId
+        ? projects[item.openProjectId]
+        : undefined;
+      if (existing) {
+        const last = tabs.find(
+          (entry) => entry.id === lastActive.current[existing.repoId],
+        );
+        const selected = last ?? projectTab(existing);
+        if (out.includes(selected.id))
+          await invoke("focus_tab", { id: selected.id });
+        else setActive(selected.id);
+        navigation.close("navigation");
+        return;
+      }
+      const choice = await repositories.choose(id);
+      if (choice) await routeChoice(choice, projectTabs.length > 0);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function routeChoice(choice: Choice, askLocation: boolean) {
+    if (askLocation) setDestination(choice);
+    else if (choice.trusted) await openCandidate(choice, false, false);
+    else setPending(choice);
+  }
+  async function chooseLocation(location: "current" | "new" | null) {
+    const choice = destination;
+    setDestination(null);
+    if (!choice || !location) return;
+    if (location === "current") {
+      await routeChoice(choice, false);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await repositories.openNew(choice.id);
+      navigation.close("navigation");
+      await refreshRecent();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function decide(trust: boolean, remember = false) {
+    const choice = pending;
+    setPending(null);
+    if (choice && trust) await openCandidate(choice, remember, true);
+  }
+  async function openCandidate(
+    choice: Choice,
+    remember: boolean,
+    confirmed: boolean,
+  ) {
+    setBusy(true);
+    setError("");
+    try {
+      const project = await repositories.open(choice.id, remember, confirmed);
+      const wasOpen = revisions.current[project.repoId] !== undefined;
+      const layout = wasOpen ? undefined : readWorkspaceLayout(project);
+      update(project, true);
+      const changes = projectTab(project);
+      setAreas((previous) => ({ ...previous, [project.repoId]: "changes" }));
+      if (layout) {
+        setTabs((previous) => [...layout.tabs, ...previous, changes]);
+        for (const id of layout.detached) {
+          const entry = layout.tabs.find((item) => item.id === id);
+          if (!entry) continue;
+          try {
+            await invoke("detach_tab", { entry: { tab: entry, state: {} } });
+            setOut((previous) => [...previous, id]);
+          } catch (e) {
+            fail(e);
+          }
+        }
+      }
+      if (out.includes(changes.id)) {
+        await invoke("focus_tab", { id: changes.id });
+      } else {
+        setActive(changes.id);
+      }
+      navigation.close("navigation");
+      await refreshRecent();
     } catch (e) {
       fail(e);
     } finally {
@@ -237,6 +535,15 @@ export function App() {
     }
   }
   async function close(target: Tab) {
+    const owner = projects[target.projectId];
+    if (isRepositoryTab(target) && owner?.repositories) {
+      try {
+        await changeTracking(owner, [target.repoId], false);
+      } catch (e) {
+        fail(e);
+      }
+      return;
+    }
     const group = target.kind === "project";
     const ids = tabs
       .filter((t) =>
@@ -246,9 +553,11 @@ export function App() {
     setBusy(true);
     try {
       if (group) {
-        if (ids.some((id) => out.includes(id)))
-          await invoke("dock_project", { projectId: target.projectId });
+        closingProjects.current.add(target.projectId);
+        await invoke("dock_project", { projectId: target.projectId });
         await repositories.close(target.projectId);
+        delete lastActive.current[target.projectId];
+        delete revisions.current[target.projectId];
         setProjects((prev) => {
           const next = { ...prev };
           delete next[target.projectId];
@@ -263,6 +572,7 @@ export function App() {
     } catch (e) {
       fail(e);
     } finally {
+      closingProjects.current.delete(target.projectId);
       setBusy(false);
     }
   }
@@ -270,211 +580,217 @@ export function App() {
   return (
     <>
       <header data-tauri-drag-region className="live-header">
-        <div className="brand">
-          <GitFork size={23} strokeWidth={2.6} />
-          Versit
-        </div>
-        {isTauri() && (
-          <button
-            className="add-project"
-            disabled={busy}
-            onClick={() => choose(null)}
-            title="Открыть проект"
-            aria-label="Открыть проект"
-          >
-            <FolderOpen size={16} />
-            <span>Открыть</span>
-          </button>
-        )}
-        {tabs.length > 0 && recent.length > 0 && (
-          <div className="recent-menu">
-            <button
-              disabled={busy}
-              aria-expanded={menu}
-              onClick={() => setMenu(!menu)}
-            >
-              Недавние
-            </button>
-            {menu && (
-              <>
-                <div className="dismiss-menu" onClick={() => setMenu(false)} />
-                <div
-                  className="recent-list"
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") setMenu(false);
-                  }}
-                >
-                  {recent.map((item) => (
-                    <button key={item.id} onClick={() => choose(item.id)}>
-                      {item.path}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-        {repo && (
-          <div className="branch" title={repo.branch}>
-            <GitBranch size={16} />
-            <span>{repo.branch}</span>
-          </div>
-        )}
-        <WindowControls />
-      </header>
-      {tabs.length > 0 && (
-        <div className="tab-strip" aria-label="Вкладки проектов">
-          {tabs.map((t) => {
-            const detached = out.includes(t.id);
-            const Icon = detached
-              ? AppWindow
-              : t.kind === "project"
-                ? FolderGit2
-                : t.kind === "file"
-                  ? FileClock
-                  : History;
-            const label =
-              t.kind === "project" ? "Закрыть проект" : "Закрыть вкладку";
-            return (
-              <div
-                key={t.id}
-                className={
-                  "project-tab " +
-                  (detached ? "away" : t.id === active ? "active" : "")
+        <AppBrand />
+        <HeaderActionLayout>
+          {headerProject && changesTab && (
+            <>
+              <ProjectMenu
+                title={changesTab.title}
+                currentId={headerProject.repoId}
+                currentPath={repo?.path}
+                recent={recent}
+                busy={busy}
+                choose={(id) => void choose(id)}
+                navigate={() => navigation.open("navigation")}
+                closeProject={() => void close(changesTab)}
+                onOpen={() => void refreshRecent()}
+              />
+              <BranchMenu
+                key={headerProject.repoId}
+                project={headerProject}
+                update={update}
+                disabled={busy}
+                onTracking={(repoIds, tracked, restoreDetached) =>
+                  changeTracking(
+                    headerProject,
+                    repoIds,
+                    tracked,
+                    restoreDetached,
+                  )
                 }
-              >
-                <button
-                  className="activate-tab"
-                  title={
-                    (detached ? "Перейти к окну · " : "") +
-                    (projects[t.projectId]?.roots[0].path ?? "") +
-                    (t.path ? " · " + t.path : "")
-                  }
-                  aria-pressed={t.id === tab?.id}
-                  onClick={() => open(t)}
-                >
-                  <Icon size={15} />
-                  <span>{t.title}</span>
-                </button>
-                {!detached && (
-                  <>
-                    <button
-                      className="detach"
-                      disabled={busy}
-                      title="Вынести в отдельное окно"
-                      aria-label={"Вынести " + t.title}
-                      onClick={() => detach(t)}
-                    >
-                      <ExternalLink size={13} />
-                    </button>
-                    <button
-                      className={
-                        t.kind === "project" ? "close-repo" : "close-tab"
-                      }
-                      disabled={busy}
-                      title={label}
-                      aria-label={label + " " + t.title}
-                      onClick={() => close(t)}
-                    >
-                      <X size={14} />
-                    </button>
-                  </>
-                )}
-              </div>
-            );
-          })}
-          <button
-            className="new-tab"
-            title="Открыть проект"
-            aria-label="Новый проект"
-            disabled={busy}
-            onClick={() => choose(null)}
-          >
-            <Plus size={16} />
-          </button>
-        </div>
+              />
+              <HeaderActions
+                selected={tab?.kind === "project" ? area : undefined}
+                onSelect={(id) => {
+                  if (id !== "log") setBranchTarget(undefined);
+                  setAreas((previous) => ({
+                    ...previous,
+                    [headerProject.repoId]: id,
+                  }));
+                  open(changesTab);
+                }}
+              />
+            </>
+          )}
+          <WindowControls />
+        </HeaderActionLayout>
+      </header>
+      {error && project && tab && !navigationOpen && (
+        <ErrorNotice message={error} onDismiss={() => setError("")} />
+      )}
+      {tabs.length > 0 && (
+        <TabsBar
+          tabs={tabs.filter((item) => item.kind !== "project")}
+          active={active}
+          detached={out}
+          busy={busy}
+          branchFor={(item) =>
+            projects[item.projectId]?.roots.find(
+              (root) => root.repoId === item.repoId,
+            )?.branch ?? undefined
+          }
+          pathFor={(item) =>
+            (projects[item.projectId]?.roots.find(
+              (root) => root.repoId === item.repoId,
+            )?.path ?? "") + (item.path ? " · " + item.path : "")
+          }
+          canClose={(item) =>
+            !(isRepositoryTab(item) && item.projectId === item.repoId)
+          }
+          onOpen={open}
+          onClose={(item) => void close(item)}
+          onDetach={(item) => void detach(item)}
+          onReorder={(ids) =>
+            setTabs((previous) => {
+              const order = ids
+                .map((id) => previous.find((item) => item.id === id))
+                .filter((item): item is Tab => !!item);
+              let index = 0;
+              return previous.map((item) =>
+                ids.includes(item.id) ? order[index++] : item,
+              );
+            })
+          }
+        />
       )}
       {project && tab ? (
-        <div className="tab-body">
-          <TabPanel
-            key={tab.id}
-            project={project}
-            tab={tab}
-            update={update}
-            paused={busy || !!pending}
-            open={open}
-            warning={error}
-            clearWarning={() => setError("")}
-          />
+        <div className="window-workspace tab-body">
+          {projectTabs.map(
+            (item) =>
+              projects[item.projectId] && (
+                <GlobalSync
+                  key={item.projectId}
+                  project={projects[item.projectId]}
+                  update={update}
+                  disabled={
+                    busy ||
+                    !!pending ||
+                    !!creating ||
+                    !!destination ||
+                    navigationOpen
+                  }
+                  inactive={item.id !== tab.id || area !== "sync"}
+                />
+              ),
+          )}
+          {[
+            tab,
+            ...tabs.filter(
+              (item) =>
+                item.id !== tab.id &&
+                retained.includes(item.id) &&
+                !out.includes(item.id) &&
+                projects[item.projectId]?.roots.some(
+                  (root) => root.repoId === item.repoId,
+                ),
+            ),
+          ].map((item) => (
+            <TabPanel
+              key={item.id}
+              retain={retain}
+              inactive={item.id !== tab.id}
+              area={area}
+              branchTarget={
+                branchTarget?.projectId === project.repoId
+                  ? branchTarget
+                  : undefined
+              }
+              project={projects[item.projectId]}
+              tab={item}
+              update={update}
+              paused={
+                busy ||
+                !!pending ||
+                !!creating ||
+                !!destination ||
+                navigationOpen
+              }
+              open={open}
+            />
+          ))}
         </div>
       ) : (
-        <section className={"welcome " + (tabs.length ? "with-tabs" : "")}>
-          <div>
-            <FolderGit2 size={40} strokeWidth={1.6} />
-            <h1>
-              {tabs.length
-                ? "Вкладки в отдельных окнах"
-                : "Открыть репозиторий"}
-            </h1>
-            <p>
-              {tabs.length
-                ? "Выберите вкладку сверху, чтобы перейти к её окну."
-                : "Выберите корневую папку локальной рабочей копии Git."}
-            </p>
-            {isTauri() ? (
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() => choose(null)}
-              >
-                <FolderOpen size={17} />
-                {busy ? "Загрузка…" : "Выбрать папку"}
-              </button>
-            ) : (
-              <p>Для локальных файлов запустите Versit через pnpm tauri dev.</p>
-            )}
-            {error && <p role="alert">{error}</p>}
-            {recent.length > 0 && (
-              <section className="recent">
-                <h2>Недавние</h2>
-                {recent.map((item) => (
-                  <button
-                    key={item.id}
-                    disabled={busy}
-                    onClick={() => choose(item.id)}
-                  >
-                    <FolderGit2 size={17} />
-                    <span>{item.path}</span>
-                    <ArrowRight size={16} />
-                  </button>
-                ))}
-              </section>
-            )}
-            {!tabs.length && (
-              <button
-                className="show-demo"
-                disabled={busy}
-                onClick={() => setDemo(true)}
-              >
-                Посмотреть демо <ArrowRight size={14} />
-              </button>
-            )}
-          </div>
-        </section>
+        <Navigation
+          mode="screen"
+          recent={recent}
+          busy={busy}
+          error={error}
+          dismissError={() => setError("")}
+          localAvailable={isTauri()}
+          choose={(id) => void choose(id)}
+          onRevokeTrust={(id) => void revokeTrust(id)}
+          create={setCreating}
+          demo={tabs.length ? undefined : () => setDemo(true)}
+          currentProject={headerProject ? changesTab?.title : undefined}
+        />
       )}
-      <footer>
-        <span>{info}</span>
-        {repo && (
-          <span className="root-path" title={repo.path}>
-            {repo.path}
-          </span>
-        )}
-        {tab && tab.kind !== "project" && error && (
-          <span role="alert">{error}</span>
-        )}
-        <span>Локальный Git</span>
-      </footer>
-      {pending && <Trust choice={pending} decide={decide} />}
+      {navigationOpen && (
+        <Navigation
+          mode="tile"
+          project={headerProject}
+          onBranch={(repoId, branch) => {
+            if (
+              !changesTab ||
+              !headerProject?.roots.some((root) => root.repoId === repoId)
+            )
+              return;
+            navigation.close("navigation");
+            setBranchTarget({
+              repoId,
+              branch,
+              id: crypto.randomUUID(),
+              projectId: changesTab.projectId,
+            });
+            setAreas((previous) => ({
+              ...previous,
+              [changesTab.projectId]: "log",
+            }));
+            setActive(changesTab.id);
+          }}
+          recent={recent}
+          busy={busy || !!destination || !!pending || !!creating}
+          error={error}
+          dismissError={() => setError("")}
+          localAvailable={isTauri()}
+          choose={(id) => void choose(id)}
+          onRevokeTrust={(id) => void revokeTrust(id)}
+          create={setCreating}
+          close={() => navigation.close("navigation")}
+          currentProject={changesTab?.title}
+        />
+      )}
+      {creating && (
+        <Create
+          initial={creating}
+          close={() => setCreating(null)}
+          created={(choice) => {
+            setCreating(null);
+            void routeChoice(choice, projectTabs.length > 0);
+          }}
+        />
+      )}
+      {destination && (
+        <OpenLocation
+          choice={destination}
+          decide={(location) => void chooseLocation(location)}
+        />
+      )}
+      {pending && (
+        <Trust
+          choice={pending}
+          decide={(trust, remember) => void decide(trust, remember)}
+        />
+      )}
     </>
   );
 }

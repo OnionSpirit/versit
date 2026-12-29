@@ -1,0 +1,35 @@
+name: Windows preview
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Test Windows file handling and Git for Windows
+        run: cargo test --locked -p versit-git-cli --test windows_file --test windows_preview
+      - name: Build the native MSVC application
+        run: pnpm tauri build --no-bundle
+      - name: Test discovery, repository identity and grouped tracking
+        run: cargo test --release --locked -p versit --features tauri/custom-protocol repository::
+      - name: Check that the application opens a window
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath target/release/versit.exe -PassThru
+          try {
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "Versit exited during startup" }
+              if ($app.MainWindowHandle -ne 0) { break }
+            }
+            if ($app.MainWindowHandle -eq 0) { throw "Versit did not open a window" }
+          } finally {
+            if (!$app.HasExited) { $app.Kill($true) }
+          }

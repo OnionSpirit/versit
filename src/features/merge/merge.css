@@ -1,9 +1,6 @@
 .merge-dialog {
-  width: min(950px, 94vw);
-  max-height: 92vh;
-  padding: 18px;
   overflow: auto;
-  font-size: 13px;
+  font-size: var(--ui-size);
 }
 .merge-dialog header,
 .merge-actions,
@@ -47,12 +44,12 @@
   opacity: 0.5;
 }
 .merge-dialog [role="alertdialog"] {
-  border: 1px solid var(--peach);
+  border: 1px solid var(--warning);
   padding: 12px;
   margin-top: 16px;
 }
 .merge-dialog [role="alert"] {
-  color: var(--red);
+  color: var(--negative);
 }
 .merge-dialog button {
   margin-right: 6px;

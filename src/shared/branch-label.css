@@ -1,0 +1,26 @@
+.repository-branch-icon {
+  position: relative;
+  flex: none;
+  color: var(--frame);
+  pointer-events: none;
+}
+
+/* Checkout and the active history filter are independent states. */
+.branch-source-list button.menu-row[aria-current="true"],
+.branch-source-list [aria-current="true"] > .branch-label,
+option.branch-option[aria-current="true"],
+select:not(.sync-source):has(.branch-option[aria-current="true"]:checked),
+.transfer-select
+  > select:has(.branch-option[aria-current="true"]:checked)
+  + span {
+  color: var(--positive);
+  opacity: 1;
+  font-weight: 600;
+}
+.branch-source-list
+  button.menu-row[aria-current="true"]:not(
+    [aria-pressed="true"],
+    :enabled:hover
+  ) {
+  background: color-mix(in srgb, var(--positive) 10%, transparent);
+}

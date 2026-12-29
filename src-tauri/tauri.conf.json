@@ -18,6 +18,7 @@
         "height": 760,
         "minWidth": 780,
         "minHeight": 530,
+        "focus": true,
         "decorations": false
       }
     ],
@@ -25,7 +26,8 @@
       "capabilities": [
         "main",
         "chrome",
-        "floating"
+        "floating",
+        "diff"
       ],
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-src 'none'",
       "devCsp": "default-src 'self'; connect-src ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-src 'none'"

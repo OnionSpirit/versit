@@ -1,0 +1,348 @@
+dialog.transfer-dialog {
+  width: min(1080px, 94vw);
+  height: min(680px, 88vh);
+  padding: 12px;
+  font-size: var(--ui-size);
+}
+dialog.transfer-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.transfer-meta svg {
+  flex: none;
+}
+.transfer-actions > span {
+  color: var(--muted);
+}
+.transfer-dialog button:disabled:not(.show-diff) {
+  opacity: 0.5;
+  cursor: default;
+}
+.transfer-dialog .force-confirm button {
+  padding: 8px 12px;
+}
+.transfer-layout {
+  display: grid;
+  min-width: 0;
+  gap: var(--island-gap);
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.transfer-dialog .transfer-layout {
+  flex: 1;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  min-height: 318px;
+  padding: var(--island-gap);
+  border-radius: var(--island-radius);
+  background: var(--workspace);
+}
+.transfer-layout .transfer-left,
+.transfer-layout .transfer-main {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--island-radius);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.transfer-left {
+  background: var(--island-secondary);
+}
+.transfer-layout .outgoing-graph,
+.transfer-main .outgoing-tree {
+  flex: 1;
+  min-height: 170px;
+}
+.transfer-layout .outgoing-heading {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.transfer-layout .outgoing-graph {
+  background: transparent;
+}
+.transfer-layout .transfer-main {
+  gap: var(--island-gap);
+  background: transparent;
+}
+.transfer-target {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+  gap: 7px;
+  padding: 10px 12px;
+  background: var(--island-secondary);
+  border-radius: var(--island-radius);
+  color: var(--muted);
+  font-size: var(--ui-small);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+  overflow: clip;
+}
+.transfer-fields {
+  display: flex;
+  gap: 7px;
+  align-items: flex-end;
+}
+.transfer-fields > svg {
+  margin-bottom: 8px;
+  flex: none;
+}
+.transfer-fields label {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 0;
+}
+.transfer-target :is(select, input),
+.transfer-current {
+  height: 34px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  background: var(--workspace);
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: var(--radius-medium);
+  padding: 0 9px;
+  text-overflow: ellipsis;
+  font-size: var(--ui-size);
+  line-height: 20px;
+}
+.transfer-target select {
+  appearance: none;
+  padding-right: 27px;
+  overflow: hidden;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 13px
+      center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 8px
+      center / 5px 5px no-repeat,
+    var(--workspace);
+}
+.transfer-target input {
+  cursor: text;
+}
+.transfer-target :is(select, input):hover:enabled {
+  border-color: var(--frame);
+}
+.transfer-current {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  background: transparent;
+}
+.transfer-meta,
+.transfer-meta > span,
+.transfer-summary,
+.transfer-summary > span,
+.transfer-actions,
+.pull-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.transfer-meta,
+.transfer-summary {
+  column-gap: 14px;
+}
+.transfer-meta .transfer-remote {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 0 1 232px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.transfer-meta .sync-remote {
+  height: 30px;
+}
+.transfer-select > span {
+  display: none;
+}
+/* WebKit clips native select values mid-glyph. Keep the native control for
+   keyboard and popup handling and lay out its closed caption as normal text. */
+.transfer-target .transfer-select {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.transfer-target .transfer-select select {
+  display: block;
+  color: transparent;
+}
+.transfer-target .transfer-select option:not([aria-current="true"]) {
+  color: var(--text);
+  background: var(--workspace);
+}
+.transfer-target .transfer-select > span {
+  display: block;
+  position: absolute;
+  inset: 50% 27px auto 10px;
+  transform: translateY(-50%);
+  font-size: var(--ui-size);
+  color: var(--text);
+  line-height: 20px;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.transfer-summary .transfer-revision {
+  flex: none;
+}
+.transfer-url {
+  flex: 1;
+}
+.transfer-meta code,
+.transfer-summary code {
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: inherit;
+}
+.transfer-summary {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+.transfer-summary .transfer-range {
+  flex: 1 0 min(100%, 165px);
+}
+.transfer-range code {
+  max-width: min(47%, 12ch);
+}
+.transfer-warning {
+  color: var(--negative);
+}
+.transfer-verified {
+  color: var(--positive);
+}
+.transfer-left > .transfer-target,
+.transfer-left .batch-repositories {
+  position: relative;
+  padding-bottom: 11px;
+}
+.transfer-left > .transfer-target::after,
+.transfer-left .batch-repositories::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  inset-inline: var(--separator-inset);
+  background: var(--frame);
+  height: 1px;
+  opacity: 0.55;
+}
+.pull-options {
+  align-items: flex-end;
+  gap: 12px;
+}
+.pull-options label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 0 0 min(190px, 47%);
+}
+.pull-options span {
+  flex: 1;
+}
+.transfer-actions {
+  flex: none;
+  padding: 0 4px;
+  gap: 10px;
+}
+.transfer-actions > :first-child {
+  margin-right: auto;
+}
+.transfer-actions > span {
+  font-size: var(--ui-small);
+}
+.transfer-actions button,
+.transfer-dialog .sync-cancel {
+  padding: 8px 16px;
+  justify-content: center;
+  min-width: 88px;
+}
+.transfer-actions .cancel-transfer-dialog {
+  background: var(--mantle);
+}
+.transfer-actions .cancel-transfer-dialog:hover {
+  background: var(--surface);
+}
+.transfer-dialog .sync-progress {
+  justify-content: flex-end;
+}
+.transfer-dialog .sync-progress progress {
+  flex: 1;
+}
+.batch-body.transfer-layout {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.45fr);
+  gap: var(--island-gap);
+}
+.transfer-layout > aside.transfer-left {
+  background: var(--island-secondary);
+  padding: 0;
+}
+.transfer-left .batch-repositories {
+  flex: none;
+  padding: 12px;
+  max-height: 44%;
+  min-height: 90px;
+}
+.transfer-left .batch-repositories h3 {
+  margin-bottom: 6px;
+}
+.transfer-left .batch-row button {
+  padding: 6px 10px;
+}
+.inspect-push {
+  color: var(--accent);
+  font-weight: 600;
+  padding: 4px 8px;
+  flex: none;
+  margin-left: auto;
+}
+.inspect-push:disabled {
+  opacity: 0.6;
+}
+@container (max-width: 360px) {
+  .transfer-fields {
+    flex-wrap: wrap;
+  }
+  .transfer-fields > svg {
+    display: none;
+  }
+  .transfer-fields .transfer-local {
+    flex-basis: 100%;
+  }
+  .transfer-meta,
+  .pull-options {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .transfer-url {
+    flex-basis: 100%;
+  }
+  .pull-options label {
+    flex-basis: 100%;
+  }
+}
+@media (max-height: 600px) {
+  .transfer-layout .transfer-target {
+    padding-block: 6px;
+    gap: 4px;
+  }
+  .transfer-fields label {
+    gap: 1px;
+  }
+  .inspect-push {
+    padding-block: 2px;
+  }
+}

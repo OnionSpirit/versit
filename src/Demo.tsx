@@ -1,6 +1,6 @@
+import { AppBrand } from "./shared/AppBrand";
 import { useEffect, useState } from "react";
 import {
-  GitFork,
   GitBranch,
   GitCommitHorizontal,
   FileCode2,
@@ -19,7 +19,7 @@ import { Diff } from "./features/Diff";
 function HistoryView() {
   return (
     <section className="history">
-      <h2>История</h2>
+      <h2>History</h2>
       {history.map(([id, msg, author, date]) => (
         <div key={id}>
           <GitCommitHorizontal size={18} />
@@ -33,7 +33,7 @@ function HistoryView() {
   );
 }
 export function Demo({ exit }: { exit: () => void }) {
-  const [info, setInfo] = useState("Проверка Git…");
+  const [info, setInfo] = useState("Checking Git…");
   useEffect(() => {
     void gitInfo().then(setInfo);
   }, []);
@@ -47,10 +47,7 @@ export function Demo({ exit }: { exit: () => void }) {
   return (
     <>
       <header data-tauri-drag-region>
-        <div className="brand">
-          <GitFork size={23} strokeWidth={2.6} />
-          Versit
-        </div>
+        <AppBrand />
         <div className="project">
           <FolderGit2 size={16} />
           orbit
@@ -60,12 +57,12 @@ export function Demo({ exit }: { exit: () => void }) {
           feature/cache
         </div>
         <button className="demo" onClick={exit}>
-          Выйти из демо
+          Exit demo
         </button>
         <WindowControls />
       </header>
       <nav>
-        {["Изменения", "История"].map((label, i) => {
+        {["Changes", "History"].map((label, i) => {
           const Icon = i ? History : Files;
           return (
             <button
@@ -108,7 +105,7 @@ export function Demo({ exit }: { exit: () => void }) {
                     {i === 0 && (
                       <input
                         type="checkbox"
-                        aria-label="Все изменения"
+                        aria-label="All changes"
                         checked={count === group.length}
                         ref={(el) => {
                           if (el)
@@ -170,7 +167,7 @@ export function Demo({ exit }: { exit: () => void }) {
           </div>
           <section className="commit">
             <div>
-              <strong>{amend ? "Демо · " + history[0][0] : "Коммит"}</strong>
+              <strong>{amend ? "Demo · " + history[0][0] : "Commit"}</strong>
               <label>
                 <input
                   type="checkbox"
@@ -181,8 +178,8 @@ export function Demo({ exit }: { exit: () => void }) {
               </label>
             </div>
             <textarea
-              aria-label="Сообщение коммита"
-              placeholder="Сообщение коммита"
+              aria-label="Commit message"
+              placeholder="Commit message"
               value={messages[draft]}
               onChange={(e) =>
                 setMessages(
@@ -194,7 +191,7 @@ export function Demo({ exit }: { exit: () => void }) {
             />
             <div className="selection">
               <Check size={14} />
-              Выбрано файлов: {selected.length}
+              Selected files: {selected.length}
             </div>
           </section>
         </aside>
@@ -203,10 +200,10 @@ export function Demo({ exit }: { exit: () => void }) {
       {log && <HistoryView />}
       <footer>
         <span>{info}</span>
-        <span>Демо · Репозиторий не подключён</span>
+        <span>Demo · No repository connected</span>
         {!log && (
           <span>
-            {stats(file).add} добавлено · {stats(file).del} удалено
+            {stats(file).add} added · {stats(file).del} deleted
           </span>
         )}
       </footer>

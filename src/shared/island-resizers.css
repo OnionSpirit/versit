@@ -1,0 +1,33 @@
+*:has(> .island-resizers) {
+  position: relative;
+}
+.island-resizers {
+  display: contents;
+}
+.island-resizer {
+  position: absolute;
+  z-index: 4;
+  touch-action: none;
+  border-radius: var(--radius-weak);
+  background: transparent;
+}
+.island-resizer.columns {
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  transform: translateX(-50%);
+  cursor: col-resize;
+}
+.island-resizer.rows {
+  left: 0;
+  right: 0;
+  height: 7px;
+  transform: translateY(-50%);
+  cursor: row-resize;
+}
+.island-resizer:hover,
+.island-resizer:focus-visible {
+  background: var(--accent);
+  opacity: 0.45;
+  outline: none;
+}

@@ -22,11 +22,11 @@
   margin: 12px 0;
 }
 .editor-toolbar button {
-  font-size: 12px;
+  font-size: var(--ui-size);
   padding: 7px;
 }
 .editor-target {
-  font-size: 12px;
+  font-size: var(--ui-small);
   overflow-wrap: anywhere;
 }
 .file-editor .editor-buffer {
@@ -37,7 +37,7 @@
   text-align: left;
 }
 .file-editor .cm-editor {
-  font-size: 13px;
+  font-size: var(--ui-size);
 }
 .file-editor button:disabled {
   opacity: 0.5;
@@ -45,14 +45,31 @@
 }
 .file-editor [role="alert"],
 .editor-conflict {
-  color: var(--peach);
+  color: var(--warning);
 }
 .file-editor .editor-discard {
-  display: block;
-  margin: 10px 0;
-  padding: 10px;
-  border: var(--edge);
-  background: var(--mantle);
+  margin: auto;
+  width: min(320px, 90vw);
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.editor-discard .dismiss-prompt {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 6px;
+}
+.editor-discard > p {
+  margin: 0 24px 0 0;
+  color: var(--text);
+}
+.file-editor .editor-discard > div {
+  margin-top: 16px;
+  gap: 8px;
+}
+.editor-discard > div > button {
+  flex: 1;
+  justify-content: center;
 }
 .editor-disk {
   margin-top: 12px;
@@ -64,7 +81,7 @@
   max-height: 30vh;
   padding: 12px;
   background: var(--mantle);
-  font: 13px/1.6 monospace;
+  font: var(--ui-size)/1.6 var(--app-font);
 }
 .file-editor:has(.conflict-panel) {
   overflow: auto;
@@ -88,7 +105,7 @@
   margin: 8px 0;
 }
 .conflict-panel pre {
-  font: 13px/1.5 monospace;
+  font: var(--ui-size)/1.5 var(--app-font);
   background: var(--mantle);
   padding: 8px;
   overflow: auto;
@@ -97,9 +114,62 @@
   margin: 5px 0;
 }
 .conflict-panel button {
-  color: var(--blue);
+  color: var(--accent);
   background: var(--mantle);
 }
 .conflict-panel small {
   color: var(--muted);
+}
+.editor-workspace .editor-workspace-content {
+  width: auto;
+  max-width: none;
+  max-height: none;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.editor-workspace .editor-buffer {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+  border-radius: var(--island-radius);
+}
+.editor-workspace .editor-target {
+  flex: none;
+  margin: 0 8px 8px;
+  color: var(--muted);
+}
+.editor-workspace .editor-disk {
+  flex: none;
+  max-height: 38%;
+  overflow: auto;
+}
+.editor-workspace .live-header > strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.editor-external-trigger {
+  display: flex;
+}
+.editor-external-menu {
+  width: min(320px, calc(100vw - 16px));
+  max-height: var(--dropdown-height);
+  padding: 12px;
+}
+.editor-external-items {
+  overflow-y: auto;
+  max-height: calc(var(--dropdown-height) - 26px);
+}
+.editor-external-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
 }

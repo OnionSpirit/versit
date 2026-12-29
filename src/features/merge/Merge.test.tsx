@@ -30,12 +30,6 @@ const root = {
 };
 const props = { close: () => {}, refresh: async () => {}, resolve: () => {} };
 beforeEach(() => {
-  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
-    configurable: true,
-    value: function (this: HTMLDialogElement) {
-      this.setAttribute("open", "");
-    },
-  });
   vi.spyOn(history, "branches").mockResolvedValue([
     {
       name: "topic",
@@ -53,16 +47,15 @@ afterEach(() => {
 it("requires separate loss confirmation before abort and permits cancellation", async () => {
   const change = vi.spyOn(merge, "change").mockResolvedValue();
   render(<Merge {...props} root={root} />);
-  fireEvent.click(screen.getByText("Отменить слияние…"));
-  expect(screen.getByRole("alertdialog").textContent).toContain(
-    "могут быть потеряны",
-  );
+  expect(screen.getByRole("region", { name: "Merge" })).toBeTruthy();
+  fireEvent.click(screen.getByText("Abort merge…"));
+  expect(screen.getByRole("alertdialog").textContent).toContain("may be lost");
   expect(screen.getByRole("alertdialog").textContent).toContain("work.rs");
   expect(change).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Вернуться"));
+  fireEvent.click(screen.getByText("Go back"));
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  fireEvent.click(screen.getByText("Отменить слияние…"));
-  fireEvent.click(screen.getByText("Подтвердить отмену"));
+  fireEvent.click(screen.getByText("Abort merge…"));
+  fireEvent.click(screen.getByText("Confirm abort"));
   await waitFor(() =>
     expect(change).toHaveBeenCalledWith(root, {
       kind: "abort",
@@ -87,13 +80,13 @@ it("has no false Continue for conflicts left by stash apply", () => {
       }}
     />,
   );
-  expect(screen.queryByText("Завершить слияние…")).toBeNull();
-  expect(screen.queryByText("Отменить слияние…")).toBeNull();
-  expect(screen.getByText("Разрешить")).toBeTruthy();
+  expect(screen.queryByText("Complete merge…")).toBeNull();
+  expect(screen.queryByText("Abort merge…")).toBeNull();
+  expect(screen.getByText("Resolve")).toBeTruthy();
 });
 it("invalidates an open confirmation when operation token changes", () => {
   const view = render(<Merge {...props} root={root} />);
-  fireEvent.click(screen.getByText("Завершить слияние…"));
+  fireEvent.click(screen.getByText("Complete merge…"));
   expect(screen.getByRole("alertdialog")).toBeTruthy();
   view.rerender(
     <Merge
@@ -127,10 +120,10 @@ it("starts only after showing the exact preview", async () => {
   fireEvent.change(screen.getByRole("combobox"), {
     target: { value: "refs/heads/topic" },
   });
-  fireEvent.click(screen.getByText("Проверить слияние"));
-  await screen.findByText("Начать слияние");
+  fireEvent.click(screen.getByText("Preview merge"));
+  await screen.findByText("Start merge");
   expect(change).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Начать слияние"));
+  fireEvent.click(screen.getByText("Start merge"));
   await waitFor(() =>
     expect(change).toHaveBeenCalledWith(idleRoot, {
       kind: "start",
@@ -138,4 +131,31 @@ it("starts only after showing the exact preview", async () => {
       token: "preview-token",
     }),
   );
+});
+
+it("retains a failed merge after leaving the tab and blocks a second write", async () => {
+  let reject!: (e: Error) => void;
+  const change = vi.spyOn(merge, "change").mockImplementation(
+    () =>
+      new Promise<void>((_, fail) => {
+        reject = fail;
+      }),
+  );
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  const view = render(<Merge {...props} root={root} refresh={refresh} />);
+  fireEvent.click(screen.getByText("Abort merge…"));
+  fireEvent.click(screen.getByText("Confirm abort"));
+  view.unmount();
+  const next = render(<Merge {...props} root={root} />);
+  expect((screen.getByText("Abort merge…") as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  next.unmount();
+  reject(new Error("Rejected by Git"));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  render(<Merge {...props} root={root} />);
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Rejected by Git",
+  );
+  expect(change).toHaveBeenCalledOnce();
 });

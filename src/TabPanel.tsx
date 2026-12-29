@@ -1,42 +1,89 @@
+import { ErrorNotice } from "./shared/ErrorNotice";
+import { AppBrand } from "./shared/AppBrand";
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { GitFork, GitBranch } from "lucide-react";
+import { Eye } from "lucide-react";
+import { BranchMenu } from "./features/log/BranchMenu";
+import { RepositoryPanel } from "./features/RepositoryPanel";
+import { GlobalStash } from "./features/stash/Stash";
+import { GlobalLog, type BranchTarget } from "./features/log/GlobalLog";
 import { Workspace } from "./features/Workspace";
 import { Log } from "./features/log/Log";
 import { WindowControls } from "./WindowControls";
+import { Tooltip } from "./shared/Tooltip";
+import { DiffWindow, type WorkingDiff } from "./features/changes/DiffWindow";
+import type { EditorSession } from "./ipc/editor";
+import type { Commit } from "./ipc/history";
+import type { ChangeFile } from "./features/changes/model";
 import { repositories, errorText, type Project } from "./ipc/repository";
 import { restoreState, type Floating, type Tab } from "./tabs";
 
+import { repositoryTab, isRepositoryTab } from "./repositoryView";
+
 export function TabPanel({
+  inactive,
+  retain,
+  area = "changes",
+  branchTarget,
   tab,
   project,
   update,
   paused,
   open,
-  warning,
-  clearWarning,
 }: {
+  branchTarget?: BranchTarget & { id: string };
+  inactive?: boolean;
+  retain?: (tabId: string, keep: boolean) => void;
+  area?: "changes" | "stash" | "log" | "sync";
   tab: Tab;
   project: Project;
   update: (project: Project) => void;
   paused: boolean;
   open: (tab: Tab) => void;
-  warning: string;
-  clearWarning: () => void;
 }) {
   function openHistory(repoId?: string, path?: string, oid?: string) {
-    const name = project.roots[0].path.split("/").pop();
+    const target = repoId ?? project.roots[0].repoId;
+    if (!path && !oid) {
+      const snapshot = project.roots.find((root) => root.repoId === target);
+      if (snapshot) open(repositoryTab(project, snapshot));
+      return;
+    }
+    const name = project.roots
+      .find((root) => root.repoId === target)
+      ?.path.split("/")
+      .pop();
     open({
       id: crypto.randomUUID(),
       kind: path ? "file" : "log",
       title: path ? path.split("/").pop()! : "Git Log · " + name,
       projectId: project.repoId,
-      repoId,
+      repoId: target,
       path,
       oid,
     });
   }
+  const root = project.roots.find((item) => item.repoId === tab.repoId);
+  if (tab.repoId && !root)
+    return <ErrorNotice message="This working copy is no longer available." />;
+  if (tab.kind === "project" && area === "sync") return null;
+  if (tab.kind === "project" && area === "stash")
+    return (
+      <GlobalStash
+        projectId={project.repoId}
+        roots={project.roots}
+        refresh={async () => update(await repositories.refresh(project.repoId))}
+      />
+    );
+  if (tab.kind === "project" && area === "log")
+    return (
+      <GlobalLog
+        key={branchTarget?.id}
+        target={branchTarget}
+        project={project}
+        openHistory={openHistory}
+      />
+    );
   return tab.kind === "project" ? (
     <div className="changes-panel">
       <Workspace
@@ -46,13 +93,23 @@ export function TabPanel({
         openHistory={openHistory}
         openCommit={(repoId, oid) => openHistory(repoId, undefined, oid)}
         paused={paused}
-        warning={warning}
-        clearWarning={clearWarning}
       />
     </div>
+  ) : tab.kind === "log" && !tab.path && !tab.oid && root ? (
+    <RepositoryPanel
+      inactive={inactive}
+      retain={retain}
+      root={root}
+      project={project}
+      tabId={tab.id}
+      update={update}
+      paused={paused}
+      openHistory={openHistory}
+    />
   ) : (
     <Log
-      roots={project.roots}
+      roots={root ? [root] : project.roots}
+      projectId={project.repoId}
       branchRevision={project.branchRevision}
       onBranchesChanged={async () =>
         update(await repositories.refresh(tab.projectId))
@@ -69,67 +126,158 @@ export function TabPanel({
 export function DetachedWindow() {
   const [tab, setTab] = useState<Tab>();
   const [project, setProject] = useState<Project>();
+  function updateProject(next: Project) {
+    setProject((previous) =>
+      (previous?.branchRevision ?? 0) > (next.branchRevision ?? 0)
+        ? previous
+        : next,
+    );
+  }
   const [error, setError] = useState("");
+  const [stopping, setStopping] = useState(false);
+  const [diff, setDiff] = useState<{
+    files: ChangeFile[];
+    working?: WorkingDiff;
+    editor?: EditorSession;
+    active?: string;
+    display?: { full: boolean; split: boolean };
+  }>();
+  const root = project?.roots.find((item) => item.repoId === tab?.repoId);
+  const detachedProject =
+    root && project
+      ? { ...project, roots: [root], repositories: undefined }
+      : undefined;
+  async function stopTracking() {
+    if (!project || !root || project.branchRevision === undefined || stopping)
+      return;
+    setStopping(true);
+    try {
+      updateProject(
+        await repositories.setTracking(
+          project.repoId,
+          [root.repoId],
+          false,
+          project.branchRevision,
+        ),
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setStopping(false);
+    }
+  }
   useEffect(() => {
     void invoke<Floating>("window_tab")
       .then(async (entry) => {
-        restoreState(entry);
+        if (entry.tab.kind !== "diff") restoreState(entry);
         setTab(entry.tab);
+        if (entry.tab.kind === "diff") {
+          const display = entry.state.diffDisplay as
+            { full?: unknown; split?: unknown } | undefined;
+          const commits = entry.state.diffCommits as
+            Record<string, Commit> | undefined;
+          setDiff({
+            editor: entry.state.detachedEditor as EditorSession | undefined,
+            working: entry.state.working as WorkingDiff | undefined,
+            display:
+              display &&
+              typeof display.full === "boolean" &&
+              typeof display.split === "boolean"
+                ? { full: display.full, split: display.split }
+                : undefined,
+            files: Array.isArray(entry.state.diffFiles)
+              ? (entry.state.diffFiles as ChangeFile[]).map((item) => ({
+                  ...item,
+                  commit: commits?.[JSON.stringify([item.repoId, item.oid])],
+                }))
+              : [],
+            active:
+              typeof entry.state.diffActive === "string"
+                ? entry.state.diffActive
+                : undefined,
+          });
+          return;
+        }
         const project = await repositories.snapshot(entry.tab.projectId);
-        setProject(project);
+        updateProject(project);
       })
       .catch((e) => setError(errorText(e)));
   }, []);
   useEffect(() => {
-    if (!tab) return;
+    if (!tab || tab.kind === "diff") return;
     const subscription = listen<string>("branches-changed", ({ payload }) => {
       if (payload === tab.projectId)
         void repositories
           .snapshot(payload)
-          .then(setProject)
+          .then(updateProject)
           .catch((e) => setError(errorText(e)));
     });
     return () => {
       void subscription.then((dispose) => dispose());
     };
   }, [tab]);
+  if (tab?.kind === "diff" && diff)
+    return (
+      <DiffWindow
+        projectId={tab.projectId}
+        files={diff.files}
+        working={diff.working}
+        detachedEditor={diff.editor}
+        initial={diff.active}
+        display={diff.display}
+      />
+    );
   return (
     <div className="floating-shell">
       <header data-tauri-drag-region className="live-header">
-        <div className="brand">
-          <GitFork size={21} />
-          Versit
-        </div>
+        <AppBrand />
         <strong data-tauri-drag-region>{tab?.title}</strong>
-        {project && (
-          <div className="branch">
-            <GitBranch size={16} />
-            <span>{project.roots[0].branch}</span>
-          </div>
+        {root &&
+          project?.repositories?.some(
+            (item) =>
+              item.repoId === root.repoId && !item.isRoot && item.tracked,
+          ) &&
+          tab &&
+          isRepositoryTab(tab) && (
+            <Tooltip label="Stop Tracking">
+              <button
+                className="stop-tracking-detached"
+                aria-label="Stop Tracking"
+                onClick={() => void stopTracking()}
+                disabled={stopping}
+              >
+                <Eye size={17} />
+              </button>
+            </Tooltip>
+          )}
+        {detachedProject && (
+          <BranchMenu
+            key={root?.repoId}
+            project={detachedProject}
+            update={updateProject}
+            disabled={stopping}
+          />
         )}
         <WindowControls detached />
       </header>
-      {tab && project ? (
-        <TabPanel
-          tab={tab}
-          project={project}
-          update={setProject}
-          paused={false}
-          warning={error}
-          clearWarning={() => setError("")}
-          open={(tab) =>
-            void invoke("open_main_tab", { tab }).catch((e) =>
-              setError(errorText(e)),
-            )
-          }
-        />
-      ) : (
-        <p>{error || "Открытие вкладки…"}</p>
-      )}
-      <footer>
-        <span className="root-path">{project?.roots[0].path}</span>
-        <span>Локальный Git</span>
-      </footer>
+      {error && <ErrorNotice message={error} onDismiss={() => setError("")} />}
+      <div className="window-workspace tab-body">
+        {tab && project ? (
+          <TabPanel
+            tab={tab}
+            project={project}
+            update={updateProject}
+            paused={stopping}
+            open={(tab) =>
+              void invoke("open_main_tab", { tab }).catch((e) =>
+                setError(errorText(e)),
+              )
+            }
+          />
+        ) : (
+          !error && <p>Opening tab…</p>
+        )}
+      </div>
     </div>
   );
 }

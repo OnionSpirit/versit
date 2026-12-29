@@ -5,7 +5,7 @@ export type PatchLine = {
   newNumber: number | null;
 };
 export type Hunk = { fileHeader: string; header: string; lines: PatchLine[] };
-export function parsePatch(patch: string) {
+export function parsePatch(patch: string, fullContext = false) {
   const hunks: Hunk[] = [];
   const metadata: string[] = [];
   let oldNumber = 0,
@@ -15,11 +15,15 @@ export function parsePatch(patch: string) {
   let truncated = false;
   let hunk: Hunk | undefined;
   let fileHeader = "";
-  // Bound DOM work even when a server returns a large text response.
-  const source = patch.slice(0, 1_000_000).split("\n");
-  if (patch.length > 1_000_000) truncated = true;
-  for (const raw of source.slice(0, 12000)) {
-    if (source.length > 12000) truncated = true;
+  // Ordinary previews can contain thousands of tiny selectable hunks.
+  // A full diff has continuous context, virtualized in PatchViewer, and
+  // is already bounded by the 2 MiB response limit in Rust.
+  const source = (fullContext ? patch : patch.slice(0, 1_000_000)).split("\n");
+  if (!fullContext && (patch.length > 1_000_000 || source.length > 12000)) {
+    truncated = true;
+    if (source.length > 12000) source.length = 12000;
+  }
+  for (const raw of source) {
     if (raw.startsWith("diff --git ")) {
       hunk = undefined;
       fileHeader = raw.slice(0, 8000);
@@ -33,11 +37,11 @@ export function parsePatch(patch: string) {
       continue;
     }
 
-    const text =
-      raw.length > 8000
-        ? raw.slice(1, 8000) + " … [строка сокращена]"
-        : raw.slice(1);
-    if (raw.length > 8000) truncated = true;
+    const shorten = !fullContext && raw.length > 8000;
+    if (shorten) truncated = true;
+    const text = shorten
+      ? raw.slice(1, 8000) + " … [line truncated]"
+      : raw.slice(1);
     if (hunk && raw.startsWith(" ")) {
       hunk.lines.push({
         kind: "context",
@@ -64,7 +68,7 @@ export function parsePatch(patch: string) {
     } else if (hunk && raw.startsWith("\\")) {
       hunk.lines.push({
         kind: "note",
-        text: "Нет перевода строки в конце файла",
+        text: "No newline at end of file",
         oldNumber: null,
         newNumber: null,
       });

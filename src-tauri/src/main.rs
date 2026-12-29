@@ -1,7 +1,15 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod platform;
+mod sync;
+use sync::*;
 mod merge;
 use merge::*;
 mod editor;
+#[cfg_attr(windows, path = "editor_file_windows.rs")]
 mod editor_file;
+#[cfg_attr(windows, path = "external_editors_windows.rs")]
+mod external_editors;
 mod stash;
 use editor::*;
 use stash::*;
@@ -26,8 +34,26 @@ fn main() {
             Ok(())
         })
         .manage(Windows::default())
+        .manage(Transfers::default())
         .manage(Editors::default())
         .manage(CommitState::default())
+        .on_page_load(|view, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                // A window can be mapped before WebKit has a focusable document.
+                let _ = view.window().set_focus();
+                let _ = view.set_focus();
+                #[cfg(unix)]
+                if view.label() != "main" {
+                    let window = view.window();
+                    let _ = view.run_on_main_thread(move || {
+                        use gtk::prelude::GtkWindowExt;
+                        if let Ok(native) = window.gtk_window() {
+                            native.set_transient_for(None::<&gtk::Window>);
+                        }
+                    });
+                }
+            }
+        })
         .on_window_event(windows::handle)
         .invoke_handler(tauri::generate_handler![
             commit_info,
@@ -38,8 +64,17 @@ fn main() {
             repository_choices,
             choose_repository,
             open_repository,
+            open_repository_instance,
+            set_repository_tracking,
+            known_branches,
+            change_known_branch,
+            compare_known_branches,
+            known_branch_diff,
+            revoke_repository_trust,
             close_repository,
             detach_tab,
+            detach_editor,
+            accept_editor,
             focus_tab,
             dock_project,
             floating_tabs,
@@ -51,10 +86,18 @@ fn main() {
             reload_working_file,
             save_working_file,
             external_editor,
+            list_external_editors,
             close_working_file,
             list_stashes,
             stash_diff,
             change_stash,
+            list_remotes,
+            sync_range,
+            preview_push,
+            change_sync,
+            cancel_transfer,
+            choose_destination,
+            create_repository,
             preview_merge,
             change_merge,
             stage_conflict,

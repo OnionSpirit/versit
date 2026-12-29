@@ -3,11 +3,13 @@ use crate::{
     repository::{args, run, validate},
 };
 use serde::{Deserialize, Serialize};
-use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::Path};
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
+use std::{ffi::OsString, path::Path};
 fn err() -> GitError {
     GitError {
         code: "invalidHistoryQuery",
-        message: "Некорректный запрос истории или ревизия.",
+        message: "Invalid history query or revision.",
     }
 }
 #[derive(Debug, Serialize, PartialEq)]
@@ -57,6 +59,61 @@ pub struct LogPage {
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SyncRange {
+    pub ahead: u64,
+    pub behind: u64,
+    pub commits: Vec<Commit>,
+    pub truncated: bool,
+}
+
+/// Compare two locally known tips. This never contacts the remote or authorizes a push.
+pub async fn sync_range(
+    root: &Path,
+    local: &str,
+    upstream: &str,
+    incoming: bool,
+) -> Result<SyncRange, GitError> {
+    if !oid(local) || !oid(upstream) || local.len() != upstream.len() {
+        return Err(err());
+    }
+    validate(root).await?;
+    let counts = run(
+        root,
+        args(&[
+            "rev-list",
+            "--left-right",
+            "--count",
+            &format!("{local}...{upstream}"),
+            "--",
+        ]),
+    )
+    .await?;
+    let (ahead, behind) = std::str::from_utf8(&counts)
+        .map_err(|_| err())?
+        .trim()
+        .split_once('\t')
+        .ok_or_else(err)?;
+    let ahead = ahead.parse().map_err(|_| err())?;
+    let behind = behind.parse().map_err(|_| err())?;
+    let (count, from, to) = if incoming {
+        (behind, local, upstream)
+    } else {
+        (ahead, upstream, local)
+    };
+    let (commits, truncated) = if count == 0 {
+        (vec![], false)
+    } else {
+        crate::sync::range_commits(root, &format!("{from}..{to}")).await?
+    };
+    Ok(SyncRange {
+        ahead,
+        behind,
+        commits,
+        truncated,
+    })
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryFile {
     pub id: String,
     pub path: String,
@@ -66,6 +123,19 @@ pub struct HistoryFile {
     raw: Vec<u8>,
     #[serde(skip)]
     old_raw: Option<Vec<u8>>,
+}
+impl HistoryFile {
+    /// Original Git path bytes, for operations on the current working copy.
+    pub fn relative_path(&self) -> &Path {
+        #[cfg(unix)]
+        {
+            Path::new(std::ffi::OsStr::from_bytes(&self.raw))
+        }
+        #[cfg(windows)]
+        {
+            Path::new(&self.path)
+        }
+    }
 }
 #[derive(Debug, Serialize)]
 pub struct Details {
@@ -82,18 +152,26 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 pub async fn branches(root: &Path) -> Result<Vec<Branch>, GitError> {
+    branches_containing(root, None).await
+}
+
+pub async fn branches_containing(
+    root: &Path,
+    contains: Option<&str>,
+) -> Result<Vec<Branch>, GitError> {
     validate(root).await?;
-    let bytes = run(
-        root,
-        args(&[
-            "for-each-ref",
-            "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(upstream)%00%(worktreepath)%00%(symref)%00",
-            "refs/heads",
-            "refs/remotes",
-            "refs/tags",
-        ]),
-    )
-    .await?;
+    let mut command = args(&[
+        "for-each-ref",
+        "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(upstream)%00%(worktreepath)%00%(symref)%00",
+    ]);
+    if let Some(hash) = contains {
+        if !oid(hash) {
+            return Err(err());
+        }
+        command.push(format!("--contains={hash}").into());
+    }
+    command.extend(args(&["refs/heads", "refs/remotes", "refs/tags"]));
+    let bytes = run(root, command).await?;
     let mut out = vec![];
     let mut fields = bytes.split(|b| *b == 0);
     while let Some(first) = fields.next() {
@@ -106,6 +184,9 @@ pub async fn branches(root: &Path) -> Result<Vec<Branch>, GitError> {
             row.push(fields.next().ok_or_else(err)?);
         }
         let fields = row;
+        if contains.is_some() && !fields[5].is_empty() {
+            continue;
+        }
         // A colon is forbidden in a Git ref. Use it to distinguish opaque
         // byte names from every possible UTF-8 ref, including literal U+FFFD.
         let ref_name = |raw: &[u8]| match std::str::from_utf8(raw) {
@@ -167,7 +248,7 @@ pub async fn log(root: &Path, q: LogQuery) -> Result<LogPage, GitError> {
     if q.skip > 0 && q.cursor.as_deref() != Some(&cursor) {
         return Err(GitError {
             code: "staleLog",
-            message: "Ссылки Git изменились. Обновите историю перед загрузкой следующей страницы.",
+            message: "Git refs changed. Refresh history before loading the next page.",
         });
     }
     let mut revisions: Vec<OsString> = vec![];
@@ -220,7 +301,7 @@ pub async fn log(root: &Path, q: LogQuery) -> Result<LogPage, GitError> {
                     "--contains",
                     &resolved_oid,
                 ]);
-                filter.push(OsString::from_vec(raw.clone()));
+                filter.push(crate::platform::owned_path_bytes(raw.clone())?);
                 let matching = run(root, filter).await?;
                 if !matching.split(|b| *b == b'\n').any(|name| name == raw) {
                     return Ok(LogPage {
@@ -366,7 +447,7 @@ async fn base(root: &Path, hash: &str, parent: Option<&str>) -> Result<Option<St
         None => Ok(parents.first().cloned()),
     }
 }
-async fn changed(
+pub(crate) async fn changed(
     root: &Path,
     hash: &str,
     parent: Option<&str>,
@@ -441,6 +522,15 @@ pub async fn commit_diff(
     parent: Option<String>,
     file_id: String,
 ) -> Result<Patch, GitError> {
+    commit_diff_with_context(root, hash, parent, file_id, false).await
+}
+pub async fn commit_diff_with_context(
+    root: &Path,
+    hash: String,
+    parent: Option<String>,
+    file_id: String,
+    full: bool,
+) -> Result<Patch, GitError> {
     validate(root).await?;
     let files = changed(root, &hash, parent.as_deref()).await?;
     let file = files.iter().find(|f| f.id == file_id).ok_or_else(err)?;
@@ -457,14 +547,17 @@ pub async fn commit_diff(
         "--no-relative",
         "--find-renames",
     ]);
+    if full {
+        a.push("--unified=2147483647".into());
+    }
     if let Some(p) = parent {
         a.push(p.into())
     }
     a.push(hash.into());
     a.push("--".into());
-    a.push(OsString::from_vec(file.raw.clone()));
+    a.push(crate::platform::owned_path_bytes(file.raw.clone())?);
     if let Some(old) = &file.old_raw {
-        a.push(OsString::from_vec(old.clone()))
+        a.push(crate::platform::owned_path_bytes(old.clone())?)
     }
     match run(root, a).await {
         Ok(bytes) => match String::from_utf8(bytes) {
@@ -474,12 +567,12 @@ pub async fn commit_diff(
             }),
             Err(_) => Ok(Patch {
                 patch: String::new(),
-                message: Some("Текст не в UTF-8. Просмотр недоступен.".into()),
+                message: Some("Text is not UTF-8. Preview unavailable.".into()),
             }),
         },
         Err(e) if e.code == "outputTooLarge" => Ok(Patch {
             patch: String::new(),
-            message: Some("Diff превышает лимит 2 МиБ.".into()),
+            message: Some("Diff exceeds the 2 MiB limit.".into()),
         }),
         Err(e) => Err(e),
     }
@@ -506,17 +599,17 @@ pub async fn file_version(
     object.push(b':');
     object.extend_from_slice(&file.raw);
     let mut a = args(&["cat-file", "blob"]);
-    a.push(OsString::from_vec(object));
+    a.push(crate::platform::owned_path_bytes(object)?);
     let bytes = run(root, a).await?;
     if bytes.contains(&0) {
         return Err(GitError {
             code: "binary",
-            message: "Бинарный файл. Просмотр текста недоступен.",
+            message: "Binary file. Text preview unavailable.",
         });
     }
     String::from_utf8(bytes).map_err(|_| GitError {
         code: "encoding",
-        message: "Кодировка файла отличается от UTF-8.",
+        message: "File encoding is not UTF-8.",
     })
 }
 
@@ -572,6 +665,41 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn sync_range_reads_each_side_without_changing_the_checkout() {
+        let r = Repo::new();
+        r.write("note", "base");
+        r.commit("base");
+        r.git(&["switch", "-qc", "peer"]);
+        r.write("note", "remote");
+        let upstream = r.commit("incoming");
+        r.git(&["switch", "-q", "main"]);
+        r.write("note", "local");
+        let local = r.commit("outgoing");
+        r.write("note", "staged");
+        r.git(&["add", "note"]);
+        r.write("note", "unstaged");
+        let index = std::fs::read(r.0.join(".git/index")).unwrap();
+        for incoming in [true, false] {
+            let range = sync_range(&r.0, &local, &upstream, incoming).await.unwrap();
+            assert_eq!((range.ahead, range.behind), (1, 1));
+            assert!(!range.truncated);
+            assert_eq!(range.commits.len(), 1);
+            assert_eq!(
+                range.commits[0].oid,
+                if incoming { &upstream } else { &local }.as_str()
+            );
+        }
+        let same = sync_range(&r.0, &local, &local, true).await.unwrap();
+        assert!(same.commits.is_empty());
+        assert_eq!((same.ahead, same.behind), (0, 0));
+        assert!(sync_range(&r.0, "--all", &local, false).await.is_err());
+        assert!(sync_range(&r.0, &local, "HEAD", true).await.is_err());
+        assert_eq!(r.git(&["rev-parse", "HEAD"]), local);
+        assert_eq!(std::fs::read(r.0.join(".git/index")).unwrap(), index);
+        assert_eq!(std::fs::read(r.0.join("note")).unwrap(), b"unstaged");
+    }
+
+    #[tokio::test]
     async fn history_root_merge_filters_and_selected_diff() {
         let r = Repo::new();
         assert!(
@@ -591,6 +719,17 @@ mod tests {
         let main = r.commit("main work");
         r.git(&["merge", "--no-ff", "-qm", "merge work", "side"]);
         let head = r.git(&["rev-parse", "HEAD"]);
+        r.git(&["tag", "-a", "release", "-m", "Published"]);
+        r.git(&["update-ref", "refs/remotes/origin/main", &head]);
+        let containing = branches_containing(&r.0, Some(&main)).await.unwrap();
+        assert_eq!(
+            containing
+                .iter()
+                .map(|b| b.name.as_str())
+                .collect::<Vec<_>>(),
+            ["main", "origin/main", "release"]
+        );
+        assert!(branches_containing(&r.0, Some("--help")).await.is_err());
         let page = log(&r.0, LogQuery::default()).await.unwrap();
         assert_eq!(page.commits.len(), 4);
         assert_eq!(page.commits[0].parents, vec![main.clone(), side.clone()]);
@@ -651,6 +790,43 @@ mod tests {
             )
             .await
             .is_err()
+        );
+    }
+    #[tokio::test]
+    async fn historical_editor_path_keeps_non_utf8_bytes() {
+        let r = Repo::new();
+        let raw = b"file-\xff";
+        let path = Path::new(std::ffi::OsStr::from_bytes(raw));
+        std::fs::write(r.0.join(path), b"content").unwrap();
+        let head = r.commit("base");
+        let details = commit_details(&r.0, head, None).await.unwrap();
+        assert_eq!(details.files[0].relative_path().as_os_str().as_bytes(), raw);
+        assert_ne!(details.files[0].path.as_bytes(), raw);
+    }
+    #[tokio::test]
+    async fn full_commit_diff_keeps_unchanged_lines() {
+        let r = Repo::new();
+        let text = (0..20).map(|i| format!("line {i}\n")).collect::<String>();
+        r.write("file", &text);
+        let initial = r.commit("base");
+        r.write("file", &text.replace("line 10\n", "changed line\n"));
+        let head = r.commit("change");
+        let details = commit_details(&r.0, head.clone(), Some(initial.clone()))
+            .await
+            .unwrap();
+        let id = details.files[0].id.clone();
+        let short = commit_diff(&r.0, head.clone(), Some(initial.clone()), id.clone())
+            .await
+            .unwrap();
+        let full = commit_diff_with_context(&r.0, head, Some(initial), id, true)
+            .await
+            .unwrap();
+        assert!(!short.patch.contains("line 0\n"));
+        assert!(
+            full.patch.contains(" line 0\n")
+                && full.patch.contains(" line 19\n")
+                && full.patch.contains("+changed line\n")
+                && full.patch.contains("-line 10\n")
         );
     }
     #[tokio::test]

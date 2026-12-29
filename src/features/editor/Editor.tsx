@@ -1,36 +1,50 @@
+import { physicalShortcut } from "../../shared/shortcut";
+import { ErrorNotice } from "../../shared/ErrorNotice";
+import { repositoryName } from "../../repositoryView";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  X,
+  ArrowLeft,
+  Save,
+  ExternalLink,
+  GitCompare,
+  PanelTopOpen,
+} from "lucide-react";
+import { AppBrand } from "../../shared/AppBrand";
+import {
+  HeaderAction,
+  HeaderActionLayout,
+} from "../../shared/HeaderActionLayout";
+import { WindowControls } from "../../WindowControls";
+import { useAttachedDropdown } from "../../shared/useAttachedDropdown";
 import { basicSetup } from "codemirror";
 import { EditorState, Compartment } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView, keymap, runScopeHandlers } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
-import { rust } from "@codemirror/lang-rust";
-import { javascript } from "@codemirror/lang-javascript";
-import { json } from "@codemirror/lang-json";
-import { markdown } from "@codemirror/lang-markdown";
-import { editor, type EditorFile } from "../../ipc/editor";
+import { language } from "./language";
+import { captureDraft, restoreDraft } from "./draft";
+import { editor, type EditorFile, type EditorDraft } from "../../ipc/editor";
 import { errorText, type Snapshot } from "../../ipc/repository";
 import { ConflictPanel } from "./ConflictPanel";
 import "./editor.css";
-function language(path: string) {
-  const ext = path.split(".").pop()?.toLowerCase();
-  if (ext === "rs") return rust();
-  if (["js", "jsx", "ts", "tsx"].includes(ext ?? ""))
-    return javascript({
-      typescript: ext === "ts" || ext === "tsx",
-      jsx: ext === "jsx" || ext === "tsx",
-    });
-  if (ext === "json") return json();
-  if (ext === "md" || ext === "markdown") return markdown();
-  return [];
-}
 const colors = syntaxHighlighting(
   HighlightStyle.define([
     { tag: [tags.keyword, tags.modifier], color: "var(--mauve)" },
+    { tag: tags.heading, color: "var(--accent)", fontWeight: "bold" },
+    { tag: tags.strong, fontWeight: "bold" },
+    { tag: tags.emphasis, fontStyle: "italic" },
+    {
+      tag: [tags.link, tags.url],
+      color: "var(--teal)",
+      textDecoration: "underline",
+    },
+    { tag: tags.monospace, color: "var(--peach)" },
+    { tag: tags.propertyName, color: "var(--lavender)" },
     { tag: tags.string, color: "var(--green)" },
     { tag: [tags.number, tags.bool], color: "var(--peach)" },
     { tag: tags.comment, color: "var(--muted)", fontStyle: "italic" },
@@ -45,19 +59,37 @@ export function Editor({
   file,
   close,
   saved,
+  workspace,
 }: {
-  root: Snapshot;
+  root: Pick<Snapshot, "repoId" | "path" | "operation">;
   file: EditorFile;
-  close: () => void;
+  close: () => void | Promise<void>;
   saved: () => void;
+  workspace?: {
+    detached: boolean;
+    detach: (base: EditorFile, draft: EditorDraft) => Promise<void>;
+    draft?: EditorDraft;
+    ready?: () => void;
+    error?: string;
+  };
 }) {
   const [base, setBase] = useState(file);
-  const [text, setText] = useState(file.text);
+  const [text, setText] = useState(workspace?.draft?.text ?? file.text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [discard, setDiscard] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [disk, setDisk] = useState<EditorFile | null>(null);
+  const header = useRef<HTMLElement>(null);
+  const prompt = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    if (discard) {
+      prompt.current?.showModal();
+      prompt.current
+        ?.querySelector<HTMLButtonElement>(".discard-edits")
+        ?.focus();
+    }
+  }, [discard]);
   const dialog = useRef<HTMLDialogElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -80,7 +112,10 @@ export function Editor({
             backgroundColor: "var(--base)",
             color: "var(--text)",
           },
-          ".cm-content": { caretColor: "var(--text)", fontFamily: "monospace" },
+          ".cm-content": {
+            caretColor: "var(--text)",
+            fontFamily: "var(--app-font)",
+          },
           ".cm-scroller": { overflow: "auto" },
           ".cm-gutters": {
             backgroundColor: "var(--mantle)",
@@ -100,36 +135,41 @@ export function Editor({
         },
         { dark: document.documentElement.dataset.theme === "dark" },
       );
+    const extensions = [
+      keymap.of([
+        { key: "Ctrl-z", run: undo, preventDefault: true },
+        { key: "Ctrl-y", run: redo, preventDefault: true },
+        {
+          key: "Mod-s",
+          scope: "editor search-panel",
+          run: () => {
+            saveAction.current();
+            return true;
+          },
+        },
+      ]),
+      basicSetup,
+      language(file.path),
+      colors,
+      theme.of(style()),
+      readOnly.current.of(EditorState.readOnly.of(!!file.readOnly)),
+      EditorView.contentAttributes.of({ "aria-label": "File contents" }),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) {
+          edits.current += 1;
+          setText(update.state.doc.toString());
+        }
+      }),
+    ];
     const instance = new EditorView({
       parent: host.current!,
-      state: EditorState.create({
-        doc: file.text,
-        extensions: [
-          basicSetup,
-          language(file.path),
-          colors,
-          theme.of(style()),
-          readOnly.current.of(EditorState.readOnly.of(!!file.readOnly)),
-          EditorView.contentAttributes.of({ "aria-label": "Текст файла" }),
-          keymap.of([
-            {
-              key: "Mod-s",
-              run: () => {
-                saveAction.current();
-                return true;
-              },
-            },
-          ]),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) {
-              edits.current += 1;
-              setText(update.state.doc.toString());
-            }
-          }),
-        ],
-      }),
+      state: workspace?.draft
+        ? restoreDraft(workspace.draft, extensions)
+        : EditorState.create({ doc: file.text, extensions }),
     });
     view.current = instance;
+    instance.focus();
+    workspace?.ready?.();
     const observer = new MutationObserver(() =>
       instance.dispatch({ effects: theme.reconfigure(style()) }),
     );
@@ -176,7 +216,7 @@ export function Editor({
   async function save() {
     const { base, text, conflict } = current.current;
     if (flight.current || conflict || base.readOnly || text === base.text)
-      return;
+      return false;
     flight.current = true;
     setBusy(true);
     setError("");
@@ -187,12 +227,15 @@ export function Editor({
         setConflict(false);
         setDisk(null);
         saved();
+        return current.current.text === text;
       }
+      return false;
     } catch (e) {
       if (live.current) {
         setError(errorText(e));
         setConflict((e as { code?: string })?.code === "staleFile");
       }
+      return false;
     } finally {
       flight.current = false;
       if (live.current) setBusy(false);
@@ -215,7 +258,7 @@ export function Editor({
         else if (edits.current !== started || next.version !== expected) {
           setDisk(next);
           setError(
-            "Во время перечитывания буфер или файл изменился. Проверьте версии перед заменой.",
+            "The buffer or file changed while reloading. Review both versions before replacing the buffer.",
           );
         } else replace(next);
       }
@@ -257,115 +300,212 @@ export function Editor({
       if (live.current) setBusy(false);
     }
   }
+  function dismissPrompt() {
+    if (busy) return;
+    prompt.current?.close();
+    setDiscard(false);
+    view.current?.focus();
+  }
   function requestClose() {
     if (flight.current) return;
     if (text !== base.text) setDiscard(true);
-    else close();
+    else void leave();
   }
   closeAction.current = requestClose;
-  return (
-    <dialog
-      ref={dialog}
-      className="file-editor"
-      aria-label="Редактор файла"
-      onCancel={(e) => {
-        e.preventDefault();
-        requestClose();
-      }}
-    >
-      <div className="editor-heading">
-        <h2>
-          {base.path}
-          {text !== base.text ? " •" : ""}
-        </h2>
-        <button disabled={busy} onClick={requestClose}>
-          Закрыть
+  async function leave(detach = false) {
+    if (flight.current) return;
+    if (!workspace) return close();
+    flight.current = true;
+    setBusy(true);
+    view.current?.dispatch({
+      effects: readOnly.current.reconfigure(EditorState.readOnly.of(true)),
+    });
+    try {
+      if (detach)
+        await workspace.detach(base, captureDraft(view.current!.state));
+      else await close();
+    } catch (e) {
+      flight.current = false;
+      if (live.current) {
+        setError(errorText(e));
+        setBusy(false);
+        view.current?.dispatch({
+          effects: readOnly.current.reconfigure(
+            EditorState.readOnly.of(!!base.readOnly),
+          ),
+        });
+      }
+    }
+  }
+  const actions = workspace ? (
+    <>
+      <HeaderAction
+        label={workspace.detached ? "Close editor" : "Back to Diff"}
+        aria-label={workspace.detached ? "Close editor" : "Back to Diff"}
+        disabled={busy}
+        onClick={requestClose}
+      >
+        <ArrowLeft size={17} />
+      </HeaderAction>
+      <HeaderAction
+        label="Compare with disk"
+        disabled={busy}
+        onClick={() => void reload(true)}
+      >
+        <GitCompare size={17} />
+      </HeaderAction>
+      <ExternalEditors
+        disabled={busy}
+        launch={async (id) => {
+          if (flight.current) return;
+          flight.current = true;
+          setBusy(true);
+          try {
+            await editor.external(root, base, id);
+          } catch (e) {
+            if (live.current) setError(errorText(e));
+          } finally {
+            flight.current = false;
+            if (live.current) setBusy(false);
+          }
+        }}
+      />
+      <HeaderAction
+        label="Save"
+        className="editor-save"
+        disabled={busy || !!base.readOnly || text === base.text || conflict}
+        onClick={() => void save()}
+      >
+        <Save
+          size={17}
+          style={{
+            color: text === base.text ? "var(--muted)" : "var(--yellow)",
+          }}
+        />
+      </HeaderAction>
+      {!workspace.detached && (
+        <HeaderAction
+          label="Detach editor"
+          disabled={busy}
+          onClick={() => void leave(true)}
+        >
+          <PanelTopOpen size={17} />
+        </HeaderAction>
+      )}
+    </>
+  ) : (
+    <div className="editor-toolbar">
+      <button onClick={() => view.current && openSearchPanel(view.current)}>
+        Find
+      </button>
+      <button disabled={busy} onClick={() => void reload(true)}>
+        Compare with disk
+      </button>
+      <button
+        disabled={busy}
+        onClick={async () => {
+          if (flight.current) return;
+          flight.current = true;
+          setBusy(true);
+          setError("");
+          try {
+            await editor.external(root, base);
+          } catch (e) {
+            if (live.current) setError(errorText(e));
+          } finally {
+            flight.current = false;
+            if (live.current) setBusy(false);
+          }
+        }}
+      >
+        Open in external editor…
+      </button>
+      <button
+        className="primary editor-save"
+        disabled={busy || !!base.readOnly || text === base.text || conflict}
+        onClick={() => void save()}
+      >
+        Save
+      </button>
+      {base.conflict && (
+        <button
+          className="stage-conflict"
+          disabled={
+            busy ||
+            !!base.readOnly ||
+            text !== base.text ||
+            conflict ||
+            /^(?:<{7,}|>{7,}|={7,}|\|{7,})/m.test(text)
+          }
+          onClick={() => void stage()}
+        >
+          Mark as resolved
         </button>
-      </div>
+      )}
+    </div>
+  );
+  const body = (
+    <>
       <p className="editor-target">
-        {root.path} ·{" "}
-        {base.readOnly ? "Только чтение" : base.bom ? "UTF-8 BOM" : "UTF-8"} ·{" "}
+        {repositoryName(root.path)} ·{" "}
+        {base.readOnly ? "Read only" : base.bom ? "UTF-8 BOM" : "UTF-8"} ·{" "}
         {base.eol}
       </p>
-      <div className="editor-toolbar">
-        <button onClick={() => view.current && openSearchPanel(view.current)}>
-          Поиск
-        </button>
-        <button
-          disabled={busy || !!base.readOnly}
-          onClick={() => view.current && undo(view.current)}
-        >
-          Отменить правку
-        </button>
-        <button
-          disabled={busy || !!base.readOnly}
-          onClick={() => view.current && redo(view.current)}
-        >
-          Повторить правку
-        </button>
-        <button disabled={busy} onClick={() => void reload(true)}>
-          Сравнить с диском
-        </button>
-        <button
-          disabled={busy}
-          onClick={async () => {
-            if (flight.current) return;
-            flight.current = true;
-            setBusy(true);
-            setError("");
-            try {
-              await editor.external(root, base);
-            } catch (e) {
-              if (live.current) setError(errorText(e));
-            } finally {
-              flight.current = false;
-              if (live.current) setBusy(false);
-            }
-          }}
-        >
-          Во внешнем редакторе…
-        </button>
-        <button
-          className="primary editor-save"
-          disabled={busy || !!base.readOnly || text === base.text || conflict}
-          onClick={() => void save()}
-        >
-          Сохранить
-        </button>
-        {base.conflict && (
-          <button
-            className="stage-conflict"
-            disabled={
-              busy ||
-              !!base.readOnly ||
-              text !== base.text ||
-              conflict ||
-              /^(?:<{7,}|>{7,}|={7,}|\|{7,})/m.test(text)
-            }
-            onClick={() => void stage()}
-          >
-            Отметить решённым
-          </button>
-        )}
-      </div>
+      {workspace?.error && <ErrorNotice message={workspace.error} />}
       {base.readOnly && <p role="status">{base.readOnly}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && !discard && (
+        <ErrorNotice message={error} onDismiss={() => setError("")} />
+      )}
       {conflict && (
         <p className="editor-conflict">
-          Файл на диске изменился. Ваш буфер сохранён в окне. Сравните версии
-          или перечитайте файл.
+          The file on disk changed. Your buffer is preserved in this window.
+          Compare versions or reload the file.
         </p>
       )}
       {discard && (
-        <div className="editor-discard">
-          <p>Закрыть без сохранения правок?</p>
-          <button disabled={busy} onClick={close}>
-            Не сохранять и закрыть
+        <dialog
+          ref={prompt}
+          onCancel={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            dismissPrompt();
+          }}
+          className="editor-discard"
+          role="alertdialog"
+          aria-label="Unsaved changes"
+        >
+          <button
+            className="dismiss-prompt"
+            aria-label="Close prompt"
+            disabled={busy}
+            onClick={dismissPrompt}
+          >
+            <X size={16} />
           </button>
-          <button onClick={() => setDiscard(false)}>
-            Продолжить редактирование
-          </button>
-        </div>
+          <p>There are unsaved changes.</p>
+          {error && (
+            <ErrorNotice message={error} onDismiss={() => setError("")} />
+          )}
+          <div>
+            <button
+              disabled={busy || !!base.readOnly || conflict}
+              onClick={() => {
+                void save().then((success) => {
+                  if (success) void leave();
+                });
+              }}
+            >
+              Save
+            </button>
+            <button
+              className="primary discard-edits"
+              disabled={busy}
+              onClick={() => void leave()}
+            >
+              Discard
+            </button>
+          </div>
+        </dialog>
       )}
       {base.conflict && (
         <ConflictPanel
@@ -390,21 +530,191 @@ export function Editor({
           }}
         />
       )}
-      <div ref={host} className="editor-buffer" />
+      <div
+        ref={host}
+        className="editor-buffer"
+        onKeyDownCapture={(event) => {
+          const instance = view.current;
+          const shortcut = physicalShortcut(event.nativeEvent);
+          if (!instance || !shortcut || !(event.target instanceof Element))
+            return;
+          const scope = event.target.closest(".cm-search")
+            ? "search-panel"
+            : instance.contentDOM.contains(event.target)
+              ? "editor"
+              : null;
+          if (!scope) return;
+          // Don't let the original character trigger a different binding.
+          event.stopPropagation();
+          if (runScopeHandlers(instance, shortcut, scope))
+            event.preventDefault();
+        }}
+      />
       {disk && (
         <section className="editor-disk">
-          <h3>Версия на диске</h3>
+          <h3>Version on disk</h3>
           <p>
-            Буфер выше содержит ваши правки. Перечитывание заменит его
-            содержимым с диска.
+            The buffer above contains your edits. Reloading will replace it with
+            the contents on disk.
           </p>
           <pre tabIndex={0}>{disk.text}</pre>
           <button disabled={busy} onClick={() => void reload(false)}>
-            Перечитать и заменить буфер
+            Reload and replace buffer
           </button>
-          <button onClick={() => setDisk(null)}>Скрыть сравнение</button>
+          <button onClick={() => setDisk(null)}>Hide comparison</button>
         </section>
       )}
+    </>
+  );
+  return workspace ? (
+    <HeaderActionLayout headerRef={header}>
+      <section className="diff-window editor-workspace">
+        <header
+          ref={header}
+          className="live-header"
+          data-tauri-drag-region="deep"
+        >
+          <AppBrand />
+          <strong data-header-reserve="160" data-hint={base.path}>
+            {base.path}
+            {text !== base.text ? " •" : ""}
+          </strong>
+          {actions}
+          <WindowControls />
+        </header>
+        <div className="window-workspace file-editor editor-workspace-content">
+          {body}
+        </div>
+      </section>
+    </HeaderActionLayout>
+  ) : (
+    <dialog
+      ref={dialog}
+      className="file-editor"
+      aria-label="File editor"
+      onCancel={(event) => {
+        event.preventDefault();
+        requestClose();
+      }}
+    >
+      <div className="editor-heading">
+        <h2>
+          {base.path}
+          {text !== base.text ? " •" : ""}
+        </h2>
+        <button disabled={busy} onClick={requestClose}>
+          Close
+        </button>
+      </div>
+      {actions}
+      {body}
     </dialog>
+  );
+}
+
+function ExternalEditors({
+  disabled,
+  launch,
+}: {
+  disabled: boolean;
+  launch: (id?: string) => Promise<void>;
+}) {
+  const trigger = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<{ id: string; name: string }[]>();
+  const [error, setError] = useState("");
+  useAttachedDropdown(open, trigger, panel, "right");
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void editor.listExternal().then(
+      (value) => {
+        if (live) setItems(value);
+      },
+      (problem) => {
+        if (live) setError(errorText(problem));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [open]);
+  useLayoutEffect(() => {
+    if (open) {
+      panel.current?.showPopover?.();
+      panel.current?.focus();
+    }
+  }, [open]);
+  function choose(id?: string) {
+    panel.current?.hidePopover?.();
+    setOpen(false);
+    void launch(id);
+  }
+  return (
+    <>
+      <div
+        ref={trigger}
+        className="editor-external-trigger"
+        data-open={open || undefined}
+      >
+        <HeaderAction
+          label="External editor"
+          aria-label="Open in external editor…"
+          hint="Open in external editor…"
+          className="attached-trigger"
+          attached={open}
+          chevron
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          disabled={disabled}
+          onClick={() => {
+            setError("");
+            setItems(undefined);
+            setOpen(!open);
+          }}
+        >
+          <ExternalLink size={17} />
+        </HeaderAction>
+      </div>
+      {open && (
+        <div
+          ref={panel}
+          popover={
+            typeof HTMLElement.prototype.showPopover === "function"
+              ? "auto"
+              : undefined
+          }
+          className="attached-dropdown editor-external-menu"
+          role="dialog"
+          tabIndex={-1}
+          aria-label="External editors"
+          onToggle={(event) => {
+            if ((event.nativeEvent as ToggleEvent).newState === "closed")
+              setOpen(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              panel.current?.hidePopover?.();
+              setOpen(false);
+              trigger.current?.querySelector("button")?.focus();
+            }
+          }}
+        >
+          <span className="attached-join" aria-hidden="true" />
+          <div className="editor-external-items">
+            {error && <p role="status">{error}</p>}
+            {!items && !error && <p role="status">Loading editors…</p>}
+            {items?.map((item) => (
+              <button key={item.id} onClick={() => choose(item.id)}>
+                {item.name}
+              </button>
+            ))}
+            {items?.length === 0 && !error && <p>No registered text editors</p>}
+            <button onClick={() => choose()}>Choose executable…</button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

@@ -1,44 +1,125 @@
+import { ErrorNotice, OperationNotice } from "../../shared/ErrorNotice";
+import { IslandResizers } from "../../shared/IslandResizers";
+import { repositoryName } from "../../repositoryView";
+import { Tooltip } from "../../shared/Tooltip";
+import {
+  dismissOperation,
+  runOperation,
+  useOperation,
+} from "../sync/operations";
 import { useEffect, useRef, useState } from "react";
-import { Archive, RefreshCw, Trash2 } from "lucide-react";
-import { stash, type StashEntry, type StashAction } from "../../ipc/stash";
-import { errorText, type Snapshot, type Patch } from "../../ipc/repository";
-import { PatchViewer } from "../PatchViewer";
+import { Archive, ArchiveRestore, RefreshCw, Trash2 } from "lucide-react";
+import {
+  stash,
+  type StashEntry,
+  type StashDiff,
+  type StashAction,
+} from "../../ipc/stash";
+import { errorText, type Snapshot } from "../../ipc/repository";
+import { ChangesTree } from "../changes/ChangesTree";
+import { changeGroups } from "../changes/model";
+import { openCommitDiff } from "../changes/DiffWindow";
 import "./stash.css";
 
 type Props = {
+  projectId: string;
   root: Snapshot;
-  close: () => void;
+  onBusy?: (busy: boolean) => void;
   refresh: () => Promise<void>;
 };
-export function Stash({ root, close, refresh }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export function GlobalStash({
+  roots,
+  refresh,
+  projectId,
+}: {
+  projectId: string;
+  roots: Snapshot[];
+  refresh: () => Promise<void>;
+}) {
+  const [selected, setSelected] = useState(roots[0]?.repoId ?? "");
+  const [busy, setBusy] = useState(false);
+  const root = roots.find((item) => item.repoId === selected) ?? roots[0];
+  return (
+    <section className="global-stash" aria-label="Common Stash">
+      <header>
+        <h2>Common Stash</h2>
+        <label>
+          Repository{" "}
+          <select
+            aria-label="Stash repository"
+            value={root?.repoId ?? ""}
+            disabled={busy}
+            onChange={(event) => setSelected(event.target.value)}
+          >
+            {roots.map((item) => (
+              <option key={item.repoId} value={item.repoId}>
+                {repositoryName(item.path)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </header>
+      {root ? (
+        <Stash
+          key={root.repoId}
+          projectId={projectId}
+          root={root}
+          refresh={refresh}
+          onBusy={setBusy}
+        />
+      ) : (
+        <p>No tracked repositories.</p>
+      )}
+    </section>
+  );
+}
+
+export function Stash({ root, projectId, refresh, onBusy }: Props) {
   const flight = useRef(false);
   const [entries, setEntries] = useState<StashEntry[]>([]);
   const [entry, setEntry] = useState<StashEntry | null>(null);
-  const [patch, setPatch] = useState<Patch | null>(null);
+  const [patch, setPatch] = useState<StashDiff | null>(null);
   const [message, setMessage] = useState("");
   const [include, setInclude] = useState(false);
-  const [busy, setBusy] = useState(true);
+  const [pending, setBusy] = useState(true);
+  const [listScope, setListScope] = useState("");
+  const scope = JSON.stringify([
+    root.repoId,
+    root.generation,
+    root.head,
+    root.branch,
+  ]);
+  const operation = useOperation(root.repoId);
+  const outcome = operation?.kind === "stash" ? operation : undefined;
+  const busy = pending || listScope !== scope || !!operation?.running;
+  const writing = !!outcome?.running;
+  // The component that started this write may already have unmounted.
+  const completedWrite = writing ? undefined : outcome?.id;
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [conflicts, setConflicts] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<StashEntry | null>(null);
+  const notice = outcome?.message;
+  const conflicts = outcome?.conflicts ?? [];
+  const [confirm, setConfirm] = useState<
+    (StashEntry & { kind: "drop" | "pop" }) | null
+  >(null);
   const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    onBusy?.(busy || !!confirm);
+  }, [busy, confirm, onBusy]);
+
   const tracked = root.files.filter((f) => f.xy !== "??").length;
   const untracked = root.files.length - tracked;
   const blocked =
     (!!root.operation && root.operation.kind !== "idle") ||
     !root.head ||
     root.files.some((f) => f.xy.includes("U") || ["AA", "DD"].includes(f.xy));
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+
   useEffect(() => {
     let active = true;
     setBusy(true);
     setConfirm(null);
     setEntry(null);
     setEntries([]);
+    if (writing) return;
     void stash
       .list(root)
       .then((list) => {
@@ -51,12 +132,15 @@ export function Stash({ root, close, refresh }: Props) {
         if (active) setError(errorText(e));
       })
       .finally(() => {
-        if (active) setBusy(false);
+        if (active) {
+          setListScope(scope);
+          setBusy(false);
+        }
       });
     return () => {
       active = false;
     };
-  }, [root.repoId, revision]);
+  }, [scope, revision, writing, completedWrite]);
   useEffect(() => {
     let active = true;
     setPatch(null);
@@ -67,7 +151,7 @@ export function Stash({ root, close, refresh }: Props) {
           if (active) setPatch(p);
         })
         .catch((e) => {
-          if (active) setPatch({ patch: "", message: errorText(e) });
+          if (active) setError(errorText(e));
         });
     return () => {
       active = false;
@@ -76,71 +160,77 @@ export function Stash({ root, close, refresh }: Props) {
   async function mutate(action: StashAction) {
     if (flight.current || busy) return;
     flight.current = true;
-    setBusy(true);
     setError("");
-    setNotice("");
     setConfirm(null);
-    setConflicts([]);
     try {
-      const result = await stash.change(root, action);
-      const hash = result.oid?.slice(0, 10) ?? "";
-      if (action.kind === "push") {
-        setMessage("");
-        setInclude(false);
-        setNotice("Создан stash " + hash);
-      } else if (action.kind === "drop") setNotice("Удалена запись " + hash);
-      else if (result.conflicts.length) {
-        setConflicts(result.conflicts);
-        setNotice(
-          "Конфликт при применении. Запись " +
-            hash +
-            " сохранена. Откройте «Конфликты» на панели изменений и проверьте индекс Git.",
-        );
-      } else setNotice("Изменения применены. Запись " + hash + " сохранена.");
-    } catch (e) {
-      setError(errorText(e));
+      await runOperation(
+        root,
+        "stash",
+        async () => {
+          const result = await stash.change(root, action);
+          const hash = result.oid?.slice(0, 10) ?? "";
+          if (action.kind === "push") {
+            setMessage("");
+            setInclude(false);
+            return { message: "Created stash " + hash };
+          }
+          if (action.kind === "drop")
+            return { message: "Deleted entry " + hash };
+          if (result.conflicts.length)
+            return {
+              conflicts: result.conflicts,
+              message:
+                "Conflicts while applying. Entry " +
+                hash +
+                " was kept. Open Merge and Conflicts in the repository panel and check the Git index.",
+            };
+          if (action.kind === "pop")
+            return {
+              message: "Changes applied. Entry " + hash + " was removed.",
+            };
+          return { message: "Changes applied. Entry " + hash + " was kept." };
+        },
+        refresh,
+      );
     } finally {
-      await refresh().catch((e) => setError(errorText(e)));
-      setRevision((n) => n + 1);
       flight.current = false;
     }
   }
   return (
-    <dialog
+    <section
       className="stash-dialog"
-      ref={dialog}
       aria-label="Stash"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (confirm) setConfirm(null);
-        else if (!busy) close();
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && confirm) {
+          event.preventDefault();
+          setConfirm(null);
+        }
       }}
     >
       <header>
         <Archive size={19} />
         <h2>Stash</h2>
-        <span title={root.path}>
-          {root.path} · {root.branch}
+        <span data-hint={root.path}>
+          {repositoryName(root.path)} · {root.branch}
         </span>
-        <button
-          aria-label="Обновить stash"
-          disabled={busy || !!confirm}
-          onClick={() => {
-            setError("");
-            setRevision((n) => n + 1);
-          }}
-        >
-          <RefreshCw size={15} />
-        </button>
-        <button className="stash-close" disabled={busy} onClick={close}>
-          Закрыть
-        </button>
+        <Tooltip inline label="Refresh stash">
+          <button
+            aria-label="Refresh stash"
+            disabled={busy || !!confirm}
+            onClick={() => {
+              setError("");
+              setRevision((n) => n + 1);
+            }}
+          >
+            <RefreshCw size={15} />
+          </button>
+        </Tooltip>
       </header>
       <fieldset disabled={busy || !!confirm || blocked}>
         <input
           className="stash-message"
-          placeholder="Сообщение stash"
-          aria-label="Сообщение stash"
+          placeholder="Stash message"
+          aria-label="Stash message"
           maxLength={8192}
           value={message}
           onChange={(e) => setMessage(e.target.value)}
@@ -152,7 +242,7 @@ export function Stash({ root, close, refresh }: Props) {
             checked={include}
             onChange={(e) => setInclude(e.target.checked)}
           />{" "}
-          Включить новые файлы ({untracked})
+          Include untracked files ({untracked})
         </label>
         <button
           className="stash-push primary"
@@ -161,22 +251,40 @@ export function Stash({ root, close, refresh }: Props) {
             void mutate({ kind: "push", message, includeUntracked: include })
           }
         >
-          Сохранить в stash
+          Save to stash
         </button>
       </fieldset>
-      <p>
-        Будут убраны все отслеживаемые изменения этой рабочей копии ({tracked}),
-        включая индекс. Галочки коммита не учитываются.
+      <p hidden={!!confirm}>
+        All tracked changes in this working copy will be removed ({tracked}),
+        including staged changes. Commit selection does not apply.
       </p>
       {blocked && (
         <p className="stash-warning">
           {root.head
-            ? "Сначала завершите текущую операцию Git или разрешите конфликты."
-            : "Для stash нужен первый коммит."}
+            ? "Finish the current Git operation or resolve conflicts first."
+            : "Stash requires an initial commit."}
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {outcome?.error && (
+        <ErrorNotice
+          key={outcome.id}
+          message={outcome.error}
+          onDismiss={() => dismissOperation(root.repoId)}
+        />
+      )}
+      {error && (
+        <ErrorNotice
+          message={error}
+          onDismiss={patch ? () => setError("") : undefined}
+        />
+      )}
+      {notice && !confirm && (
+        <OperationNotice
+          key={outcome?.id}
+          message={notice}
+          onDismiss={() => dismissOperation(root.repoId)}
+        />
+      )}
       {conflicts.length > 0 && (
         <ul className="stash-warning">
           {conflicts.map((path) => (
@@ -185,8 +293,9 @@ export function Stash({ root, close, refresh }: Props) {
         </ul>
       )}
       <section className="stash-content">
+        <IslandResizers />
         <aside>
-          {!entries.length && <p>{busy ? "Загрузка…" : "Нет записей stash"}</p>}
+          {!entries.length && <p>{busy ? "Loading…" : "No stash entries"}</p>}
           {entries.map((item) => (
             <button
               key={item.index + item.oid}
@@ -208,67 +317,136 @@ export function Stash({ root, close, refresh }: Props) {
             </button>
           ))}
         </aside>
-        {entry && (
-          <PatchViewer
-            key={entry.oid}
-            left="База"
-            right="Stash"
-            path={entry.message}
-            patch={patch?.patch ?? ""}
-            message={patch ? patch.message : "Загрузка…"}
-          />
-        )}
+        {entry &&
+          (patch ? (
+            <ChangesTree
+              key={entry.index + entry.oid}
+              groups={changeGroups(
+                patch.map((context) => ({
+                  ...context,
+                  repoId: root.repoId,
+                  repository: root.path,
+                  sourceLabel: {
+                    staged: "Staged",
+                    unstaged: "Unstaged",
+                    untracked: "Untracked",
+                  }[context.layer],
+                  subject: entry.message,
+                })),
+              )}
+              onOpen={(file) => {
+                void openCommitDiff(projectId, [file], file.key).catch((e) =>
+                  setError(errorText(e)),
+                );
+              }}
+              showDiff={(files) => {
+                void openCommitDiff(projectId, files).catch((e) =>
+                  setError(errorText(e)),
+                );
+              }}
+            />
+          ) : (
+            <p>{error ? "Changes unavailable" : "Loading changes…"}</p>
+          ))}
       </section>
       {confirm ? (
         <section
           role="alertdialog"
-          aria-label="Удаление stash"
+          aria-label={confirm.kind === "pop" ? "Pop stash" : "Delete stash"}
           className="stash-confirmation"
         >
           <p>
-            Удалить запись stash@{"{"}
+            {confirm.kind === "pop"
+              ? "Apply and remove stash entry stash@"
+              : "Delete stash entry stash@"}
+            {"{"}
             {confirm.index}
-            {"}"} «{confirm.message}»? Восстановление не гарантируется.
+            {"}"} «{confirm.message}»?{" "}
+            {confirm.kind === "pop"
+              ? "The entry will be removed only after successful application. If applying fails or conflicts, it will be kept."
+              : "Recovery is not guaranteed."}
           </p>
+          {confirm.kind === "pop" &&
+            patch?.some((group) => group.layer === "staged") && (
+              <p>
+                The saved index will not be restored. Pop applies the final
+                working tree. Changes saved only in the index may be lost. Use
+                Apply to keep the stash.
+              </p>
+            )}
           <code>{confirm.oid}</code>
           <button
             className="stash-cancel"
             autoFocus
             onClick={() => setConfirm(null)}
           >
-            Отмена
+            Cancel
           </button>
           <button
-            className="stash-confirm"
-            onClick={() =>
-              void mutate({
-                kind: "drop",
-                index: confirm.index,
-                oid: confirm.oid,
-                confirmed: true,
-              })
+            className={
+              confirm.kind === "pop"
+                ? "stash-pop-confirm primary"
+                : "stash-confirm"
             }
+            disabled={
+              busy || blocked || (confirm.kind === "pop" && !confirm.popToken)
+            }
+            onClick={() => {
+              if (confirm.kind === "pop") {
+                if (!confirm.popToken) return;
+                void mutate({
+                  kind: "pop",
+                  index: confirm.index,
+                  oid: confirm.oid,
+                  confirmed: true,
+                  token: confirm.popToken,
+                });
+              } else
+                void mutate({
+                  kind: "drop",
+                  index: confirm.index,
+                  oid: confirm.oid,
+                  confirmed: true,
+                });
+            }}
           >
-            Подтвердить удаление
+            {confirm.kind === "pop" ? "Confirm Pop" : "Confirm deletion"}
           </button>
         </section>
       ) : (
         entry && (
           <section className="stash-actions">
-            {!entry.canDrop && (
-              <p className="stash-warning">
-                Удаление доступно только для единственной записи stash в
-                поддерживаемом формате хранения Git. Для этого списка удалите
-                запись через Git после проверки её OID.
+            {patch?.some((group) => group.layer === "staged") && (
+              <p>
+                Apply restores the working changes without requesting the saved
+                index. The stash keeps both layers.
               </p>
             )}
             <button
               className="stash-drop"
+              data-hint={
+                !entry.canDrop
+                  ? "Delete is available only for a single stash entry in supported Git storage."
+                  : undefined
+              }
               disabled={busy || blocked || !entry.canDrop}
-              onClick={() => setConfirm(entry)}
+              onClick={() => setConfirm({ ...entry, kind: "drop" })}
             >
               <Trash2 size={15} />
-              Удалить…
+              Delete…
+            </button>
+            <button
+              className="stash-pop"
+              disabled={busy || blocked || !patch || !entry.popToken}
+              data-hint={
+                !entry.popToken
+                  ? "Refresh the stash list to check whether Pop is available."
+                  : undefined
+              }
+              onClick={() => setConfirm({ ...entry, kind: "pop" })}
+            >
+              <ArchiveRestore size={15} />
+              Pop…
             </button>
             <button
               className="stash-apply primary"
@@ -281,11 +459,11 @@ export function Stash({ root, close, refresh }: Props) {
                 })
               }
             >
-              Применить и оставить в stash
+              Apply and keep in stash
             </button>
           </section>
         )
       )}
-    </dialog>
+    </section>
   );
 }

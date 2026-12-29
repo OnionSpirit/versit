@@ -1,0 +1,99 @@
+.sync-remotes {
+  width: min(670px, 94vw);
+  max-height: 92vh;
+  padding: 18px;
+  overflow: auto;
+  font-size: var(--ui-size);
+}
+.sync-remotes header,
+.sync-remotes fieldset,
+.sync-progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.sync-remotes header {
+  background: none;
+  padding: 0;
+  border: 0;
+}
+.sync-remotes h2 {
+  flex: 1;
+}
+.sync-remotes fieldset {
+  border: 0;
+  padding: 8px 0;
+}
+.sync-remotes p {
+  margin: 12px 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.sync-remotes input,
+.sync-remotes select {
+  color: var(--text);
+  background: var(--mantle);
+  border: var(--edge);
+  padding: 7px;
+  max-width: 65vw;
+}
+.sync-remotes button:disabled {
+  opacity: 0.5;
+}
+.sync-remotes [role="alert"] {
+  color: var(--negative);
+}
+.sync-remotes [role="alertdialog"] {
+  border: var(--edge);
+  padding: 12px;
+  margin: 12px 0;
+}
+.sync-remotes li {
+  font: var(--ui-size) var(--app-font);
+  overflow-wrap: anywhere;
+  padding: 4px 0;
+}
+.sync-remotes label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.sync-remotes details {
+  margin: 14px 0;
+}
+.sync-remotes .sync-context,
+.sync-address {
+  color: var(--muted);
+}
+.sync-options,
+.sync-remotes details {
+  min-width: 0;
+}
+.sync-remotes input,
+.sync-remotes select {
+  border-radius: var(--menu-radius);
+}
+.force-confirm > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sync-dialog .force-confirm {
+  width: min(490px, 90vw);
+  border: var(--tile-border);
+  background: var(--base);
+  color: var(--text);
+  border-radius: var(--island-radius);
+}
+.sync-dialog .force-confirm::backdrop {
+  background: var(--tile-backdrop);
+}
+.sync-dialog .force-confirm code {
+  overflow-wrap: anywhere;
+}
+.force-confirm .confirm-force {
+  color: var(--negative);
+}

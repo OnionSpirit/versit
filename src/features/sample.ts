@@ -92,12 +92,12 @@ export const files: Change[] = [
   },
 ];
 export const history = [
-  ["dc14c3a", "Добавить повтор запросов", "Иван", "14:32"],
-  ["b702d9c", "Обновить документацию", "Анна", "12:05"],
-  ["e1d6547", "Объединить ветку feature/client", "Иван", "Вчера"],
-  ["8ab258d", "Добавить таймаут для клиента", "Анна", "Вчера"],
-  ["7ae634c", "Настроить журнал запросов", "Иван", "12 дек"],
-  ["0035cf2", "Создать проект Orbit", "Иван", "11 дек"],
+  ["dc14c3a", "Retry failed requests", "Ivan", "14:32"],
+  ["b702d9c", "Update documentation", "Anna", "12:05"],
+  ["e1d6547", "Merge branch feature/client", "Ivan", "Yesterday"],
+  ["8ab258d", "Set a client timeout", "Anna", "Yesterday"],
+  ["7ae634c", "Configure request logging", "Ivan", "Dec 12"],
+  ["0035cf2", "Create Orbit project", "Ivan", "Dec 11"],
 ];
 export function stats(file: Change) {
   let add = 0,
