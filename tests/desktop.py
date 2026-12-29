@@ -1433,7 +1433,7 @@ impl Cache {{
             wait("document.querySelector('.editor-external-menu')?.innerText.includes('Versit Test Editor')")
             if os.environ.get("VERSIT_SCREENSHOTS"):
                 Path(os.environ["VERSIT_SCREENSHOTS"], "editor-menu.png").write_bytes(base64.b64decode(request("GET", session + "/screenshot")))
-            run("Array.from(document.querySelectorAll('.editor-external-menu button')).find(e=>e.innerText==='Versit Test Editor').click()")
+            run("Array.from(document.querySelectorAll('.editor-external-menu button')).find(e=>e.textContent==='Versit Test Editor').click()")
             wait("!document.querySelector('.editor-external-menu')")
             for _ in range(80):
                 if editor_probe.with_suffix(".path").exists():
@@ -1548,8 +1548,11 @@ impl Cache {{
         run("document.querySelector('.project-menu-actions [data-project-path=open]').click()")
         wait("document.querySelector('.navigation-branches summary') !== null")
         run("document.querySelector('.navigation-branches summary').click()")
-        wait("Array.from(document.querySelectorAll('.navigation-branches button')).some(el=>el.innerText==='nested-feature')")
-        run("Array.from(document.querySelectorAll('.navigation-branches button')).find(el=>el.innerText==='nested-feature').click()")
+        nested_branch = ("Array.from(document.querySelectorAll('.navigation-branches button.branch-filter:enabled'))"
+                         f".find(el=>el.dataset.hint==={json.dumps(str(nested) + ' · refs/heads/nested-feature')})")
+        wait(f"{nested_branch} !== undefined")
+        assert run(f"return {nested_branch}.querySelector('.branch-label').textContent") == "nested-feature"
+        run(f"{nested_branch}.click()")
         wait("document.querySelector('.global-details')?.innerText.includes('Nested commit')")
         assert run("return document.querySelectorAll('.global-graph > header [aria-pressed=true]').length===1")
         run("document.querySelector('.header-stash').click()")
@@ -2390,7 +2393,7 @@ impl Cache {{
         wait("!document.querySelector('.navigation-screen .navigation-revoke')")
         run("Array.from(document.querySelectorAll('.navigation-recent-entry button')).find(el=>el.dataset.hint?.endsWith('/orbit')).click()")
         wait("document.querySelector('.trust-dialog[open]') !== null")
-        run("Array.from(document.querySelectorAll('.trust-dialog button')).find(el=>el.innerText==='Cancel').click()")
+        run("Array.from(document.querySelectorAll('.trust-dialog button')).find(el=>el.textContent==='Cancel').click()")
         wait("document.querySelector('.welcome') !== null && !document.querySelector('dialog')")
         request("POST", session + "/refresh", {})
         wait("document.documentElement.dataset.theme==='dark'")
