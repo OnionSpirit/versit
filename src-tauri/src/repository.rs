@@ -1910,22 +1910,24 @@ mod discovery_tests {
     fn recent_reload_preserves_identifiers_and_other_instance_paths() {
         let fixture = Fixture::new();
         let settings = fixture.0.join("settings/recent-v1.json");
+        let first = fixture.0.join("first");
+        let second = fixture.0.join("second");
         let mut registry = Registry {
             settings: Some(settings.clone()),
             ..Registry::default()
         };
-        registry.remember(PathBuf::from("/first"));
-        let first = registry.recent[0].0.clone();
-        save_recent(&settings, Path::new("/second")).unwrap();
+        registry.remember(first.clone());
+        let first_id = registry.recent[0].0.clone();
+        save_recent(&settings, &second).unwrap();
         registry.reload_recent();
-        assert_eq!(registry.recent[0].1, Path::new("/second"));
-        assert_eq!(registry.recent[1].0, first);
+        assert_eq!(registry.recent[0].1, second);
+        assert_eq!(registry.recent[1].0, first_id);
         fs::remove_file(&settings).unwrap();
         registry.reload_recent();
         assert_eq!(registry.recent.len(), 2);
-        save_recent(&settings, Path::new("/other")).unwrap();
+        save_recent(&settings, &fixture.0.join("other")).unwrap();
         registry.reload_recent();
-        assert_eq!(registry.recent_ids[&first], Path::new("/first"));
+        assert_eq!(registry.recent_ids[&first_id], first);
     }
     #[test]
     fn persistent_trust_requires_same_complete_discovery() {
@@ -1968,17 +1970,19 @@ mod discovery_tests {
         let fixture = Fixture::new();
         let settings = fixture.0.join("settings/recent-v1.json");
         for i in 0..8 {
-            save_recent(&settings, Path::new(&format!("/old-{i}"))).unwrap();
+            save_recent(&settings, &fixture.0.join(format!("old-{i}"))).unwrap();
         }
         let mut stale_instance = Registry {
             settings: Some(settings.clone()),
             ..Registry::default()
         };
         stale_instance.reload_recent();
-        save_recent(&settings, Path::new("/other-instance")).unwrap();
-        stale_instance.remember(PathBuf::from("/opened"));
-        assert_eq!(stale_instance.recent[0].1, Path::new("/opened"));
-        assert_eq!(stale_instance.recent[1].1, Path::new("/other-instance"));
+        let other = fixture.0.join("other-instance");
+        let opened = fixture.0.join("opened");
+        save_recent(&settings, &other).unwrap();
+        stale_instance.remember(opened.clone());
+        assert_eq!(stale_instance.recent[0].1, opened);
+        assert_eq!(stale_instance.recent[1].1, other);
     }
     #[test]
     fn remembered_linked_repository_rejects_replaced_git_directory() {
@@ -2001,10 +2005,10 @@ mod discovery_tests {
         let first = Fixture::new();
         let second = Fixture::new();
         let settings = first.0.join("settings/recent-v1.json");
-        save_recent(&settings, Path::new("/first")).unwrap();
-        save_recent(&settings, Path::new("/second")).unwrap();
-        let paths: Vec<String> = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
-        assert_eq!(paths, ["/second", "/first"]);
+        save_recent(&settings, &first.0).unwrap();
+        save_recent(&settings, &second.0).unwrap();
+        let paths: Vec<PathBuf> = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+        assert_eq!(paths, [second.0.as_path(), first.0.as_path()]);
         let one = discover(&first.0).unwrap();
         let two = discover(&second.0).unwrap();
         save_trust(&settings, &one.roots).unwrap();
