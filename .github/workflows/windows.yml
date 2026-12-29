@@ -17,7 +17,7 @@ jobs:
       - name: Build the native MSVC application
         run: pnpm tauri build --no-bundle
       - name: Test discovery, repository identity and grouped tracking
-        run: cargo test --release --locked -p versit --features tauri/custom-protocol repository::
+        run: "cargo test --release --locked -p versit --features tauri/custom-protocol repository::"
       - name: Check that the application opens a window
         shell: pwsh
         run: |
