@@ -3,6 +3,32 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  dev:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: pnpm/action-setup@v4
+      - name: Check that pnpm start opens Versit and keeps Vite running
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'target\debug\versit.exe'
+          $launcher = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c pnpm start' -NoNewWindow -PassThru
+          try {
+            do {
+              if ($launcher.WaitForExit(1000)) { throw "pnpm start exited with code $($launcher.ExitCode)" }
+              $app = Get-Process -Name versit -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 }
+            } until ($app)
+            $page = Invoke-WebRequest -Uri 'http://localhost:1420/' -TimeoutSec 10
+            if ($page.Content -notmatch '/src/main.tsx') { throw "Vite did not serve Versit" }
+            if ($launcher.HasExited -or $app.HasExited) { throw "Versit exited during startup" }
+          } finally {
+            if (!$launcher.HasExited) { $launcher.Kill($true) }
+          }
   build:
     runs-on: windows-latest
     steps:
