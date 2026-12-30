@@ -3722,8 +3722,15 @@ if sys.argv[1] == "prepared":
         assert local(history_root, "symbolic-ref", "--short", "HEAD") == b"main\n"
         assert local(history_root, "ls-files", "--stage", "-z") == before_index
         assert not (history_root / "topic-only.txt").exists()
-        # The result notification can precede the final snapshot refresh.
-        wait("!!document.querySelector('.repository-panel:not([hidden]) .open-branch:enabled')")
+        # The rail can briefly be enabled between the push notification
+        # and reloading refs. Wait for the new tracking range before focusing.
+        wait("""(() => {
+            const panel = document.querySelector('.repository-panel:not([hidden])');
+            const push = panel?.querySelector('.sync-push-tile:not([hidden])');
+            return push?.querySelector('.sync-branch')?.value === 'feature/cache-policy'
+                && push.querySelector('.outgoing-graph .outgoing-empty:not([role])')?.textContent === 'No outgoing commits.'
+                && !!panel.querySelector('.open-branch:enabled');
+        })()""")
         run("document.querySelector('.repository-panel:not([hidden]) .open-branch:enabled').focus()")
         keys("\ue007")
         wait("!document.querySelector('dialog[open]') && !!document.querySelector('.log-table .virtual-commit-gap[data-gap=after]')")
