@@ -112,7 +112,7 @@ For source builds install the [Windows build tools](https://v2.tauri.app/start/p
 
 ## macOS (experimental)
 
-Install Git, Xcode Command Line Tools and rustup. Use the Cargo command above. macOS supplies WebKit. This is an experimental desktop target. Use an external editor to save working files. The macOS window and packaging have not been verified.
+Install Git, Xcode Command Line Tools and rustup. Use the Cargo command above. macOS supplies WebKit. This is an experimental desktop target. Use an external editor to save working files. GitHub Actions builds a universal executable for Apple Silicon and Intel in `versit-macos.tar.gz`. The binary has an ad hoc signature and is not notarized. The macOS window has not been tested.
 
 ## Linux development and verification
 

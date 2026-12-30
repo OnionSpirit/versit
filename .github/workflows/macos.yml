@@ -4,13 +4,23 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    # Build both architectures without waiting for a hosted ARM64 runner.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - name: Build with the embedded user interface
-        run: cargo build --locked --release
-      - run: tar -czf versit-macos.tar.gz -C target/release versit
+      - name: Build for Apple Silicon and Intel
+        run: |
+          cargo build --locked --release --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: Assemble and verify the universal executable
+        run: |
+          lipo -create target/aarch64-apple-darwin/release/versit target/x86_64-apple-darwin/release/versit -output target/versit
+          lipo target/versit -verify_arch arm64 x86_64
+          codesign --force --sign - target/versit
+          codesign --verify --strict --all-architectures target/versit
+          test -x target/versit
+          tar -czf versit-macos.tar.gz -C target versit
       - uses: actions/upload-artifact@v4
         with:
           name: versit-macos
