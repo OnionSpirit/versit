@@ -2,17 +2,37 @@
 
 ## Быстрый запуск · [English](README.md)
 
-**Готовая сборка** — распакуйте архив и откройте `versit` в Linux или `versit.exe` в Windows. Если в комплекте есть `WebView2Loader.dll`, оставьте её рядом с программой. Нужны Git и системный WebView (WebKitGTK 4.1 в Linux или WebView2 в Windows). Интерфейс встроен в программу. Для запуска не требуются Node.js, npm, pnpm, Rust или локальный сервер.
+**[Скачать Versit Desktop v0.1.0-wasm.1](https://github.com/OnionSpirit/versit/releases/tag/v0.1.0-wasm.1)** · Предварительный выпуск
 
-**Из исходников** — установите Git, rustup и системные средства сборки. Выполните в корне проекта
+Выберите свою систему и распакуйте архив. **Внутри один исполняемый файл.** Интерфейс уже встроен. Для запуска не нужны Node.js, npm, pnpm, Rust или локальный сервер.
+
+| Скачать | Как запустить | Что нужно в системе |
+| --- | --- | --- |
+| [Windows x64 · ZIP](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-windows-x64.zip) | Дважды щёлкните по `versit.exe` | [Git для Windows](https://gitforwindows.org/) и [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
+| [Linux x64 · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-linux-x64.tar.gz) | Выполните `./versit` в папке после распаковки | Git, GTK 3 и WebKitGTK 4.1. Собрано на Ubuntu 24.04 |
+| [macOS · Apple Silicon и Intel · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-macos.tar.gz) | Откройте `versit` или выполните `./versit` в папке после распаковки | Git и системный WebKit. Подпись ad hoc, без нотариального заверения Apple |
+
+В [сборке для Windows](#демонстрационная-сборка-windows-x64) можно просматривать репозитории, историю и изменения. Часть операций записи и сетевых операций недоступна. [Поддержка macOS](#macos-экспериментальная-поддержка) экспериментальная. Архивы **Source code** на GitHub нужны только для самостоятельной сборки.
+
+## Сборка и запуск из исходников
+
+Установите Git, [rustup](https://rustup.rs/) и средства сборки для [Linux](#разработка-и-проверка-на-linux), [Windows](#демонстрационная-сборка-windows-x64) или [macOS](#macos-экспериментальная-поддержка). В корне рабочей копии `wasm-desktop` или распакованного архива исходников выполните
 
 ```sh
 cargo run --locked --release
 ```
 
-Для сборки без запуска используйте `cargo build --locked --release`. Исполняемый файл появится в `target/release/`. Команда работает и в распакованном архиве исходников с каталогом `embedded-ui/`. Зависимости и ограничения описаны в разделах для [Linux](#разработка-и-проверка-на-linux), [Windows](#демонстрационная-сборка-windows-x64) и [macOS](#macos-экспериментальная-поддержка).
+Чтобы скачать исходники выпуска и сразу запустить приложение, вставьте в терминал или PowerShell эти команды.
 
-Окна создаёт Tauri. [Встроенный интерфейс](docs/adr/011-embedded-wasm.md) объединяет React и просмотрщик изменений на Rust, Leptos и WebAssembly для режимов Unified и Side by side. Редактор загружается по требованию.
+```sh
+git clone --branch v0.1.0-wasm.1 --depth 1 https://github.com/OnionSpirit/versit.git versit-wasm
+cd versit-wasm
+cargo run --locked --release
+```
+
+Для сборки без запуска выполните `cargo build --locked --release`. В Windows откройте `target/release/versit.exe`, в Linux и macOS — `target/release/versit`. Исполняемый файл можно перенести отдельно.
+
+Оболочка Tauri встраивает [интерфейс](docs/adr/011-embedded-wasm.md) из `embedded-ui/`. Рабочая область использует React, просмотр изменений работает на Rust и Leptos через WebAssembly, редактор загружается по требованию. Инструменты фронтенда нужны только для [пересборки интерфейса](#обновление-встроенного-интерфейса).
 
 ## О Versit
 
@@ -104,7 +124,7 @@ Push позволяет отправить другую локальную ве�
 
 ## Демонстрационная сборка Windows x64
 
-Распакуйте ZIP целиком в одну папку и запустите `versit.exe`. Если в архиве есть `WebView2Loader.dll`, оставьте её рядом с программой. Установите [Git for Windows](https://gitforwindows.org/) и [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Откройте существующую доверенную рабочую копию для просмотра Changes, веток, Git Log и diff.
+Распакуйте `versit-windows-x64.zip` и откройте `versit.exe`. В архиве выпуска только этот файл. Установите [Git for Windows](https://gitforwindows.org/) и [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Откройте существующую доверенную рабочую копию для просмотра Changes, веток, Git Log и diff.
 
 У сборки есть [ограничения](docs/adr/009-windows-preview.md). Сохраняйте рабочие файлы через внешний редактор. Недоступны Commit, Amend, подготовка разрешённых конфликтов, Merge, Rebase, Cherry Pick, Pop и Drop в Stash, создание и клонирование репозиториев, сетевая синхронизация. Другие локальные операции Git могут изменять репозиторий.
 

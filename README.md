@@ -2,17 +2,37 @@
 
 ## Quick start · [Русский](README.ru.md)
 
-**Ready-made build** — extract the archive and open `versit` on Linux or `versit.exe` on Windows. Keep `WebView2Loader.dll` next to the executable if supplied. You need Git and the system WebView (WebKitGTK 4.1 on Linux or WebView2 on Windows). The executable contains the interface and starts without Node.js, npm, pnpm, Rust or a local server.
+**[Download Versit Desktop v0.1.0-wasm.1](https://github.com/OnionSpirit/versit/releases/tag/v0.1.0-wasm.1)** · Preview
 
-**From the source folder** — with Git, rustup and the platform build tools installed, run this in the project root.
+Pick your system and extract the archive. **Each download contains one executable.** The interface is built in. You can run it without Node.js, npm, pnpm, Rust or a local server.
+
+| Download | Run | System requirements |
+| --- | --- | --- |
+| [Windows x64 · ZIP](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-windows-x64.zip) | Double-click `versit.exe` | [Git for Windows](https://gitforwindows.org/) and [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
+| [Linux x64 · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-linux-x64.tar.gz) | Run `./versit` in the extracted folder | Git, GTK 3 and WebKitGTK 4.1. Built on Ubuntu 24.04 |
+| [macOS · Apple Silicon and Intel · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-macos.tar.gz) | Open `versit` or run `./versit` in the extracted folder | Git and the system WebKit. Ad hoc signed, not notarized |
+
+On Windows, the [preview](#windows-x64-preview) supports browsing repositories, history and diffs. Several write and network operations are unavailable. The [macOS build](#macos-experimental) is experimental. GitHub’s **Source code** archives are for building the application yourself.
+
+## Build and run from source
+
+Install Git, [rustup](https://rustup.rs/) and the platform build tools for [Linux](#linux-development-and-verification), [Windows](#windows-x64-preview) or [macOS](#macos-experimental). From the root of the `wasm-desktop` checkout or the extracted release source, run
 
 ```sh
 cargo run --locked --release
 ```
 
-To build without launching, use `cargo build --locked --release`. The executable is in `target/release/`. The same command works from a source snapshot with `embedded-ui/` included. See [Linux](#linux-development-and-verification), [Windows](#windows-x64-preview) and [macOS](#macos-experimental) for prerequisites and limitations.
+To start with a fresh checkout, paste this into a terminal or PowerShell.
 
-The desktop shell uses Tauri. The [built-in interface](docs/adr/011-embedded-wasm.md) combines React with a Rust/Leptos WebAssembly viewer for unified and side-by-side diffs. The editor loads on demand.
+```sh
+git clone --branch v0.1.0-wasm.1 --depth 1 https://github.com/OnionSpirit/versit.git versit-wasm
+cd versit-wasm
+cargo run --locked --release
+```
+
+To build without launching, run `cargo build --locked --release`. Open `target/release/versit.exe` on Windows or `target/release/versit` on Linux and macOS. You can move the executable on its own.
+
+The Tauri shell embeds the [interface](docs/adr/011-embedded-wasm.md) from `embedded-ui/`. React handles the workspace, Rust and Leptos render diffs through WebAssembly, and the editor loads on demand. Only [rebuilding the interface](#updating-the-embedded-interface) requires frontend tools.
 
 ## About Versit
 
@@ -104,7 +124,7 @@ Catppuccin Mocha, Latte and live system-following themes are available. The choi
 
 ## Windows x64 preview
 
-To try the portable build, extract the entire ZIP into one folder and run `versit.exe`. Keep `WebView2Loader.dll` next to it if included. Install [Git for Windows](https://gitforwindows.org/) and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Open an existing trusted working copy to browse Changes, branches, Git Log and diffs.
+Extract `versit-windows-x64.zip` and open `versit.exe`. The release ZIP contains just this file. Install [Git for Windows](https://gitforwindows.org/) and the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Open an existing trusted working copy to browse Changes, branches, Git Log and diffs.
 
 This preview has [platform limits](docs/adr/009-windows-preview.md). Use an external editor to save working files. Commit, Amend, conflict staging, merge, rebase, cherry-pick, stash Pop and Drop, repository creation, cloning and network synchronization are unavailable. Other local Git actions can still modify repositories.
 

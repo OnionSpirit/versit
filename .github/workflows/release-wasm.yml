@@ -1,0 +1,53 @@
+name: Publish Versit Desktop v0.1.0-wasm.1
+on:
+  push:
+    branches: [wasm-desktop]
+    paths:
+      - .github/releases/v0.1.0-wasm.1.md
+      - .github/workflows/release-wasm.yml
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    # One release only, directly on top of the commit tested by all three jobs.
+    if: github.repository == 'OnionSpirit/versit' && github.event.before == 'accf5aad5e10a22f43ff309c4788341fb9d605a7'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify that only release metadata and documentation changed
+        run: |
+          test "$(git rev-parse HEAD^)" = "accf5aad5e10a22f43ff309c4788341fb9d605a7"
+          git diff --exit-code HEAD^ HEAD -- . ':(exclude)README.md' ':(exclude)README.ru.md' \
+            ':(exclude).github/workflows/release-wasm.yml' ':(exclude).github/releases/v0.1.0-wasm.1.md'
+      - name: Retrieve the tested builds and verify the exact release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir bundles
+          cd bundles
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18219294342/zip" > versit-windows-x64.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18221210115/zip" > "$RUNNER_TEMP/linux.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18220389333/zip" > "$RUNNER_TEMP/mac.zip"
+          unzip -p "$RUNNER_TEMP/linux.zip" versit-linux-x64.tar.gz > versit-linux-x64.tar.gz
+          unzip -p "$RUNNER_TEMP/mac.zip" versit-macos.tar.gz > versit-macos.tar.gz
+          sha256sum --check <<'SUMS'
+          f920c6efb013246ed12d31126b799ead6b14aa970e990c42891f95a7b921a292  versit-macos.tar.gz
+          24c652b419b00126792b1e8567c1bddd65063d659a73f08998c3aceb1a10062f  versit-windows-x64.zip
+          c9a1c37de367bd888f51ea06784a3149c6d71a87d34c2e3e93c36383a132331a  versit-linux-x64.tar.gz
+          SUMS
+      - name: Publish the preview at this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0-wasm.1 --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Versit Desktop 0.1.0 · WebAssembly Preview 1" \
+            --notes-file .github/releases/v0.1.0-wasm.1.md \
+            bundles/versit-windows-x64.zip bundles/versit-linux-x64.tar.gz bundles/versit-macos.tar.gz
