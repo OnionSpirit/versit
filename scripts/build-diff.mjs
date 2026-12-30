@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -6,10 +6,18 @@ import { homedir } from "node:os";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dir = join(root, "crates", "diff-wasm");
 // Keep absolute developer paths out of the committed module and Vite hashes.
+// rust-src causes rustc to embed local standard-library paths in panic
+// locations. Use the same virtual paths as a toolchain without rust-src.
+const rustc = (...args) =>
+  execFileSync("rustc", args, { cwd: dir, encoding: "utf8" }).trim();
+const sysroot = rustc("--print", "sysroot");
+const commit = rustc("-vV").match(/^commit-hash: ([a-f0-9]+)$/m)?.[1];
+if (!commit) throw new Error("Cannot determine the Rust compiler revision");
 const remap = [
   [resolve(root), "/versit"],
   [process.env.CARGO_HOME || join(homedir(), ".cargo"), "/cargo"],
   [process.env.RUSTUP_HOME || join(homedir(), ".rustup"), "/rustup"],
+  [join(sysroot, "lib", "rustlib", "src", "rust"), `/rustc/${commit}`],
 ].map(([from, to]) => `--remap-path-prefix=${from}=${to}`);
 const env = { ...process.env, CARGO_ENCODED_RUSTFLAGS: remap.join("\x1f") };
 function run(command, args) {

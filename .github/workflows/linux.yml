@@ -53,4 +53,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build && pnpm format:check && pnpm lint && pnpm test
       - name: Check that the embedded assets match the sources
-        run: git diff --exit-code -- embedded-ui
+        id: snapshot
+        run: |
+          git add --intent-to-add -- embedded-ui
+          git diff --exit-code -- embedded-ui
+      - name: Save rebuilt assets for comparison on mismatch
+        if: failure() && steps.snapshot.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rebuilt-ui
+          path: embedded-ui/
+          retention-days: 1
