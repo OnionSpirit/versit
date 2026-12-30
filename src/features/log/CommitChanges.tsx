@@ -1,4 +1,4 @@
-import { CherryPick } from "../replay/CherryPick";
+import { CommitActions } from "../replay/CommitActions";
 import type { Snapshot } from "../../ipc/repository";
 import { useEffect, useState, type ReactNode } from "react";
 import { GitBranch, GitCommitHorizontal, Tag } from "lucide-react";
@@ -199,7 +199,7 @@ export function CommitChanges({
           root &&
           commit &&
           refresh && (
-            <CherryPick
+            <CommitActions
               key={key + root.generation}
               root={root}
               revisions={revisions}

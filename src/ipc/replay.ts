@@ -4,6 +4,9 @@ import type { Snapshot } from "./repository";
 export type ReplayRequest =
   | { kind: "rebase"; branch: string; onto: string; interactive: boolean }
   | { kind: "cherryPick"; branch: string; commits: string[]; mainline?: number }
+  | { kind: "drop"; branch: string; commits: string[] }
+  | { kind: "reword"; branch: string; commit: string }
+  | { kind: "revert"; branch: string; commit: string; mainline?: number }
   | { kind: "merge"; branch: string; source: string };
 export type ReplayCommit = {
   oid: string;
@@ -25,6 +28,7 @@ export type ReplayPreview = {
   targetOid: string;
   commits: ReplayCommit[];
   paths: string[];
+  autostash?: boolean;
   mode?: "fastForward" | "merge" | "upToDate" | null;
 };
 export type ReplayAction =

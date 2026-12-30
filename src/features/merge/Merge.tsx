@@ -18,7 +18,8 @@ const titles = {
   merge: "Unfinished merge",
   rebase: "Rebase paused",
   cherryPick: "Cherry-pick paused",
-  revert: "Revert",
+  revert: "Revert paused",
+  dropRestore: "Restore local changes after Drop",
   unmerged: "Conflicts without a merge operation",
   unsupported: "Unsupported operation",
 };
@@ -47,9 +48,13 @@ export function Interrupted({
   const flight = useRef(false);
   const busy = pending || !!op?.running;
   const kind =
-    state.kind === "rebase" || state.kind === "cherryPick"
+    state.kind === "rebase" ||
+    state.kind === "cherryPick" ||
+    state.kind === "revert"
       ? state.kind
-      : "merge";
+      : state.kind === "dropRestore"
+        ? "drop"
+        : "merge";
   const isMerge = state.kind === "merge";
   const label = kind === "cherryPick" ? "cherry-pick" : kind;
   useEffect(() => {
@@ -163,7 +168,11 @@ export function Interrupted({
               ? "Replayed commit"
               : kind === "cherryPick"
                 ? "Picked commit"
-                : "Other side"}{" "}
+                : kind === "revert"
+                  ? "Reverted commit"
+                  : kind === "drop"
+                    ? "Stashed changes"
+                    : "Other side"}{" "}
             <code>{state.other}</code>
           </p>
         )}
@@ -211,17 +220,23 @@ export function Interrupted({
           <section role="alertdialog" aria-label={labels[action]}>
             <strong>{labels[action]}</strong>
             <p>
-              {action === "abort"
-                ? "Git will abort the " +
-                  label +
-                  ". Changes to affected files and conflict resolutions may be lost. Copy any edits you need before confirming."
-                : action === "skip"
-                  ? "Git will discard the current commit and any conflict resolutions for this step."
-                  : action === "amend"
-                    ? "Replace this commit with all tracked changes listed below. Untracked files are not included."
-                    : isMerge
-                      ? "The merge commit will include the entire current index. Review all staged paths. Changelist selections do not apply."
-                      : "Git will continue with the current index and apply any remaining commits."}
+              {kind === "drop"
+                ? action === "abort"
+                  ? "Return to the original branch tip and restore the saved local changes. Conflict resolutions will be lost."
+                  : state.canAbort
+                    ? "Finish restoring your local changes with the resolved files. The backup remains in Stash."
+                    : state.diagnostic
+                : action === "abort"
+                  ? "Git will abort the " +
+                    label +
+                    ". Changes to affected files and conflict resolutions may be lost. Copy any edits you need before confirming."
+                  : action === "skip"
+                    ? "Git will discard the current commit and any conflict resolutions for this step."
+                    : action === "amend"
+                      ? "Replace this commit with all tracked changes listed below. Untracked files are not included."
+                      : isMerge
+                        ? "The merge commit will include the entire current index. Review all staged paths. Changelist selections do not apply."
+                        : "Git will continue with the current index and apply any remaining commits."}
             </p>
             <ul>
               {root.files.map((file) => (

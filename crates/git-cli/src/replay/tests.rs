@@ -1,4 +1,216 @@
 use super::*;
+
+fn reword_request(oid: &str) -> Request {
+    Request::Reword {
+        branch: "refs/heads/main".into(),
+        commit: oid.into(),
+    }
+}
+
+fn reword_steps(p: &Preview, oid: &str, message: &str) -> Vec<Step> {
+    p.commits
+        .iter()
+        .map(|commit| Step {
+            oid: commit.oid.clone(),
+            action: if commit.oid == oid {
+                StepKind::Reword
+            } else {
+                StepKind::Pick
+            },
+            message: (commit.oid == oid).then(|| message.into()),
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn reword_old_commit_and_head_preserves_trees_authors_and_other_refs() {
+    let r = Repo::new();
+    let oid = r.commit("first", "one\n", "old subject\n\nFull message body");
+    let tip = r.commit("second", "two\n", "later subject\n\nLater body");
+    r.git(&["branch", "keep", &tip]);
+    let old_trees = r.git(&["log", "--format=%T %an <%ae> %aI"]);
+    let p = preview(&r.0, &reword_request(&oid)).await.unwrap();
+    assert_eq!(p.commits.len(), 2);
+    assert_eq!(p.commits[0].message, "old subject\n\nFull message body");
+    let steps = reword_steps(&p, &oid, "new subject\n\nFull replacement body");
+    change(
+        &r.0,
+        &Action::Start {
+            request: reword_request(&oid),
+            token: p.token,
+            steps: Some(steps),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        r.git(&["show", "-s", "--format=%B", "HEAD^"]),
+        "new subject\n\nFull replacement body"
+    );
+    assert_eq!(
+        r.git(&["show", "-s", "--format=%B", "HEAD"]),
+        "later subject\n\nLater body"
+    );
+    assert_eq!(r.git(&["log", "--format=%T %an <%ae> %aI"]), old_trees);
+    assert_eq!(r.git(&["rev-parse", "keep"]), tip);
+    assert_eq!(r.git(&["status", "--porcelain"]), "");
+    let tip = r.git(&["rev-parse", "HEAD"]);
+    let p = preview(&r.0, &reword_request(&tip)).await.unwrap();
+    let steps = reword_steps(&p, &tip, "edited head");
+    change(
+        &r.0,
+        &Action::Start {
+            request: reword_request(&tip),
+            token: p.token,
+            steps: Some(steps),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.git(&["show", "-s", "--format=%s", "HEAD"]), "edited head");
+    assert_eq!(r.git(&["log", "--format=%T %an <%ae> %aI"]), old_trees);
+    assert_eq!(merge::state(&r.0).await.unwrap().kind, "idle");
+}
+
+#[tokio::test]
+async fn reword_root_commit_preserves_entire_tree_sequence() {
+    let r = Repo::new();
+    let root = r.git(&["rev-parse", "HEAD"]);
+    r.commit("later", "later\n", "later");
+    let trees = r.git(&["log", "--format=%T"]);
+    let p = preview(&r.0, &reword_request(&root)).await.unwrap();
+    let steps = reword_steps(&p, &root, "edited root");
+    change(
+        &r.0,
+        &Action::Start {
+            request: reword_request(&root),
+            token: p.token,
+            steps: Some(steps),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        r.git(&["log", "--reverse", "--format=%s"]),
+        "edited root\nlater"
+    );
+    assert_eq!(r.git(&["log", "--format=%T"]), trees);
+    assert_eq!(r.git(&["status", "--porcelain"]), "");
+}
+
+#[tokio::test]
+async fn reword_rejects_reordering_extra_actions_and_empty_messages_without_writes() {
+    let r = Repo::new();
+    let oid = r.commit("first", "one\n", "first");
+    let tip = r.commit("second", "two\n", "second");
+    let p = preview(&r.0, &reword_request(&oid)).await.unwrap();
+    for mode in 0..6 {
+        let mut steps = reword_steps(&p, &oid, "replacement");
+        match mode {
+            0 => steps.reverse(),
+            1 => steps[1].action = StepKind::Drop,
+            2 => {
+                steps[1].action = StepKind::Reword;
+                steps[1].message = Some("injected".into());
+            }
+            3 => steps[0].message = Some("  \n".into()),
+            4 => steps[0].action = StepKind::Pick,
+            _ => steps[1].message = Some("injected".into()),
+        }
+        assert!(
+            change(
+                &r.0,
+                &Action::Start {
+                    request: reword_request(&oid),
+                    token: p.token.clone(),
+                    steps: Some(steps)
+                }
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(r.git(&["rev-parse", "HEAD"]), tip);
+        assert_eq!(r.git(&["status", "--porcelain"]), "");
+        assert_eq!(merge::state(&r.0).await.unwrap().kind, "idle");
+        assert!(
+            !commit::git_dir(&r.0)
+                .await
+                .unwrap()
+                .join(EDITOR_DIR)
+                .exists()
+        );
+    }
+}
+
+#[tokio::test]
+async fn reword_rejects_stale_head_dirty_working_copy_and_noncurrent_branch() {
+    let r = Repo::new();
+    let oid = r.git(&["rev-parse", "HEAD"]);
+    let p = preview(&r.0, &reword_request(&oid)).await.unwrap();
+    let tip = r.commit("later", "later", "later");
+    let steps = reword_steps(&p, &oid, "replacement");
+    assert!(
+        change(
+            &r.0,
+            &Action::Start {
+                request: reword_request(&oid),
+                token: p.token,
+                steps: Some(steps)
+            }
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(r.git(&["rev-parse", "HEAD"]), tip);
+    fs::write(r.0.join("file"), "local edits").unwrap();
+    assert!(preview(&r.0, &reword_request(&oid)).await.is_err());
+    assert_eq!(fs::read_to_string(r.0.join("file")).unwrap(), "local edits");
+    r.git(&["add", "file"]);
+    assert!(preview(&r.0, &reword_request(&oid)).await.is_err());
+    r.git(&["commit", "-qm", "save edits"]);
+    fs::write(r.0.join("untracked"), "local file").unwrap();
+    assert!(preview(&r.0, &reword_request(&oid)).await.is_err());
+    r.git(&["add", "untracked"]);
+    r.git(&["commit", "-qm", "save new file"]);
+    r.git(&["branch", "other"]);
+    let request = Request::Reword {
+        branch: "refs/heads/other".into(),
+        commit: oid,
+    };
+    assert!(preview(&r.0, &request).await.is_err());
+    assert_eq!(r.git(&["branch", "--show-current"]), "main");
+}
+
+#[tokio::test]
+async fn reword_refuses_merge_ranges_and_commits_outside_the_current_branch() {
+    let r = Repo::new();
+    let root = r.git(&["rev-parse", "HEAD"]);
+    r.git(&["switch", "-qc", "topic"]);
+    let topic = r.commit("topic", "topic", "topic");
+    r.git(&["switch", "-q", "main"]);
+    let main = r.commit("main", "main", "main");
+    assert!(preview(&r.0, &reword_request(&topic)).await.is_err());
+    assert_eq!(r.git(&["rev-parse", "HEAD"]), main);
+    r.git(&["merge", "--no-ff", "-qm", "merge topic", "topic"]);
+    let merged = r.git(&["rev-parse", "HEAD"]);
+    assert_eq!(
+        preview(&r.0, &reword_request(&root))
+            .await
+            .unwrap_err()
+            .code,
+        "mergeHistory"
+    );
+    assert_eq!(
+        preview(&r.0, &reword_request(&merged))
+            .await
+            .unwrap_err()
+            .code,
+        "mergeHistory"
+    );
+    assert_eq!(r.git(&["rev-parse", "HEAD"]), merged);
+    assert_eq!(r.git(&["rev-parse", "topic"]), topic);
+    assert_eq!(r.git(&["status", "--porcelain"]), "");
+}
 use std::{
     fs,
     path::PathBuf,
@@ -904,4 +1116,476 @@ async fn external_abort_releases_the_paused_plan_and_allows_another_interactive_
         }
     }
     assert_eq!(r.git(&["log", "-1", "--format=%s"]), "second run");
+}
+
+fn drop_commits(commits: &[String]) -> Request {
+    Request::Drop {
+        branch: "refs/heads/main".into(),
+        commits: commits.into(),
+    }
+}
+fn revert_commit(commit: &str) -> Request {
+    Request::Revert {
+        branch: "refs/heads/main".into(),
+        commit: commit.into(),
+        mainline: None,
+    }
+}
+#[tokio::test]
+async fn drop_nonconsecutive_commits_including_head_preserves_other_refs() {
+    let r = Repo::new();
+    let base = r.git(&["rev-parse", "HEAD"]);
+    let first = r.commit("first", "first", "first");
+    r.commit("keep", "keep", "keep");
+    let last = r.commit("last", "last", "last");
+    r.git(&["branch", "backup"]);
+    let p = preview(&r.0, &drop_commits(&[first.clone(), last.clone()]))
+        .await
+        .unwrap();
+    assert!(!p.autostash);
+    assert_eq!(p.paths, ["first", "last"]);
+    assert_eq!(
+        p.commits
+            .iter()
+            .map(|c| c.subject.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "last"]
+    );
+    r.start(drop_commits(&[first, last.clone()])).await.unwrap();
+    assert_eq!(r.git(&["rev-parse", "HEAD^"]), base);
+    assert_eq!(r.git(&["show", "-s", "--format=%s", "HEAD"]), "keep");
+    assert_eq!(r.git(&["rev-parse", "backup"]), last);
+    assert!(!r.0.join("first").exists());
+    assert!(!r.0.join("last").exists());
+    assert_eq!(r.git(&["status", "--porcelain"]), "");
+}
+#[tokio::test]
+async fn drop_autostashes_unstaged_changes_and_invalidates_changed_bytes() {
+    let r = Repo::new();
+    let selected = r.commit("selected", "selected", "drop me");
+    fs::write(r.0.join("file"), "local\n").unwrap();
+    let request = drop_commits(&[selected]);
+    let p = preview(&r.0, &request).await.unwrap();
+    assert!(p.autostash);
+    fs::write(r.0.join("file"), "new local\n").unwrap();
+    assert!(
+        change(
+            &r.0,
+            &Action::Start {
+                request: request.clone(),
+                token: p.token,
+                steps: None
+            }
+        )
+        .await
+        .is_err()
+    );
+    r.start(request).await.unwrap();
+    assert_eq!(fs::read_to_string(r.0.join("file")).unwrap(), "new local\n");
+    assert_eq!(r.git(&["diff", "--cached"]), "");
+    assert_eq!(r.git(&["stash", "list"]), "");
+    assert_eq!(merge::state(&r.0).await.unwrap().kind, "idle");
+}
+#[tokio::test]
+async fn drop_refuses_staged_untracked_root_and_other_branch_without_writes() {
+    let r = Repo::new();
+    let root = r.git(&["rev-parse", "HEAD"]);
+    let selected = r.commit("selected", "selected", "selected");
+    assert!(preview(&r.0, &drop_commits(&[root])).await.is_err());
+    fs::write(r.0.join("new"), "new").unwrap();
+    assert_eq!(
+        preview(&r.0, &drop_commits(std::slice::from_ref(&selected)))
+            .await
+            .unwrap_err()
+            .code,
+        "dropWorkingCopy"
+    );
+    r.git(&["add", "new"]);
+    assert_eq!(
+        preview(&r.0, &drop_commits(std::slice::from_ref(&selected)))
+            .await
+            .unwrap_err()
+            .code,
+        "dropWorkingCopy"
+    );
+    assert_eq!(r.git(&["rev-parse", "HEAD"]), selected);
+    assert_eq!(r.git(&["show", ":new"]), "new");
+    assert_eq!(r.git(&["stash", "list"]), "");
+}
+#[tokio::test]
+async fn drop_rebase_conflict_abort_restores_autostash_and_original_head() {
+    let r = Repo::new();
+    r.commit("local", "committed\n", "local base");
+    let selected = r.commit("file", "one\n", "drop me");
+    let tip = r.commit("file", "two\n", "dependent");
+    fs::write(r.0.join("local"), "uncommitted\n").unwrap();
+    r.start(drop_commits(&[selected])).await.unwrap();
+    let state = merge::state(&r.0).await.unwrap();
+    assert_eq!(state.kind, "rebase");
+    assert!(state.can_abort);
+    assert_eq!(state.conflicts, ["file"]);
+    change(
+        &r.0,
+        &Action::Abort {
+            token: state.token,
+            confirmed: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.git(&["rev-parse", "HEAD"]), tip);
+    assert_eq!(
+        fs::read_to_string(r.0.join("local")).unwrap(),
+        "uncommitted\n"
+    );
+    assert_eq!(r.git(&["show", "HEAD:file"]), "two");
+    assert_eq!(merge::state(&r.0).await.unwrap().kind, "idle");
+}
+async fn autostash_conflict() -> (Repo, String) {
+    let r = Repo::new();
+    let selected = r.commit("file", "one\n", "drop me");
+    let original = r.commit("other", "other", "keep me");
+    fs::write(r.0.join("file"), "local\n").unwrap();
+    r.start(drop_commits(&[selected])).await.unwrap();
+    (r, original)
+}
+#[tokio::test]
+async fn drop_autostash_conflict_survives_reopen_and_can_abort() {
+    let (r, original) = autostash_conflict().await;
+    let state = merge::state(&r.0).await.unwrap();
+    assert_eq!(state.kind, "dropRestore");
+    assert_eq!(state.conflicts, ["file"]);
+    assert!(state.can_abort);
+    assert!(!state.can_continue);
+    let stash = r.git(&["rev-parse", "refs/stash"]);
+    change(
+        &r.0,
+        &Action::Abort {
+            token: state.token,
+            confirmed: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.git(&["rev-parse", "HEAD"]), original);
+    assert_eq!(fs::read_to_string(r.0.join("file")).unwrap(), "local\n");
+    assert_eq!(r.git(&["rev-parse", "refs/stash"]), stash);
+    assert_eq!(r.git(&["diff", "--cached"]), "");
+    assert_eq!(merge::state(&r.0).await.unwrap().kind, "idle");
+}
+#[tokio::test]
+async fn drop_autostash_conflict_continue_keeps_resolved_local_changes_unstaged() {
+    let (r, _) = autostash_conflict().await;
+    let stale = merge::state(&r.0).await.unwrap();
+    fs::write(r.0.join("file"), "resolved\n").unwrap();
+    r.git(&["add", "file"]);
+    assert!(
+        change(
+            &r.0,
+            &Action::Abort {
+                token: stale.token,
+                confirmed: true
+            }
+        )
+        .await
+        .is_err()
+    );
+    let state = merge::state(&r.0).await.unwrap();
+    assert_eq!(state.kind, "dropRestore");
+    assert!(state.can_continue);
+    change(
+        &r.0,
+        &Action::Continue {
+            token: state.token,
+            confirmed: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(fs::read_to_string(r.0.join("file")).unwrap(), "resolved\n");
+    assert_eq!(r.git(&["show", "HEAD:file"]), "base");
+    assert_eq!(r.git(&["diff", "--cached"]), "");
+    assert!(!r.git(&["stash", "list"]).is_empty());
+    assert_eq!(merge::state(&r.0).await.unwrap().kind, "idle");
+}
+#[tokio::test]
+async fn drop_restore_refuses_changed_head_and_symlink_metadata() {
+    let (r, original) = autostash_conflict().await;
+    let state = merge::state(&r.0).await.unwrap();
+    r.git(&["update-ref", "refs/heads/main", &original]);
+    assert!(
+        change(
+            &r.0,
+            &Action::Abort {
+                token: state.token,
+                confirmed: true
+            }
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(r.git(&["rev-parse", "HEAD"]), original);
+    let path = r.0.join(".git").join(DROP_MARKER);
+    fs::remove_file(&path).unwrap();
+    let outside = r.0.join("outside");
+    fs::write(&outside, "do not touch").unwrap();
+    std::os::unix::fs::symlink(&outside, &path).unwrap();
+    assert!(drop_recovery(&r.0).await.is_err());
+    assert_eq!(fs::read_to_string(outside).unwrap(), "do not touch");
+}
+#[tokio::test]
+async fn revert_adds_inverse_commit_without_rewriting_history() {
+    let r = Repo::new();
+    let selected = r.commit("file", "changed\n", "change");
+    let original = r.commit("other", "other", "other");
+    r.start(revert_commit(&selected)).await.unwrap();
+    assert_eq!(r.git(&["rev-parse", "HEAD^"]), original);
+    assert_eq!(fs::read_to_string(r.0.join("file")).unwrap(), "base\n");
+    assert!(r.0.join("other").exists());
+    assert_eq!(r.git(&["status", "--porcelain"]), "");
+}
+#[tokio::test]
+async fn revert_conflict_supports_continue_and_abort() {
+    for abort in [false, true] {
+        let r = Repo::new();
+        let selected = r.commit("file", "one\n", "one");
+        let original = r.commit("file", "two\n", "two");
+        r.start(revert_commit(&selected)).await.unwrap();
+        let state = merge::state(&r.0).await.unwrap();
+        assert_eq!(state.kind, "revert");
+        assert!(state.can_abort);
+        assert!(!state.can_continue);
+        if abort {
+            change(
+                &r.0,
+                &Action::Abort {
+                    token: state.token,
+                    confirmed: true,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(r.git(&["rev-parse", "HEAD"]), original);
+            assert_eq!(r.git(&["show", "HEAD:file"]), "two");
+        } else {
+            fs::write(r.0.join("file"), "resolved\n").unwrap();
+            r.git(&["add", "file"]);
+            let state = merge::state(&r.0).await.unwrap();
+            assert!(state.can_continue);
+            change(
+                &r.0,
+                &Action::Continue {
+                    token: state.token,
+                    confirmed: true,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(r.git(&["rev-parse", "HEAD^"]), original);
+            assert_eq!(r.git(&["show", "HEAD:file"]), "resolved");
+        }
+        assert_eq!(merge::state(&r.0).await.unwrap().kind, "idle");
+    }
+}
+
+#[tokio::test]
+async fn drop_restore_preserves_unrelated_staged_and_unstaged_edits() {
+    for staged in [false, true] {
+        let (r, _) = autostash_conflict().await;
+        fs::write(r.0.join("other"), "unrelated edit").unwrap();
+        if staged {
+            r.git(&["add", "other"]);
+        }
+        let state = merge::state(&r.0).await.unwrap();
+        let head = r.git(&["rev-parse", "HEAD"]);
+        let index = r.git(&["ls-files", "--stage"]);
+        let stash = r.git(&["rev-parse", "refs/stash"]);
+        assert_eq!(
+            change(
+                &r.0,
+                &Action::Abort {
+                    token: state.token,
+                    confirmed: true
+                }
+            )
+            .await
+            .unwrap_err()
+            .code,
+            "dropRestoreChanged"
+        );
+        assert_eq!(r.git(&["rev-parse", "HEAD"]), head);
+        assert_eq!(r.git(&["ls-files", "--stage"]), index);
+        assert_eq!(r.git(&["rev-parse", "refs/stash"]), stash);
+        assert_eq!(
+            fs::read_to_string(r.0.join("other")).unwrap(),
+            "unrelated edit"
+        );
+    }
+}
+#[tokio::test]
+async fn revert_preview_protects_ignored_files_present_in_original_parent() {
+    let r = Repo::new();
+    r.commit("restored", "original", "add path");
+    r.git(&["rm", "restored"]);
+    r.git(&["commit", "-qm", "delete path"]);
+    let selected = r.git(&["rev-parse", "HEAD"]);
+    r.git(&["config", "core.excludesFile", ".git/ignore"]);
+    fs::write(r.0.join(".git/ignore"), "restored\n").unwrap();
+    fs::write(r.0.join("restored"), "local ignored").unwrap();
+    assert_eq!(
+        preview(&r.0, &revert_commit(&selected))
+            .await
+            .unwrap_err()
+            .code,
+        "ignoredCollision"
+    );
+    assert_eq!(
+        fs::read_to_string(r.0.join("restored")).unwrap(),
+        "local ignored"
+    );
+}
+#[tokio::test]
+async fn drop_refuses_other_checked_out_branch_and_merge_topology() {
+    let r = Repo::new();
+    let selected = r.commit("a", "a", "a");
+    r.git(&["branch", "other"]);
+    assert!(
+        preview(
+            &r.0,
+            &Request::Drop {
+                branch: "refs/heads/other".into(),
+                commits: vec![selected.clone()]
+            }
+        )
+        .await
+        .is_err()
+    );
+    r.git(&["switch", "-q", "other"]);
+    r.commit("other", "other", "other");
+    r.git(&["switch", "-q", "main"]);
+    r.commit("main", "main", "main");
+    r.git(&["merge", "--no-edit", "other"]);
+    assert_eq!(
+        preview(&r.0, &drop_commits(&[selected]))
+            .await
+            .unwrap_err()
+            .code,
+        "mergeHistory"
+    );
+}
+
+#[tokio::test]
+async fn drop_autostash_rename_conflict_supports_continue_and_abort() {
+    for abort in [false, true] {
+        let r = Repo::new();
+        let common = "line\n".repeat(9);
+        r.commit("old.txt", &format!("{common}base\n"), "base rename");
+        r.git(&["mv", "old.txt", "new.txt"]);
+        let selected = r.commit("new.txt", &format!("{common}committed\n"), "rename");
+        fs::write(r.0.join("new.txt"), format!("{common}local\n")).unwrap();
+        r.start(drop_commits(std::slice::from_ref(&selected)))
+            .await
+            .unwrap();
+        let state = merge::state(&r.0).await.unwrap();
+        assert_eq!(state.kind, "dropRestore");
+        assert_eq!(state.conflicts, ["old.txt"]);
+        if abort {
+            change(
+                &r.0,
+                &Action::Abort {
+                    token: state.token,
+                    confirmed: true,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(r.git(&["rev-parse", "HEAD"]), selected);
+            assert_eq!(
+                fs::read_to_string(r.0.join("new.txt")).unwrap(),
+                format!("{common}local\n")
+            );
+            assert!(!r.0.join("old.txt").exists());
+        } else {
+            fs::write(r.0.join("old.txt"), format!("{common}resolved\n")).unwrap();
+            r.git(&["add", "old.txt"]);
+            let state = merge::state(&r.0).await.unwrap();
+            change(
+                &r.0,
+                &Action::Continue {
+                    token: state.token,
+                    confirmed: true,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                fs::read_to_string(r.0.join("old.txt")).unwrap(),
+                format!("{common}resolved\n")
+            );
+            assert!(!r.0.join("new.txt").exists());
+        }
+        assert_eq!(r.git(&["diff", "--cached"]), "");
+        assert!(!r.git(&["stash", "list"]).is_empty());
+        assert_eq!(merge::state(&r.0).await.unwrap().kind, "idle");
+    }
+}
+
+#[tokio::test]
+async fn external_drop_abort_or_continue_can_clear_recovery_without_changing_git() {
+    for abort in [false, true] {
+        let r = Repo::new();
+        r.commit("local", "committed\n", "local base");
+        let selected = r.commit("file", "one\n", "drop me");
+        r.commit("file", "two\n", "dependent");
+        fs::write(r.0.join("local"), "uncommitted\n").unwrap();
+        r.start(drop_commits(&[selected])).await.unwrap();
+        assert_eq!(merge::state(&r.0).await.unwrap().kind, "rebase");
+        if abort {
+            r.git(&["rebase", "--abort"]);
+        } else {
+            fs::write(r.0.join("file"), "external resolution\n").unwrap();
+            r.git(&["add", "file"]);
+            r.git(&["-c", "core.editor=true", "rebase", "--continue"]);
+        }
+        let state = merge::state(&r.0).await.unwrap();
+        assert_eq!(state.kind, "dropRestore");
+        assert!(state.can_continue);
+        assert!(!state.can_abort);
+        let head = r.git(&["rev-parse", "HEAD"]);
+        let index = r.git(&["ls-files", "--stage"]);
+        let local = fs::read(r.0.join("local")).unwrap();
+        let file = fs::read(r.0.join("file")).unwrap();
+        change(
+            &r.0,
+            &Action::Continue {
+                token: state.token,
+                confirmed: true,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(r.git(&["rev-parse", "HEAD"]), head);
+        assert_eq!(r.git(&["ls-files", "--stage"]), index);
+        assert_eq!(fs::read(r.0.join("local")).unwrap(), local);
+        assert_eq!(fs::read(r.0.join("file")).unwrap(), file);
+        assert_eq!(merge::state(&r.0).await.unwrap().kind, "idle");
+    }
+}
+#[tokio::test]
+async fn failing_drop_preparation_does_not_leave_an_editor_plan() {
+    let r = Repo::new();
+    let selected = r.commit("selected", "selected", "drop me");
+    fs::write(r.0.join("file"), "local\n").unwrap();
+    fs::write(r.0.join(".git/index.lock"), "occupied").unwrap();
+    assert!(
+        r.start(drop_commits(std::slice::from_ref(&selected)))
+            .await
+            .is_err()
+    );
+    assert!(!r.0.join(".git").join(EDITOR_DIR).exists());
+    assert!(!r.0.join(".git").join(DROP_MARKER).exists());
+    assert_eq!(fs::read_to_string(r.0.join("file")).unwrap(), "local\n");
+    fs::remove_file(r.0.join(".git/index.lock")).unwrap();
+    r.start(drop_commits(&[selected])).await.unwrap();
+    assert_eq!(fs::read_to_string(r.0.join("file")).unwrap(), "local\n");
 }

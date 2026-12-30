@@ -264,3 +264,57 @@ it("keeps compact lane geometry when the next page extends a merge", () => {
   expect(result.more).toEqual([]);
   expect(globalGraph([other, complete])).toEqual(result);
 });
+
+it("uses repository order to break equal timestamps without rearranging either history", () => {
+  const histories = ["z", "a", "m"].map((repoId) => ({
+    repoId,
+    hasMore: false,
+    commits: [commit("tip", 10, ["base"]), commit("base", 10)],
+  }));
+  const result = globalGraph(histories);
+  expect(result.rows.map((row) => [row.repoId, row.commit.oid])).toEqual([
+    ["a", "tip"],
+    ["a", "base"],
+    ["m", "tip"],
+    ["m", "base"],
+    ["z", "tip"],
+    ["z", "base"],
+  ]);
+  expect(globalGraph([...histories].reverse())).toEqual(result);
+});
+
+it("preserves sparse lanes and collision-free keys for arbitrary repository identifiers", () => {
+  const histories = ['quoted"repo', "[a,b]", "a,b"].map((repoId, index) => ({
+    repoId,
+    hasMore: false,
+    commits: [
+      commit("tip,base", 20 + index, ['tip"base']),
+      commit('tip"base', 10 + index),
+    ],
+  }));
+  const original = JSON.stringify(histories);
+  const result = globalGraph(histories);
+  expect(new Set(result.rows.map((row) => row.key)).size).toBe(6);
+  for (const row of result.rows) {
+    expect(JSON.parse(row.key)).toEqual([row.repoId, row.commit.oid]);
+    row.graph.before.forEach((value, lane) => {
+      expect(JSON.parse(value)[0]).toBe(row.laneRepos[lane]);
+    });
+    for (const edge of row.graph.edges) {
+      expect(JSON.parse(row.graph.after[edge.to])[0]).toBe(
+        row.laneRepos[edge.from],
+      );
+    }
+  }
+  expect(JSON.stringify(histories)).toBe(original);
+});
+
+it("stops as soon as the first tied stream exhausts a partial page", () => {
+  const result = globalGraph([
+    { repoId: "b", commits: [commit("b-tip", 10)], hasMore: false },
+    { repoId: "a", commits: [commit("a-tip", 10)], hasMore: true },
+    { repoId: "c", commits: [commit("c-tip", 30)], hasMore: false },
+  ]);
+  expect(result.rows.map((row) => row.repoId)).toEqual(["c", "a"]);
+  expect(result.more).toEqual(["a"]);
+});

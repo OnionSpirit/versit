@@ -136,3 +136,34 @@ pub async fn pick(
         .map_err(|_| failure())?;
     recv.await.map_err(|_| failure())?
 }
+
+#[cfg(target_os = "macos")]
+pub async fn pick(
+    window: &tauri::WebviewWindow,
+    title: &'static str,
+    folder: bool,
+    start: Option<&Path>,
+) -> Result<Option<std::path::PathBuf>, versit_git_cli::GitError> {
+    let failure = || versit_git_cli::GitError {
+        code: "dialog",
+        message: "Could not open the system file picker.",
+    };
+    let (send, recv) = tokio::sync::oneshot::channel();
+    let start = start.map(Path::to_owned);
+    // Cocoa panels must be opened on the application thread.
+    window
+        .run_on_main_thread(move || {
+            let mut dialog = rfd::FileDialog::new().set_title(title);
+            if let Some(start) = start {
+                dialog = dialog.set_directory(start);
+            }
+            let selected = if folder {
+                dialog.pick_folder()
+            } else {
+                dialog.pick_file()
+            };
+            let _ = send.send(selected);
+        })
+        .map_err(|_| failure())?;
+    recv.await.map_err(|_| failure())
+}

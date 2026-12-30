@@ -19,6 +19,7 @@ select:not(.sync-source):has(.branch-option[aria-current="true"]:checked),
 }
 .branch-source-list
   button.menu-row[aria-current="true"]:not(
+    .branch-name,
     [aria-pressed="true"],
     :enabled:hover
   ) {

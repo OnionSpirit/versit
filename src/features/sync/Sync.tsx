@@ -22,6 +22,7 @@ import {
 import { TransferView, transferBlock } from "./TransferView";
 import { RemoteField, type TargetProps } from "./TargetFields";
 import { OverlayTile } from "../../shared/OverlayTile";
+import { OperationPanel } from "../../shared/OperationPanel";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -32,6 +33,8 @@ import { Tooltip } from "../../shared/Tooltip";
 
 export type SyncMode = "remotes" | "pull" | "push";
 type Props = {
+  inline?: boolean;
+  onBusy?: (busy: boolean) => void;
   manageRemotes?: () => void;
   root: Snapshot;
   projectId: string;
@@ -95,6 +98,8 @@ function ForceConfirmation({
   );
 }
 export function Sync({
+  inline = false,
+  onBusy,
   manageRemotes,
   root,
   projectId,
@@ -135,6 +140,11 @@ export function Sync({
   const tip = localTip(root, branches, source);
   const idle = !root.operation || root.operation.kind === "idle";
   const busy = !!reading || !!operation?.running || loading;
+  useEffect(() => {
+    if (!visible) return;
+    onBusy?.(busy);
+    return () => onBusy?.(false);
+  }, [busy, visible, onBusy]);
   const scope = JSON.stringify([
     root.repoId,
     root.generation,
@@ -582,8 +592,9 @@ export function Sync({
   };
   const blocked = busy || !!transferBlock(target);
   const Icon = mode === "push" ? ArrowUpRight : ArrowDownLeft;
+  const Frame = inline ? OperationPanel : OverlayTile;
   return (
-    <OverlayTile
+    <Frame
       title={operationLabels[mode]}
       heading={{
         icon: Icon,
@@ -699,6 +710,6 @@ export function Sync({
           accept={send}
         />
       )}
-    </OverlayTile>
+    </Frame>
   );
 }

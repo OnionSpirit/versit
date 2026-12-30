@@ -208,10 +208,29 @@ impl Lock {
         self.file.sync_all().map_err(|_| stale())
     }
 
-    fn publish(&self, flags: u32) -> bool {
+    fn publish(&self, exchange: bool) -> bool {
         let dir = self.dir.as_raw_fd();
-        self.owned()
-            && unsafe { libc::renameat2(dir, LOCK.as_ptr(), dir, NAME.as_ptr(), flags) == 0 }
+        if !self.owned() {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let flags = if exchange { libc::RENAME_EXCHANGE } else { 0 };
+            unsafe { libc::renameat2(dir, LOCK.as_ptr(), dir, NAME.as_ptr(), flags) == 0 }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let flags = if exchange { libc::RENAME_SWAP } else { 0 };
+            unsafe { libc::renameatx_np(dir, LOCK.as_ptr(), dir, NAME.as_ptr(), flags) == 0 }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            // Refuse rather than emulate an atomic exchange with two renames.
+            if exchange {
+                return false;
+            }
+            unsafe { libc::renameat(dir, LOCK.as_ptr(), dir, NAME.as_ptr()) == 0 }
+        }
     }
 }
 
@@ -282,7 +301,7 @@ pub(super) async fn prepare(root: &Path, entries: &[Entry], index: usize) -> Res
 
 impl Edit {
     pub(super) fn exchange_log(&mut self) -> bool {
-        if !self.logs.publish(libc::RENAME_EXCHANGE) {
+        if !self.logs.publish(true) {
             return false;
         }
         std::mem::swap(&mut self.logs.file, &mut self.old_log);
@@ -307,7 +326,7 @@ impl Edit {
         if !self.refs.owned() || !self.exchange_log() {
             return Err(stale());
         }
-        if self.new_tip.is_some() && !self.refs.publish(0) {
+        if self.new_tip.is_some() && !self.refs.publish(false) {
             if self.exchange_log() {
                 return Err(stale());
             }

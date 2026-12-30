@@ -327,7 +327,7 @@ export function DiffWindow({
                   ? "Back to diff"
                   : "View the file at this revision without change markers"
               }
-              aria-label={version ? "Show diff" : "File version"}
+              aria-label={version ? "View diff" : "File version"}
               className="show-version"
               aria-pressed={version}
               onClick={() => setVersion(!version)}

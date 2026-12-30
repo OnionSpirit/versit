@@ -2,7 +2,6 @@ import { commitRowHeight } from "../../theme/metrics";
 import { LogView } from "./LogView";
 import { CommitLabels, LogColumns } from "./LogColumns";
 import { useLogColumns, type ColumnPreference } from "./logColumnLayout";
-import { BranchLabel } from "../../shared/BranchLabel";
 import {
   VirtualCommitGaps,
   useVirtualCommitWindow,
@@ -17,11 +16,7 @@ import { RepositoryBranches } from "./RepositoryBranches";
 import { LogRepositorySelector } from "./LogRepositorySelector";
 import { CommitChanges } from "./CommitChanges";
 import { LogFilters } from "./LogFilters";
-import {
-  savedBranches,
-  savedFor,
-  useBranchPreferences,
-} from "../../shared/branchPreferences";
+import { useBranchActions } from "./BranchActions";
 import { selectCommit, type CommitSelection } from "../changes/model";
 import { GraphCell } from "./GraphCell";
 import { globalGraph, repositoryColors } from "./globalGraph";
@@ -89,6 +84,10 @@ export function GlobalLog({
         collapsible
         roots={roots}
         revision={revision}
+        onBranchesChanged={async () => {
+          setReload((n) => n + 1);
+          await refresh?.();
+        }}
         hidden={hidden}
         filters={filters}
         onChoose={(id, branch) => {
@@ -365,6 +364,7 @@ export function ProjectBranches({
   revision,
   hidden = [],
   collapsible = false,
+  onBranchesChanged,
   filters = {},
   onChoose,
 }: {
@@ -372,11 +372,16 @@ export function ProjectBranches({
   revision: string;
   hidden?: string[];
   collapsible?: boolean;
+  onBranchesChanged?: () => Promise<void>;
   filters?: Record<string, string>;
   onChoose: (repoId: string, branch: string) => void;
 }) {
-  const preferences = useBranchPreferences();
   const [refs, setRefs] = useState<Record<string, Branch[]>>({});
+  const controller = useBranchActions({
+    roots,
+    refs,
+    refresh: onBranchesChanged ?? (async () => {}),
+  });
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -431,6 +436,8 @@ export function ProjectBranches({
         }}
       />
       {error && <ErrorNotice message={error} onDismiss={() => setError("")} />}
+      {controller.feedback}
+      {controller.integration}
       {roots.map((root) => {
         const id = root.repoId;
         const included = !hidden.includes(id);
@@ -470,20 +477,14 @@ export function ProjectBranches({
             }
             choose={() => onChoose(id, "")}
             branches={branches}
-            saved={savedBranches(savedFor(preferences, root, roots), branches)}
+            controller={controller}
             query={query}
-            renderBranch={(branch) => (
-              <button
-                key={branch.refName}
-                className="menu-row branch-filter"
-                aria-current={branch.current || undefined}
-                data-hint={root.path + " · " + branch.refName}
-                aria-pressed={selectedRef === branch.refName}
-                onClick={() => onChoose(id, branch.refName)}
-              >
-                <BranchLabel branch={branch} />
-              </button>
-            )}
+            selection={{
+              selected: selectedRef,
+              choose: (branch) => onChoose(id, branch.refName),
+              project: true,
+              browseOnly: !collapsible,
+            }}
           />
         );
       })}

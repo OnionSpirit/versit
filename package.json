@@ -5,16 +5,17 @@
   "type": "module",
   "packageManager": "pnpm@12.29.0",
   "scripts": {
-    "start": "pnpm install --frozen-lockfile && pnpm tauri dev",
+    "start": "cargo run --locked --release",
     "demo": "pnpm install --frozen-lockfile && pnpm dev --mode demo --open",
-    "dev": "vite",
+    "dev": "pnpm build:wasm && vite",
     "tauri": "tauri",
-    "build": "pnpm typecheck && vite build",
+    "build": "pnpm build:wasm && pnpm typecheck && vite build --outDir embedded-ui",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "format:check": "prettier --check src index.html vite.config.ts",
     "test": "vitest run",
-    "test:e2e": "pnpm tauri build --debug --no-bundle && python3 tests/desktop.py"
+    "test:e2e": "pnpm tauri build --debug --no-bundle && python3 tests/desktop.py",
+    "build:wasm": "node scripts/build-diff.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

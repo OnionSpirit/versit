@@ -17,6 +17,7 @@ import "../../shared/menu.css";
 import "./tabs-bar.css";
 
 type Props = {
+  leading?: React.ReactNode;
   tabs: Tab[];
   active: string;
   detached: string[];
@@ -31,6 +32,7 @@ type Props = {
 };
 
 export function TabsBar({
+  leading,
   tabs,
   active,
   detached,
@@ -370,6 +372,7 @@ export function TabsBar({
       data-dock-left={dock.left !== null || undefined}
       data-dock-right={dock.right !== null || undefined}
     >
+      {leading}
       <div
         className="tab-strip"
         ref={scroll}

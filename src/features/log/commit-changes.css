@@ -40,11 +40,11 @@
   );
   padding: var(--space-10) var(--space-12);
 }
-.commit-files .changes-tree button:is(.show-diff, .cherry-pick) {
+.commit-files .changes-tree button:is(.show-diff, .history-action) {
   margin: 0;
   flex: none;
 }
-.commit-files .changes-tree button:is(.show-diff, .cherry-pick):disabled {
+.commit-files .changes-tree button:is(.show-diff, .history-action):disabled {
   background: repeating-linear-gradient(
     120deg,
     transparent 0 6px,
@@ -128,7 +128,7 @@
     gap: var(--space-4);
     padding: var(--space-6) var(--space-12);
   }
-  .commit-files .changes-tree button:is(.show-diff, .cherry-pick) {
+  .commit-files .changes-tree button:is(.show-diff, .history-action) {
     padding: var(--space-4) var(--space-12);
   }
   .commit-info {
@@ -207,33 +207,38 @@
   container: commit-actions / inline-size;
 }
 .commit-files
-  .tree-action-buttons:has(.cherry-pick)
-  :is(.show-diff, .cherry-pick) {
+  .tree-action-buttons:has(.history-action)
+  :is(.show-diff, .history-action) {
   min-width: 0;
   white-space: nowrap;
   gap: var(--space-4);
   padding-inline: var(--space-8);
 }
-.commit-files .cherry-pick:enabled {
-  background: var(--accent);
-  color: var(--on-accent);
+
+/* Keep icons visible at every width. The first three commands form the
+   common row and single-commit commands share a second row. */
+.commit-files .tree-action-buttons:has(.history-action) {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  flex-shrink: 0;
 }
-@container commit-actions (width < 296px) {
-  .commit-files
-    .tree-action-buttons:has(.cherry-pick)
-    :is(.show-diff, .cherry-pick) {
-    font-size: var(--ui-size);
-    padding-inline: var(--space-6);
-  }
-  .tree-action-buttons :is(.show-diff, .cherry-pick) svg {
-    display: none;
-  }
+.commit-files .tree-action-buttons:has(.history-action) button {
+  width: 100%;
+  grid-column: span 2;
+  font-size: var(--ui-size);
+  padding-inline: var(--space-6);
 }
-@container commit-actions (width < 208px) {
-  .tree-action-buttons .cherry-pick span {
+.commit-files
+  .tree-action-buttons:has(.history-action)
+  button:is(.revert-commit, .edit-commit-message) {
+  grid-column: span 3;
+}
+.commit-files .tree-action-buttons:has(.history-action) button svg {
+  display: block;
+  flex: none;
+}
+@container commit-actions (width < 420px) {
+  .commit-files .tree-action-buttons:has(.history-action) button span {
     display: none;
-  }
-  .tree-action-buttons .cherry-pick svg {
-    display: block;
   }
 }

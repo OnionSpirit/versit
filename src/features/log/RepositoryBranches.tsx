@@ -3,7 +3,11 @@ import { useId, type ReactNode } from "react";
 import type { Branch } from "../../ipc/history";
 import type { Snapshot } from "../../ipc/repository";
 import { repositoryName } from "../../repositoryView";
-import { BranchSourceList } from "../../shared/BranchSourceList";
+import {
+  BranchList,
+  type BranchSelection,
+  type BranchActions,
+} from "./BranchActions";
 import "./repository-branches.css";
 
 export function RepositoryBranches({
@@ -16,9 +20,9 @@ export function RepositoryBranches({
   actions,
   search,
   branches,
-  saved,
+  controller,
   query,
-  renderBranch,
+  selection,
   children,
 }: {
   root: Snapshot;
@@ -30,9 +34,9 @@ export function RepositoryBranches({
   search?: ReactNode;
   disclosure?: { expanded: boolean; toggle: () => void };
   branches: Branch[];
-  saved: { recent: Branch[]; favorites: Branch[] };
+  controller: BranchActions;
   query: string;
-  renderBranch: (branch: Branch) => ReactNode;
+  selection: BranchSelection;
   children?: ReactNode;
 }) {
   const contentsId = useId();
@@ -77,11 +81,12 @@ export function RepositoryBranches({
       <div id={contentsId} hidden={disclosure?.expanded === false}>
         {search}
         {disclosure?.expanded !== false && (
-          <BranchSourceList
+          <BranchList
+            root={root}
             branches={branches}
-            saved={saved}
             query={query}
-            renderBranch={renderBranch}
+            actions={controller}
+            selection={selection}
           />
         )}
         {children}

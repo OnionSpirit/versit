@@ -8,7 +8,7 @@ export type GraphRow = {
   edges: Edge[];
 };
 export function graph(commits: Commit[], filtered = false): GraphRow[] {
-  const visible = new Set(commits.map((c) => c.oid));
+  const visible = filtered ? new Set(commits.map((c) => c.oid)) : null;
   let lanes: string[] = [];
   return commits.map((commit) => {
     let lane = lanes.indexOf(commit.oid);
@@ -20,21 +20,24 @@ export function graph(commits: Commit[], filtered = false): GraphRow[] {
     const before = [...lanes];
     const after = lanes.filter((_, i) => i !== lane);
     let at = lane;
+    const present = new Set(after);
     const parents = commit.parents.filter(
-      (parent) => !filtered || visible.has(parent),
+      (parent) => visible === null || visible.has(parent),
     );
     for (const parent of parents) {
-      if (!after.includes(parent)) {
+      if (!present.has(parent)) {
         after.splice(at, 0, parent);
+        present.add(parent);
         at++;
       }
     }
+    const positions = new Map(after.map((oid, index) => [oid, index]));
     const edges: Edge[] = [];
     before.forEach((oid, i) => {
-      if (i !== lane) edges.push({ from: i, to: after.indexOf(oid) });
+      if (i !== lane) edges.push({ from: i, to: positions.get(oid)! });
     });
     parents.forEach((oid) =>
-      edges.push({ from: lane, to: after.indexOf(oid) }),
+      edges.push({ from: lane, to: positions.get(oid)! }),
     );
     if (filtered && parents.length < commit.parents.length)
       edges.push({ from: lane, to: lane, boundary: true });

@@ -51,13 +51,29 @@ pub enum Request {
         branch: String,
         source: String,
     },
+    Drop {
+        branch: String,
+        commits: Vec<String>,
+    },
+    Revert {
+        branch: String,
+        commit: String,
+        mainline: Option<u32>,
+    },
+    Reword {
+        branch: String,
+        commit: String,
+    },
 }
 impl Request {
     fn branch(&self) -> &str {
         match self {
             Self::Rebase { branch, .. }
             | Self::CherryPick { branch, .. }
-            | Self::Merge { branch, .. } => branch,
+            | Self::Merge { branch, .. }
+            | Self::Drop { branch, .. }
+            | Self::Reword { branch, .. }
+            | Self::Revert { branch, .. } => branch,
         }
     }
 }
@@ -81,6 +97,7 @@ pub struct Preview {
     pub commits: Vec<Commit>,
     pub paths: Vec<String>,
     pub mode: Option<String>,
+    pub autostash: bool,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -193,8 +210,12 @@ async fn metadata(root: &Path, oid: &str) -> Result<Commit> {
         message,
     })
 }
-async fn refuse_unsafe(root: &Path, targets: &[String]) -> Result<()> {
-    if !merge::clean(root).await? {
+async fn refuse_unsafe_with_stash(
+    root: &Path,
+    targets: &[String],
+    allow_dirty: bool,
+) -> Result<()> {
+    if !allow_dirty && !merge::clean(root).await? {
         return Err(blocked());
     }
     let staged = run(root, args(&["ls-files", "--stage", "-z"])).await?;
@@ -230,6 +251,19 @@ pub async fn preview(root: &Path, request: &Request) -> Result<Preview> {
     {
         return Err(blocked());
     }
+    let dropping = matches!(request, Request::Drop { .. });
+    let name = request
+        .branch()
+        .strip_prefix("refs/heads/")
+        .ok_or_else(invalid)?;
+    if matches!(
+        request,
+        Request::Drop { .. } | Request::Revert { .. } | Request::Reword { .. }
+    ) && current.branch != name
+    {
+        return Err(blocked());
+    }
+    let mut replayed = Vec::new();
     let mut commits = Vec::new();
     let target_oid = match request {
         Request::Rebase { onto, .. } => {
@@ -316,6 +350,125 @@ pub async fn preview(root: &Path, request: &Request) -> Result<Preview> {
             branch_oid.clone()
         }
         Request::Merge { source, .. } => reference(root, source, false).await?,
+        Request::Reword { commit, .. } => {
+            let selected = object(root, commit).await?;
+            let raw = run(
+                root,
+                args(&[
+                    "rev-list",
+                    "--max-count=501",
+                    "--first-parent",
+                    &branch_oid,
+                    "--",
+                ]),
+            )
+            .await?;
+            let history = std::str::from_utf8(&raw)
+                .map_err(|_| invalid())?
+                .lines()
+                .collect::<Vec<_>>();
+            let last = history
+                .iter()
+                .position(|oid| *oid == selected)
+                .ok_or_else(invalid)?;
+            if last >= 500 {
+                return Err(GitError {
+                    code: "replayLimit",
+                    message: "Editing this message would rewrite more than 500 commits. Use system Git.",
+                });
+            }
+            for oid in history[..=last].iter().rev() {
+                if parent_oids(root, oid).await?.len() > 1 {
+                    return Err(GitError {
+                        code: "mergeHistory",
+                        message: "Editing through merge commits is unsupported. Use system Git to preserve merge topology.",
+                    });
+                }
+                commits.push(metadata(root, oid).await?);
+            }
+            parent_oids(root, &selected)
+                .await?
+                .into_iter()
+                .next()
+                .unwrap_or(selected)
+        }
+        Request::Revert {
+            commit, mainline, ..
+        } => {
+            let oid = object(root, commit).await?;
+            let parents = parent_oids(root, &oid).await?;
+            if parents.len() > 1 && mainline.is_none_or(|p| p == 0 || p as usize > parents.len()) {
+                return Err(GitError {
+                    code: "mainlineRequired",
+                    message: "Choose the mainline parent before reverting a merge commit.",
+                });
+            }
+            if parents.len() <= 1 && mainline.is_some() {
+                return Err(invalid());
+            }
+            commits.push(metadata(root, &oid).await?);
+            oid
+        }
+        Request::Drop {
+            commits: selected, ..
+        } => {
+            if selected.is_empty() || selected.len() > 500 {
+                return Err(invalid());
+            }
+            let mut selected_oids = BTreeSet::new();
+            for oid in selected {
+                if !selected_oids.insert(object(root, oid).await?) {
+                    return Err(invalid());
+                }
+            }
+            let raw = run(
+                root,
+                args(&[
+                    "rev-list",
+                    "--max-count=501",
+                    "--first-parent",
+                    &branch_oid,
+                    "--",
+                ]),
+            )
+            .await?;
+            let history = std::str::from_utf8(&raw)
+                .map_err(|_| invalid())?
+                .lines()
+                .collect::<Vec<_>>();
+            let last = history
+                .iter()
+                .rposition(|oid| selected_oids.contains(*oid))
+                .ok_or_else(invalid)?;
+            let range = &history[..=last];
+            if range.len() > 500
+                || !selected_oids
+                    .iter()
+                    .all(|oid| range.contains(&oid.as_str()))
+            {
+                return Err(invalid());
+            }
+            let parents = parent_oids(root, range.last().ok_or_else(invalid)?).await?;
+            if parents.len() != 1 {
+                return Err(GitError {
+                    code: "dropRoot",
+                    message: "The root commit cannot be dropped. Select later commits.",
+                });
+            }
+            for oid in range.iter().rev() {
+                if parent_oids(root, oid).await?.len() != 1 {
+                    return Err(GitError {
+                        code: "mergeHistory",
+                        message: "Dropping through merge commits is unsupported. Use system Git to preserve merge topology.",
+                    });
+                }
+                replayed.push((*oid).to_owned());
+                if selected_oids.contains(*oid) {
+                    commits.push(metadata(root, oid).await?);
+                }
+            }
+            parents[0].clone()
+        }
     };
     if commits
         .iter()
@@ -330,9 +483,28 @@ pub async fn preview(root: &Path, request: &Request) -> Result<Preview> {
     }
     let mut trees = vec![branch_oid.clone(), target_oid.clone()];
     trees.extend(commits.iter().map(|commit| commit.oid.clone()));
-    refuse_unsafe(root, &trees).await?;
+    trees.extend(replayed);
+    if let Request::Revert { commit, .. } = request {
+        trees.extend(parent_oids(root, commit).await?);
+    }
+    let autostash = if dropping {
+        drop_working_copy(root, &current).await?;
+        !current.files.is_empty()
+    } else {
+        false
+    };
+    refuse_unsafe_with_stash(root, &trees, dropping).await?;
     let paths = match request {
-        Request::CherryPick { mainline, .. } => {
+        Request::CherryPick { .. }
+        | Request::Revert { .. }
+        | Request::Drop { .. }
+        | Request::Reword { .. } => {
+            let mainline = match request {
+                Request::CherryPick { mainline, .. } | Request::Revert { mainline, .. } => {
+                    *mainline
+                }
+                _ => None,
+            };
             let mut paths = BTreeSet::new();
             let mut path_bytes = 0;
             for c in &commits {
@@ -398,6 +570,14 @@ pub async fn preview(root: &Path, request: &Request) -> Result<Preview> {
     for c in &commits {
         fingerprint.push_str(&c.oid);
     }
+    if autostash {
+        fingerprint.push_str(&commit::fingerprint(
+            &merge::tracked_bytes(root, &current).await?,
+        ));
+        fingerprint.push_str(&commit::fingerprint(
+            &run(root, args(&["ls-files", "--stage", "-z"])).await?,
+        ));
+    }
     let token = commit::fingerprint(fingerprint.as_bytes());
     let mode = if matches!(request, Request::Merge { .. }) {
         let is_ancestor = |a: String, b: String| async move {
@@ -432,11 +612,359 @@ pub async fn preview(root: &Path, request: &Request) -> Result<Preview> {
         commits,
         paths,
         mode,
+        autostash,
     })
+}
+
+async fn parent_oids(root: &Path, oid: &str) -> Result<Vec<String>> {
+    let raw = run(root, args(&["rev-list", "--parents", "-n", "1", oid, "--"])).await?;
+    Ok(std::str::from_utf8(&raw)
+        .map_err(|_| invalid())?
+        .split_whitespace()
+        .skip(1)
+        .map(str::to_owned)
+        .collect())
+}
+async fn drop_working_copy(root: &Path, status: &crate::Status) -> Result<()> {
+    if merge::hidden_index(root).await?
+        || status
+            .files
+            .iter()
+            .any(|file| file.xy.len() != 2 || !file.xy.starts_with('.') || file.xy.contains('U'))
+    {
+        return Err(GitError {
+            code: "dropWorkingCopy",
+            message: "Drop can save unstaged tracked changes. Commit, unstage or stash staged changes and untracked files before continuing.",
+        });
+    }
+    merge::tracked_bytes(root, status).await?;
+    Ok(())
+}
+pub(crate) const DROP_MARKER: &str = "versit-drop-recovery";
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub(crate) struct DropRecovery {
+    pub branch: String,
+    pub original: String,
+    pub rewritten: Option<String>,
+    pub stash: Option<String>,
+    pub saved_tree: String,
+    #[serde(default)]
+    pub aborting: bool,
+}
+pub(crate) async fn drop_recovery(root: &Path) -> Result<Option<DropRecovery>> {
+    let dir = commit::git_dir(root).await?;
+    let path = dir.join(DROP_MARKER);
+    if !path.try_exists().map_err(|_| invalid())? {
+        return Ok(None);
+    }
+    let raw = read_editor_file(&path).map_err(|_| invalid())?;
+    let text = std::str::from_utf8(&raw).map_err(|_| invalid())?;
+    let fields = text.lines().collect::<Vec<_>>();
+    if fields.len() != 6 || !matches!(fields[4], "0" | "1") {
+        return Err(invalid());
+    }
+    let value = DropRecovery {
+        branch: fields[0].into(),
+        original: fields[1].into(),
+        rewritten: (!fields[2].is_empty()).then(|| fields[2].into()),
+        stash: (!fields[3].is_empty()).then(|| fields[3].into()),
+        aborting: fields[4] == "1",
+        saved_tree: fields[5].into(),
+    };
+    object(root, &value.original).await?;
+    if !is_oid(&value.saved_tree)
+        || run(root, args(&["cat-file", "-t", &value.saved_tree])).await? != b"tree\n"
+    {
+        return Err(invalid());
+    }
+    reference(root, &value.branch, true).await?;
+    if let Some(oid) = &value.rewritten {
+        object(root, oid).await?;
+    }
+    if let Some(oid) = &value.stash {
+        object(root, oid).await?;
+        let parents = parent_oids(root, oid).await?;
+        if parents.len() != 2
+            || parents[0] != value.original
+            || tree_oid(root, oid).await? != value.saved_tree
+        {
+            return Err(invalid());
+        }
+    }
+    if dir
+        .join("rebase-apply")
+        .try_exists()
+        .map_err(|_| invalid())?
+    {
+        return Err(invalid());
+    }
+    if dir.join("rebase-merge").is_dir() {
+        for (name, expected) in [
+            ("orig-head", value.original.as_str()),
+            ("head-name", value.branch.as_str()),
+        ] {
+            let raw =
+                read_editor_file(&dir.join("rebase-merge").join(name)).map_err(|_| invalid())?;
+            if std::str::from_utf8(&raw).map_err(|_| invalid())?.trim() != expected {
+                return Err(invalid());
+            }
+        }
+    } else if let Some(expected) = &value.rewritten {
+        let status = crate::status(root).await?;
+        if status.branch
+            != value
+                .branch
+                .strip_prefix("refs/heads/")
+                .ok_or_else(invalid)?
+            || (status.head.as_ref() != Some(expected)
+                && !(value.aborting && status.head.as_ref() == Some(&value.original)))
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(Some(value))
+}
+fn sync_directory(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    std::fs::File::open(path)
+        .and_then(|f| f.sync_all())
+        .map_err(|_| failed())?;
+    #[cfg(windows)]
+    let _ = path;
+    Ok(())
+}
+async fn tree_oid(root: &Path, oid: &str) -> Result<String> {
+    if !is_oid(oid) {
+        return Err(invalid());
+    }
+    let raw = run(
+        root,
+        args(&["rev-parse", "--verify", &format!("{oid}^{{tree}}")]),
+    )
+    .await?;
+    let tree = std::str::from_utf8(&raw).map_err(|_| invalid())?.trim();
+    if !is_oid(tree) {
+        return Err(invalid());
+    }
+    Ok(tree.into())
+}
+fn marker_bytes(marker: &DropRecovery) -> Vec<u8> {
+    format!(
+        "{}\n{}\n{}\n{}\n{}\n{}\n",
+        marker.branch,
+        marker.original,
+        marker.rewritten.as_deref().unwrap_or(""),
+        marker.stash.as_deref().unwrap_or(""),
+        if marker.aborting { "1" } else { "0" },
+        marker.saved_tree
+    )
+    .into_bytes()
+}
+async fn create_drop_marker(root: &Path, marker: &DropRecovery) -> Result<()> {
+    let dir = commit::git_dir(root).await?;
+    let raw = marker_bytes(marker);
+    write_private(&dir.join(DROP_MARKER), &raw)?;
+    sync_directory(&dir)
+}
+async fn update_drop_marker(
+    root: &Path,
+    previous: &DropRecovery,
+    next: &DropRecovery,
+) -> Result<()> {
+    if drop_recovery(root).await?.as_ref() != Some(previous) {
+        return Err(invalid());
+    }
+    let dir = commit::git_dir(root).await?;
+    let temp = dir.join("versit-drop-recovery.next");
+    write_private(&temp, &marker_bytes(next))?;
+    std::fs::rename(temp, dir.join(DROP_MARKER)).map_err(|_| failed())?;
+    sync_directory(&dir)
+}
+async fn remove_drop_marker(root: &Path, marker: &DropRecovery) -> Result<()> {
+    if drop_recovery(root).await?.as_ref() != Some(marker) {
+        return Err(invalid());
+    }
+    let dir = commit::git_dir(root).await?;
+    std::fs::remove_file(dir.join(DROP_MARKER)).map_err(|_| failed())?;
+    sync_directory(&dir)
+}
+async fn finish_drop(root: &Path) -> Result<()> {
+    let Some(marker) = drop_recovery(root).await? else {
+        return Ok(());
+    };
+    if commit::git_dir(root).await?.join("rebase-merge").is_dir() {
+        return Ok(());
+    }
+    let status = crate::status(root).await?;
+    if !status
+        .files
+        .iter()
+        .any(|f| f.xy.contains('U') || matches!(f.xy.as_str(), "AA" | "DD"))
+    {
+        return remove_drop_marker(root, &marker).await;
+    }
+    // Git stores its autostash on a conflict. Verify its first parent rather
+    // than trusting an arbitrary object named in repository metadata.
+    let raw = run(root, args(&["rev-parse", "--verify", "refs/stash"])).await?;
+    let oid = std::str::from_utf8(&raw)
+        .map_err(|_| invalid())?
+        .trim()
+        .to_owned();
+    let parents = parent_oids(root, &oid).await?;
+    if parents.len() != 2
+        || parents[0] != marker.original
+        || tree_oid(root, &oid).await? != marker.saved_tree
+    {
+        return Err(invalid());
+    }
+    let next = DropRecovery {
+        rewritten: status.head,
+        stash: Some(oid),
+        ..marker.clone()
+    };
+    update_drop_marker(root, &marker, &next).await
+}
+async fn recover_drop(root: &Path, action: &Action, state: &merge::State) -> Result<()> {
+    let marker = drop_recovery(root).await?.ok_or_else(invalid)?;
+    let current = crate::status(root).await?;
+    if marker.rewritten.is_none() && marker.stash.is_none() {
+        if !matches!(action, Action::Continue { .. })
+            || !state.conflicts.is_empty()
+            || merge::state(root).await?.token != state.token
+        {
+            return Err(invalid());
+        }
+        // Git was completed from a terminal, or Versit stopped before it could
+        // record the final outcome. Explicit acknowledgement only removes our
+        // administrative record and never changes HEAD, the index or files.
+        return remove_drop_marker(root, &marker).await;
+    }
+    if current.files.iter().any(|f| f.xy == "??") || merge::hidden_index(root).await? {
+        return Err(blocked());
+    }
+    let saved_paths = run(
+        root,
+        args(&[
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            &marker.original,
+            marker.stash.as_deref().ok_or_else(invalid)?,
+            "--",
+        ]),
+    )
+    .await?;
+    let mut allowed_paths = saved_paths
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(<[u8]>::to_vec)
+        .collect::<BTreeSet<_>>();
+    // Dropping a rename can move the saved edits back to the old path. Derive
+    // this projection from verified commit trees each time, never from paths
+    // supplied in the recovery marker or the current working tree.
+    let renamed = run(
+        root,
+        args(&[
+            "diff",
+            "--name-status",
+            "--find-renames",
+            "-z",
+            &marker.original,
+            marker.rewritten.as_deref().ok_or_else(invalid)?,
+            "--",
+        ]),
+    )
+    .await?;
+    let mut fields = renamed
+        .split(|byte| *byte == 0)
+        .filter(|field| !field.is_empty());
+    while let Some(status) = fields.next() {
+        let source = fields.next().ok_or_else(invalid)?;
+        if status.starts_with(b"R") {
+            let target = fields.next().ok_or_else(invalid)?;
+            if allowed_paths.contains(source) {
+                allowed_paths.insert(target.to_vec());
+            }
+        }
+    }
+    if current
+        .files
+        .iter()
+        .any(|file| !allowed_paths.contains(&file.raw))
+    {
+        return Err(GitError {
+            code: "dropRestoreChanged",
+            message: "Other working files changed while restoring local changes. Preserve those edits separately before continuing or aborting Drop.",
+        });
+    }
+    for oid in [
+        marker.original.as_str(),
+        marker.stash.as_deref().ok_or_else(invalid)?,
+    ] {
+        if merge::ignored_collision(root, oid).await? {
+            return Err(blocked());
+        }
+    }
+    if merge::state(root).await?.token != state.token {
+        return Err(invalid());
+    }
+    match action {
+        Action::Continue { .. } if state.conflicts.is_empty() => {
+            // Local changes were unstaged before Drop. Keep resolved contents
+            // on disk and restore that original staging state.
+            run(
+                root,
+                args(&["restore", "--source=HEAD", "--staged", "--", "."]),
+            )
+            .await?;
+            remove_drop_marker(root, &marker).await
+        }
+        Action::Abort { .. } => {
+            let next = DropRecovery {
+                aborting: true,
+                ..marker.clone()
+            };
+            update_drop_marker(root, &marker, &next).await?;
+            // --merge refuses to overwrite unrelated unstaged edits. The stash
+            // stays reachable even when reset or applying it cannot complete.
+            run(root, args(&["reset", "--merge", &marker.original, "--"])).await?;
+            let outcome = command(root)
+                .args([
+                    "stash",
+                    "apply",
+                    marker.stash.as_deref().ok_or_else(invalid)?,
+                ])
+                .stdout(Stdio::null())
+                .status()
+                .await
+                .map_err(|_| failed())?;
+            if outcome.success() {
+                remove_drop_marker(root, &next).await
+            } else {
+                Err(GitError {
+                    code: "dropRestore",
+                    message: "The original branch was restored, but local changes still need review. The autostash remains in the stash list.",
+                })
+            }
+        }
+        _ => Err(invalid()),
+    }
 }
 fn validate_steps(preview: &Preview, steps: &[Step]) -> Result<String> {
     if steps.len() != preview.commits.len() {
         return Err(invalid());
+    }
+    if let Request::Reword { commit, .. } = &preview.request {
+        for (step, expected) in steps.iter().zip(&preview.commits) {
+            let selected = expected.oid.eq_ignore_ascii_case(commit);
+            if step.oid != expected.oid
+                || (selected && !matches!(step.action, StepKind::Reword))
+                || (!selected && (!matches!(step.action, StepKind::Pick) || step.message.is_some()))
+            {
+                return Err(invalid());
+            }
+        }
     }
     let expected = preview
         .commits
@@ -546,10 +1074,14 @@ async fn execute(root: &Path, values: Vec<OsString>, sequence: Option<&[Step]>) 
             remove_created_plan(&private, steps);
         }
     }
+    finish_drop(root).await?;
     let state = merge::state(root).await?;
     if result.map_err(|_| failed())?.success()
         || (!state.conflicts.is_empty()
-            && matches!(state.kind.as_str(), "rebase" | "cherryPick" | "merge"))
+            && matches!(
+                state.kind.as_str(),
+                "rebase" | "cherryPick" | "merge" | "revert" | "dropRestore"
+            ))
     {
         Ok(())
     } else {
@@ -641,13 +1173,13 @@ async fn check_recovery_ignored(root: &Path, kind: &str) -> Result<()> {
             candidates.extend(text.lines().map(str::to_owned));
         }
     } else {
-        metadata.extend(["sequencer/head", "CHERRY_PICK_HEAD"].map(str::to_owned));
+        metadata.extend(["sequencer/head", "CHERRY_PICK_HEAD", "REVERT_HEAD"].map(str::to_owned));
         let todo = dir.join("sequencer/todo");
         if todo.is_file() {
             let bytes = read_editor_file(&todo).map_err(|_| invalid())?;
             for line in std::str::from_utf8(&bytes).map_err(|_| invalid())?.lines() {
                 let mut fields = line.split_whitespace();
-                if fields.next() != Some("pick") {
+                if !matches!(fields.next(), Some("pick" | "revert")) {
                     return Err(invalid());
                 }
                 let oid = fields.next().ok_or_else(invalid)?;
@@ -667,6 +1199,12 @@ async fn check_recovery_ignored(root: &Path, kind: &str) -> Result<()> {
                 return Err(invalid());
             }
             candidates.insert(oid.to_owned());
+        }
+    }
+    if kind == "revert" {
+        let parents = candidates.iter().cloned().collect::<Vec<_>>();
+        for candidate in parents {
+            candidates.extend(parent_oids(root, &candidate).await?);
         }
     }
     for candidate in candidates {
@@ -707,7 +1245,7 @@ pub async fn change(root: &Path, action: &Action) -> Result<()> {
                 Request::Rebase {
                     interactive: true,
                     ..
-                }
+                } | Request::Reword { .. }
             );
             let todo = if interactive {
                 Some(validate_steps(&p, steps.as_deref().ok_or_else(invalid)?)?)
@@ -742,7 +1280,7 @@ pub async fn change(root: &Path, action: &Action) -> Result<()> {
             let switched = crate::status(root).await?;
             if switched.branch != name
                 || switched.head.as_deref() != Some(&p.branch_oid)
-                || !merge::clean(root).await?
+                || (!matches!(request, Request::Drop { .. }) && !merge::clean(root).await?)
             {
                 return Err(invalid());
             }
@@ -761,7 +1299,7 @@ pub async fn change(root: &Path, action: &Action) -> Result<()> {
             }
             let mut trees = vec![p.branch_oid.clone(), p.target_oid.clone()];
             trees.extend(p.commits.iter().map(|commit| commit.oid.clone()));
-            refuse_unsafe(root, &trees).await?;
+            refuse_unsafe_with_stash(root, &trees, matches!(request, Request::Drop { .. })).await?;
             if let Request::Merge { source, .. } = request {
                 let p = merge::preview(root, source).await?;
                 return merge::change(
@@ -785,7 +1323,117 @@ pub async fn change(root: &Path, action: &Action) -> Result<()> {
                 "-c",
                 "submodule.recurse=false",
             ]);
+            let mut drop_steps = None;
             match request {
+                Request::Reword { commit, .. } => {
+                    let todo = todo.ok_or_else(invalid)?;
+                    let root_commit = parent_oids(root, commit).await?.is_empty();
+                    write_plan(root, &todo, steps.as_deref().ok_or_else(invalid)?).await?;
+                    values.extend(args(&[
+                        "rebase",
+                        "--merge",
+                        "--interactive",
+                        "--no-autostash",
+                        "--no-update-refs",
+                        "--no-rebase-merges",
+                        "--no-fork-point",
+                        "--reapply-cherry-picks",
+                        "--keep-empty",
+                        "--empty=stop",
+                    ]));
+                    values.push(if root_commit {
+                        "--root".into()
+                    } else {
+                        p.target_oid.into()
+                    });
+                }
+                Request::Drop { commits, .. } => {
+                    let raw = run(
+                        root,
+                        args(&[
+                            "rev-list",
+                            "--reverse",
+                            &p.branch_oid,
+                            &format!("^{}", p.target_oid),
+                            "--",
+                        ]),
+                    )
+                    .await?;
+                    let text = std::str::from_utf8(&raw).map_err(|_| invalid())?;
+                    let steps = text
+                        .lines()
+                        .map(|oid| Step {
+                            oid: oid.into(),
+                            action: if commits.iter().any(|c| c.eq_ignore_ascii_case(oid)) {
+                                StepKind::Drop
+                            } else {
+                                StepKind::Pick
+                            },
+                            message: None,
+                        })
+                        .collect::<Vec<_>>();
+                    let todo = steps
+                        .iter()
+                        .map(|step| format!("{} {}\n", step.action.name(), step.oid))
+                        .collect::<String>();
+                    helper_command()?;
+                    let recovery = if p.autostash {
+                        let raw = run(root, args(&["stash", "create"])).await?;
+                        let saved = std::str::from_utf8(&raw).map_err(|_| invalid())?.trim();
+                        let saved_tree = tree_oid(root, saved).await?;
+                        if preview(root, request).await?.token != *token {
+                            return Err(invalid());
+                        }
+                        Some(DropRecovery {
+                            branch: request.branch().into(),
+                            original: p.branch_oid.clone(),
+                            rewritten: None,
+                            stash: None,
+                            aborting: false,
+                            saved_tree,
+                        })
+                    } else {
+                        None
+                    };
+                    write_plan(root, &todo, &steps).await?;
+                    if let Some(marker) = recovery {
+                        if let Err(error) = create_drop_marker(root, &marker).await {
+                            remove_created_plan(
+                                &commit::git_dir(root).await?.join(EDITOR_DIR),
+                                &steps,
+                            );
+                            return Err(error);
+                        }
+                    }
+                    values.extend(args(&[
+                        "rebase",
+                        "--merge",
+                        "--interactive",
+                        "--no-update-refs",
+                        "--no-rebase-merges",
+                        "--no-fork-point",
+                        "--reapply-cherry-picks",
+                        "--keep-empty",
+                        "--empty=stop",
+                        if p.autostash {
+                            "--autostash"
+                        } else {
+                            "--no-autostash"
+                        },
+                        &p.target_oid,
+                    ]));
+                    drop_steps = Some(steps);
+                }
+                Request::Revert {
+                    commit, mainline, ..
+                } => {
+                    values.extend(args(&["revert", "--no-edit"]));
+                    if let Some(parent) = mainline {
+                        values.extend(args(&["--mainline", &parent.to_string()]));
+                    }
+                    values.push("--".into());
+                    values.push(commit.into());
+                }
                 Request::Rebase { interactive, .. } => {
                     if let Some(todo) = todo {
                         write_plan(root, &todo, steps.as_deref().unwrap_or_default()).await?;
@@ -818,7 +1466,7 @@ pub async fn change(root: &Path, action: &Action) -> Result<()> {
                 }
                 Request::Merge { .. } => unreachable!(),
             }
-            execute(root, values, steps.as_deref()).await
+            execute(root, values, drop_steps.as_deref().or(steps.as_deref())).await
         }
         Action::Continue { token, confirmed }
         | Action::Abort { token, confirmed }
@@ -829,7 +1477,10 @@ pub async fn change(root: &Path, action: &Action) -> Result<()> {
             let state = merge::state(root).await?;
             if !confirmed
                 || state.token != *token
-                || !matches!(state.kind.as_str(), "rebase" | "cherryPick")
+                || !matches!(
+                    state.kind.as_str(),
+                    "rebase" | "cherryPick" | "revert" | "dropRestore"
+                )
             {
                 return Err(invalid());
             }
@@ -842,6 +1493,9 @@ pub async fn change(root: &Path, action: &Action) -> Result<()> {
                 || !abort && !skip && !amending && !state.can_continue
             {
                 return Err(invalid());
+            }
+            if state.kind == "dropRestore" {
+                return recover_drop(root, action, &state).await;
             }
             check_recovery_ignored(root, &state.kind).await?;
             if merge::state(root).await?.token != *token {
@@ -866,6 +1520,8 @@ pub async fn change(root: &Path, action: &Action) -> Result<()> {
                     "submodule.recurse=false",
                     if state.kind == "rebase" {
                         "rebase"
+                    } else if state.kind == "revert" {
+                        "revert"
                     } else {
                         "cherry-pick"
                     },
@@ -980,7 +1636,9 @@ fn write_private(path: &Path, data: &[u8]) -> Result<()> {
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
     let mut file = options.open(path).map_err(|_| invalid())?;
-    file.write_all(data).map_err(|_| invalid())
+    file.write_all(data)
+        .and_then(|()| file.sync_all())
+        .map_err(|_| invalid())
 }
 /// Called before Tauri initializes. An editor invocation accepts only Git's
 /// own todo/message file in the exact working-copy gitdir provided by us.

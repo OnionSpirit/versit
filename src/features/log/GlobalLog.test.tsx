@@ -83,7 +83,7 @@ it("keeps identical commit and file IDs separate and drops stopped repositories"
   );
   await waitFor(() =>
     expect(
-      (screen.getByRole("button", { name: "Show Diff" }) as HTMLButtonElement)
+      (screen.getByRole("button", { name: "View diff" }) as HTMLButtonElement)
         .disabled,
     ).toBe(false),
   );
@@ -131,7 +131,7 @@ it("keeps identical commit and file IDs separate and drops stopped repositories"
   await timeline.findByText("change root", { selector: ".log-subject" });
   expect(screen.queryByText("change nested")).toBeNull();
   await screen.findByText("a.txt");
-  fireEvent.click(screen.getByRole("button", { name: "Show Diff" }));
+  fireEvent.click(screen.getByRole("button", { name: "View diff" }));
   expect(openCommitDiff).toHaveBeenLastCalledWith("p", [
     expect.objectContaining({ repoId: "root", oid: "same", parent: null }),
   ]);
@@ -688,7 +688,7 @@ it("keeps the readable selection when another revision cannot be loaded", async 
   await screen.findByText(/Missing revision/);
   await screen.findByText("a.txt");
   expect(
-    (screen.getByRole("button", { name: "Show Diff" }) as HTMLButtonElement)
+    (screen.getByRole("button", { name: "View diff" }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
 });
@@ -751,4 +751,48 @@ it("never keeps the previous repository's tags while loading the same hash in an
   );
   expect(membership).toHaveBeenLastCalledWith("nested", "same");
   expect(screen.queryByText("release")).toBeNull();
+});
+
+it("shares row actions with Branches and targets the expanded repository in the common log", async () => {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    },
+  });
+  const change = vi.spyOn(history, "changeBranch").mockResolvedValue();
+  const { project, view } = setup();
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  view.rerender(
+    <GlobalLog project={project} openHistory={vi.fn()} refresh={refresh} />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Expand branches for lib" }),
+  );
+  const trigger = await screen.findByRole("button", {
+    name: "Actions for nested-main",
+  });
+  const star = screen.getByRole("button", {
+    name: "Favorite branch nested-main",
+  });
+  fireEvent.click(star);
+  expect(star.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(trigger);
+  expect(
+    screen.getByRole("menuitem", { name: "Switch" }).hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "New branch from here…" }),
+  );
+  fireEvent.change(screen.getByLabelText("Branch name"), {
+    target: { value: "new-local" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create", hidden: true }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(change).toHaveBeenCalledWith("nested", "1", "same", "main", {
+    kind: "create",
+    name: "new-local",
+    oid: "same",
+    switch: false,
+  });
 });

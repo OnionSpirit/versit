@@ -3,6 +3,83 @@ use crate::repository::Repositories;
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 #[tauri::command]
+pub fn conflict_windows(
+    window: WebviewWindow,
+    windows: State<'_, Windows>,
+) -> Result<Vec<Tab>, String> {
+    if window.label() != "main" {
+        return Err("The conflict list is available in the main window.".into());
+    }
+    let registry = windows.0.lock().unwrap();
+    let mut entries: Vec<_> = registry
+        .values()
+        .filter(|entry| {
+            entry.tab.kind == "conflict" && window.get_webview_window(&entry.tab.id).is_some()
+        })
+        .map(|entry| entry.tab.clone())
+        .collect();
+    entries.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(entries)
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AbortRequest {
+    generation: String,
+    token: String,
+}
+
+#[tauri::command]
+pub async fn request_conflict_abort(
+    window: WebviewWindow,
+    repos: State<'_, Repositories>,
+    repo_id: String,
+    generation: String,
+    token: String,
+) -> Result<(), String> {
+    if window.label() != "main"
+        || repo_id.len() > 96
+        || token.len() > 1024
+        || generation.len() > 1024
+    {
+        return Err("The repository is unavailable in this window.".into());
+    }
+    let project = repos
+        .project_for_root(&repo_id)
+        .await
+        .map_err(|e| e.message.to_owned())?;
+    if !authorized(&window, &project) {
+        return Err("The repository is unavailable in this window.".into());
+    }
+    let snapshot = crate::repository::project_snapshot(window.clone(), repos, project)
+        .await
+        .map_err(|e| e.message.to_owned())?;
+    if !snapshot.roots.iter().any(|root| {
+        root.repo_id == repo_id
+            && root.generation == generation
+            && root.operation.token == token
+            && root.operation.can_abort
+            && matches!(
+                root.operation.kind.as_str(),
+                "merge" | "rebase" | "cherryPick" | "revert" | "dropRestore"
+            )
+    }) {
+        return Err("The operation changed. Refresh the conflict list and review it again.".into());
+    }
+    let target = window
+        .get_webview_window(&format!("conflict-{repo_id}"))
+        .ok_or("The conflict window is no longer open.")?;
+    focus(&target)?;
+    target
+        .emit_to(
+            target.label(),
+            "conflict-abort-requested",
+            AbortRequest { generation, token },
+        )
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn open_conflict_window(
     window: WebviewWindow,
     repos: State<'_, Repositories>,
@@ -68,7 +145,7 @@ pub async fn open_conflict_window(
         &label,
         WebviewUrl::App("index.html".into()),
     );
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     let builder = builder.transient_for(&window).map_err(|e| e.to_string())?;
     // Reserving the label and installing authorization is one operation.
     // A second caller must never replace a live resolver's registration.
@@ -93,6 +170,7 @@ pub async fn open_conflict_window(
     match created {
         Ok(target) => {
             let _ = focus(&target);
+            let _ = window.emit_to("main", "conflict-windows-changed", ());
             Ok(())
         }
         Err(error) => {

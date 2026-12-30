@@ -11,7 +11,7 @@ import {
 } from "@testing-library/react";
 import { Integration, IntegrationDialog } from "./Integration";
 import { merge } from "../../ipc/merge";
-import { CherryPick } from "./CherryPick";
+import { CommitActions } from "./CommitActions";
 import { Plan, planProblem } from "./Plan";
 import { history, type Branch } from "../../ipc/history";
 import {
@@ -333,7 +333,9 @@ it("keeps the original squash group message across an intervening fixup", () => 
 });
 it("previews cherry-picked commits oldest first and uses the selected local destination", async () => {
   const refresh = vi.fn().mockResolvedValue(undefined);
-  render(<CherryPick root={root} revisions={revisions()} refresh={refresh} />);
+  render(
+    <CommitActions root={root} revisions={revisions()} refresh={refresh} />,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Cherry Pick" }));
   const dialog = await screen.findByRole("dialog", { name: "Cherry Pick" });
   await within(dialog).findByRole("button", { name: "main" });
@@ -375,7 +377,7 @@ it("previews cherry-picked commits oldest first and uses the selected local dest
 it("blocks cherry-pick across repositories and a mixed selection containing a merge", () => {
   const selected = revisions();
   const view = render(
-    <CherryPick
+    <CommitActions
       root={root}
       revisions={[selected[0], { ...selected[1], repoId: "other" }]}
       refresh={async () => {}}
@@ -392,7 +394,7 @@ it("blocks cherry-pick across repositories and a mixed selection containing a me
       .getAttribute("aria-description"),
   ).toContain("one repository");
   view.rerender(
-    <CherryPick
+    <CommitActions
       root={root}
       revisions={[
         {
@@ -414,7 +416,7 @@ it("blocks cherry-pick across repositories and a mixed selection containing a me
 it("requires a new cherry-pick preview when a merge mainline changes", async () => {
   const selected = revisions()[0];
   render(
-    <CherryPick
+    <CommitActions
       root={root}
       revisions={[
         {
@@ -448,7 +450,11 @@ it("requires a new cherry-pick preview when a merge mainline changes", async () 
 it("shows cherry-pick preview failure and allows cancellation with no mutation", async () => {
   vi.mocked(replay.preview).mockRejectedValue(new Error("Dirty working tree"));
   render(
-    <CherryPick root={root} revisions={revisions()} refresh={async () => {}} />,
+    <CommitActions
+      root={root}
+      revisions={revisions()}
+      refresh={async () => {}}
+    />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Cherry Pick" }));
   expect((await screen.findByRole("alert")).textContent).toContain(
@@ -485,7 +491,11 @@ it("ignores a late cherry-pick preview for the previous target", async () => {
     });
   });
   render(
-    <CherryPick root={root} revisions={revisions()} refresh={async () => {}} />,
+    <CommitActions
+      root={root}
+      revisions={revisions()}
+      refresh={async () => {}}
+    />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Cherry Pick" }));
   const dialog = await screen.findByRole("dialog", { name: "Cherry Pick" });
@@ -579,3 +589,199 @@ it.each(["rebase", "merge"] as const)(
       });
   },
 );
+
+it("previews a multi-commit drop on the current branch and requires explicit confirmation", async () => {
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  vi.mocked(replay.preview).mockImplementation(async (_root, request) => ({
+    ...preview(request),
+    autostash: true,
+  }));
+  render(
+    <CommitActions root={root} revisions={revisions()} refresh={refresh} />,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Revert Branch Here" }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit Message" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Drop" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Drop" }));
+  await dialog.findByText(/stash/i);
+  const request = {
+    kind: "drop",
+    branch: "refs/heads/topic",
+    commits: commits.map((c) => c.oid),
+  };
+  expect(replay.preview).toHaveBeenCalledWith(root, request);
+  expect(replay.change).not.toHaveBeenCalled();
+  expect(dialog.queryByRole("region", { name: "Target branch" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Drop" }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(replay.change).toHaveBeenCalledWith(root, {
+    kind: "start",
+    token: "preview-token",
+    request,
+  });
+});
+
+it("reverts exactly one commit on the checked-out branch, respecting the chosen mainline", async () => {
+  const [revision] = revisions();
+  revision.commit.parents = ["parent-1", "parent-2"];
+  revision.parent = "parent-2";
+  render(
+    <CommitActions root={root} revisions={[revision]} refresh={vi.fn()} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Revert Branch Here" }));
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Revert Branch Here" }),
+  );
+  const confirm = dialog.getByRole("button", { name: "Revert Branch Here" });
+  await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+  expect(replay.preview).toHaveBeenCalledWith(
+    root,
+    expect.objectContaining({ kind: "revert", mainline: 2 }),
+  );
+  fireEvent.change(dialog.getByLabelText("Mainline parent"), {
+    target: { value: "1" },
+  });
+  await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(replay.change).toHaveBeenCalledWith(root, {
+      kind: "start",
+      token: "preview-token",
+      request: {
+        kind: "revert",
+        branch: "refs/heads/topic",
+        commit: revision.commit.oid,
+        mainline: 1,
+      },
+    }),
+  );
+});
+
+it("disables Drop for a mixed repository selection and blocks a rejected preview", async () => {
+  const selected = revisions();
+  const { rerender } = render(
+    <CommitActions
+      root={root}
+      revisions={[selected[0], { ...selected[1], repoId: "other" }]}
+      refresh={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Drop" }).hasAttribute("disabled"),
+  ).toBe(true);
+  vi.mocked(replay.preview).mockRejectedValue(new Error("Not on this branch."));
+  rerender(
+    <CommitActions root={root} revisions={selected} refresh={vi.fn()} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Drop" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Drop" }));
+  await dialog.findByText("Not on this branch.");
+  expect(
+    dialog.getByRole("button", { name: "Drop" }).hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(replay.change).not.toHaveBeenCalled();
+});
+
+it("edits one commit message through a verified replay without changing descendant messages", async () => {
+  const [revision] = revisions();
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  render(
+    <CommitActions root={root} revisions={[revision]} refresh={refresh} />,
+  );
+  for (const name of [
+    "Cherry Pick",
+    "Drop",
+    "Revert Branch Here",
+    "Edit Message",
+  ])
+    expect(
+      screen.getByRole("button", { name }).querySelector("svg"),
+    ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Edit Message" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Edit Message" }));
+  const field = dialog.getByRole("textbox", { name: "Commit message" });
+  await waitFor(() =>
+    expect((field as HTMLTextAreaElement).value).toBe("C message"),
+  );
+  expect(replay.preview).toHaveBeenCalledWith(root, {
+    kind: "reword",
+    branch: "refs/heads/topic",
+    commit: revision.commit.oid,
+  });
+  expect(replay.change).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "" } });
+  expect(
+    dialog
+      .getByRole("button", { name: "Edit Message" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.change(field, {
+    target: { value: "Corrected subject\n\nFull body" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Edit Message" }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(replay.change).toHaveBeenCalledWith(root, {
+    kind: "start",
+    token: "preview-token",
+    request: {
+      kind: "reword",
+      branch: "refs/heads/topic",
+      commit: revision.commit.oid,
+    },
+    steps: commits.map((c) =>
+      c.oid === revision.commit.oid
+        ? {
+            oid: c.oid,
+            action: "reword",
+            message: "Corrected subject\n\nFull body",
+          }
+        : { oid: c.oid, action: "pick" },
+    ),
+  });
+});
+
+it("blocks Edit Message while refreshing its preview and preserves the user's draft", async () => {
+  const [revision] = revisions();
+  const { rerender } = render(
+    <CommitActions root={root} revisions={[revision]} refresh={vi.fn()} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Edit Message" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Edit Message" }));
+  const field = dialog.getByRole("textbox", { name: "Commit message" });
+  await waitFor(() =>
+    expect((field as HTMLTextAreaElement).value).toBe("C message"),
+  );
+  fireEvent.change(field, { target: { value: "My draft" } });
+  let finish!: (value: ReplayPreview) => void;
+  vi.mocked(replay.preview).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  rerender(
+    <CommitActions
+      root={{ ...root, generation: "2" }}
+      revisions={[revision]}
+      refresh={vi.fn()}
+    />,
+  );
+  const submit = dialog.getByRole("button", { name: "Edit Message" });
+  expect(submit.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(submit);
+  expect(replay.change).not.toHaveBeenCalled();
+  await act(async () =>
+    finish(
+      preview({
+        kind: "reword",
+        branch: "refs/heads/topic",
+        commit: revision.commit.oid,
+      }),
+    ),
+  );
+  expect((field as HTMLTextAreaElement).value).toBe("My draft");
+  expect(submit.hasAttribute("disabled")).toBe(false);
+});

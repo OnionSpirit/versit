@@ -1,5 +1,6 @@
 import { ErrorNotice, OperationNotice } from "../../shared/ErrorNotice";
 import { IslandResizers } from "../../shared/IslandResizers";
+import { useTabState } from "../../tabs";
 import { repositoryName } from "../../repositoryView";
 import { Tooltip } from "../../shared/Tooltip";
 import {
@@ -22,6 +23,7 @@ import { openCommitDiff } from "../changes/DiffWindow";
 import "./stash.css";
 
 type Props = {
+  tabId?: string;
   projectId: string;
   root: Snapshot;
   onBusy?: (busy: boolean) => void;
@@ -74,13 +76,17 @@ export function GlobalStash({
   );
 }
 
-export function Stash({ root, projectId, refresh, onBusy }: Props) {
+export function Stash({ root, projectId, refresh, onBusy, tabId }: Props) {
   const flight = useRef(false);
   const [entries, setEntries] = useState<StashEntry[]>([]);
   const [entry, setEntry] = useState<StashEntry | null>(null);
   const [patch, setPatch] = useState<StashDiff | null>(null);
-  const [message, setMessage] = useState("");
-  const [include, setInclude] = useState(false);
+  const [message, setMessage] = useTabState(tabId ?? null, "stashMessage", "");
+  const [include, setInclude] = useTabState(
+    tabId ?? null,
+    "stashInclude",
+    false,
+  );
   const [pending, setBusy] = useState(true);
   const [listScope, setListScope] = useState("");
   const scope = JSON.stringify([

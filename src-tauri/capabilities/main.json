@@ -51,6 +51,8 @@
     "allow-preview-patch",
     "allow-apply-patch",
     "allow-open-conflict-window",
+    "allow-conflict-windows",
+    "allow-request-conflict-abort",
     "allow-preview-merge",
     "allow-change-merge",
     "allow-stage-conflict",

@@ -1,4 +1,5 @@
 import { openConflictWindow } from "./ipc/windows";
+import { ConflictTabs } from "./features/conflicts/ConflictTabs";
 import { ErrorNotice } from "./shared/ErrorNotice";
 import { AppBrand } from "./shared/AppBrand";
 import { useTiles } from "./shared/useTiles";
@@ -159,6 +160,10 @@ export function App() {
   const [creating, setCreating] = useState<"init" | "clone" | null>(null);
   const [pending, setPending] = useState<Choice | null>(null);
   const [destination, setDestination] = useState<Choice | null>(null);
+  const [repositoryTarget, setRepositoryTarget] = useState<{
+    id: string;
+    request: number;
+  }>();
   const [branchTarget, setBranchTarget] = useState<{
     projectId: string;
     repoId: string;
@@ -216,8 +221,8 @@ export function App() {
   const revisions = useRef<Record<string, number>>({});
   const closingProjects = useRef(new Set<string>());
   const stoppedDetached = useRef(new Set<string>());
-  const actions = useRef({ open, returned, incoming });
-  actions.current = { open, returned, incoming };
+  const actions = useRef({ open, returned, incoming, goToRepository });
+  actions.current = { open, returned, incoming, goToRepository };
   useEffect(() => {
     void repositories
       .list()
@@ -238,7 +243,11 @@ export function App() {
       listen<Floating>("tab-returned", (event) =>
         actions.current.returned(event.payload),
       ),
-      listen<Tab>("open-tab", (event) => actions.current.open(event.payload)),
+      listen<Tab>("open-tab", ({ payload }) => {
+        if (isRepositoryTab(payload))
+          actions.current.goToRepository(payload.projectId, payload.repoId);
+        else actions.current.open(payload);
+      }),
     ];
     return () =>
       listeners.forEach(
@@ -357,13 +366,25 @@ export function App() {
               setActive(restored.id);
               fail(e);
             }
-          } else setActive(restored.id);
+          }
         }
     } finally {
       setBusy(false);
     }
   }
-  function open(next: Tab) {
+  function goToRepository(projectId: string, repoId: string) {
+    const existing = tabs.find(
+      (item) =>
+        isRepositoryTab(item) &&
+        item.projectId === projectId &&
+        item.repoId === repoId,
+    );
+    if (!existing) return;
+    if (out.includes(existing.id))
+      void invoke("focus_tab", { id: existing.id }).catch(fail);
+    else setActive(existing.id);
+  }
+  function open(next: Tab, branches = false) {
     const editing = !!document.querySelector("dialog[open]");
     const match = tabs.find(
       (other) =>
@@ -374,11 +395,20 @@ export function App() {
         other.path == next.path,
     );
     if (match && out.includes(match.id)) {
-      void invoke("focus_tab", { id: match.id }).catch(fail);
+      void invoke("focus_tab", { id: match.id, branches }).catch(fail);
       return;
     }
     if (!match) setTabs((prev) => [next, ...prev]);
-    if (!editing) setActive(match?.id ?? next.id);
+    if (!editing) {
+      const id = match?.id ?? next.id;
+      if (branches && isRepositoryTab(next)) {
+        setRepositoryTarget((previous) => ({
+          id,
+          request: (previous?.request ?? 0) + 1,
+        }));
+      }
+      setActive(id);
+    }
     setError("");
   }
   function returned({ tab, state }: Floating) {
@@ -621,6 +651,9 @@ export function App() {
                 project={headerProject}
                 update={update}
                 disabled={busy}
+                onGoToRepository={(repoId) =>
+                  goToRepository(headerProject.repoId, repoId)
+                }
                 onTracking={(repoIds, tracked, restoreDetached) =>
                   changeTracking(
                     headerProject,
@@ -651,6 +684,7 @@ export function App() {
       )}
       {tabs.length > 0 && (
         <TabsBar
+          leading={<ConflictTabs projects={projects} />}
           tabs={tabs.filter((item) => item.kind !== "project")}
           active={active}
           detached={out}
@@ -720,6 +754,11 @@ export function App() {
               key={item.id}
               retain={retain}
               inactive={item.id !== tab.id}
+              branchesRequest={
+                repositoryTarget?.id === item.id
+                  ? repositoryTarget.request
+                  : undefined
+              }
               area={area}
               branchTarget={
                 branchTarget?.projectId === project.repoId
@@ -736,7 +775,7 @@ export function App() {
                 !!destination ||
                 navigationOpen
               }
-              open={open}
+              open={(item) => open(item, isRepositoryTab(item))}
             />
           ))}
         </div>

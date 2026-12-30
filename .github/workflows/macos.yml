@@ -1,0 +1,18 @@
+name: macOS preview
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build with the embedded user interface
+        run: cargo build --locked --release
+      - run: tar -czf versit-macos.tar.gz -C target/release versit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: versit-macos
+          path: versit-macos.tar.gz
+          if-no-files-found: error

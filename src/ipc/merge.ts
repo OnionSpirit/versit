@@ -7,6 +7,7 @@ export type MergeState = {
     | "rebase"
     | "cherryPick"
     | "revert"
+    | "dropRestore"
     | "unmerged"
     | "unsupported";
   token: string;

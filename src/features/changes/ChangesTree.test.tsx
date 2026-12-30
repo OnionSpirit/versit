@@ -27,7 +27,7 @@ const groups: ChangeGroup[] = [
     ],
   },
 ];
-it("keeps Show Diff outside the scrollable files and removes the fade at the bottom", () => {
+it("keeps View diff outside the scrollable files and removes the fade at the bottom", () => {
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(400);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
   const show = vi.fn();
@@ -41,7 +41,7 @@ it("keeps Show Diff outside the scrollable files and removes the fade at the bot
   );
   const stop = observeScrollEdges();
   const scroll = screen.getByLabelText("Changed files");
-  const action = screen.getByRole("button", { name: "Show Diff" });
+  const action = screen.getByRole("button", { name: "View diff" });
   expect(scroll.contains(action)).toBe(false);
   expect(scroll.hasAttribute("data-scroll-below")).toBe(true);
   scroll.scrollTop = 300;

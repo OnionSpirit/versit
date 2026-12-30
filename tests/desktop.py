@@ -96,7 +96,12 @@ impl Cache {{
     apps = Path(profile) / "applications"
     apps.mkdir()
     editor_probe = Path(profile) / "editor-probe.py"
-    editor_probe.write_text("import sys, pathlib\npathlib.Path(__file__).with_suffix('.path').write_text(sys.argv[1])\n")
+    # Publish the probe result only after the external editor finished writing it.
+    editor_probe.write_text("""import sys, pathlib
+pending = pathlib.Path(__file__).with_suffix('.pending')
+pending.write_text(sys.argv[1])
+pending.replace(pending.with_suffix('.path'))
+""")
     (apps / "versit-test.desktop").write_text(
         f'[Desktop Entry]\nType=Application\nName=Versit Test Editor\nExec=/usr/bin/python3 "{editor_probe}" %f\nCategories=TextEditor;\n')
     settings = Path(profile) / "dev.versit.desktop"
@@ -300,7 +305,9 @@ impl Cache {{
             return !!current.querySelector('.lucide-check') && getComputedStyle(current).opacity==='1' &&
                 getComputedStyle(name).color===getComputedStyle(document.querySelector('.tab-branch')).color &&
                 getComputedStyle(name).fontWeight==='600' && getComputedStyle(name).textDecorationLine==='none' &&
-                !panel.querySelector('.branch-source-results button:not([aria-current]) .lucide-check')"""), selector
+                !panel.querySelector('.branch-source-results button:not([aria-current]) .lucide-check') &&
+                getComputedStyle(name).borderInlineStartWidth===(panel.closest('.branch-menu')||panel.querySelector('.branch-menu-item')?'0px':'1px') &&
+                [...current.closest('.branch-menu-row').querySelectorAll(':scope > button')].every(b=>getComputedStyle(b).backgroundColor==='rgba(0, 0, 0, 0)')"""), selector
 
     def check_log_columns(selector):
         common = selector == ".global-timeline"
@@ -595,12 +602,36 @@ impl Cache {{
                 wait(f"!document.querySelector('.log-repo-menu') && document.activeElement.matches('{visibility_trigger}')")
 
     def check_transfer_islands():
-        assert run("""const tile=document.querySelector('.transfer-dialog[open]');
+        assert run("""const tile=document.querySelector('.repository-panel:not([hidden]) .transfer-dialog:not([hidden])');
             const layout=getComputedStyle(tile.querySelector('.transfer-layout'));
             const islands=tile.querySelectorAll('.transfer-left,.transfer-target,.outgoing-tree');
             return islands.length>=2 && layout.padding==='0px' && layout.backgroundColor==='rgba(0, 0, 0, 0)' &&
                 [...islands].every(el=>getComputedStyle(el).backgroundColor===getComputedStyle(document.querySelector('.tab-body')).backgroundColor &&
                     getComputedStyle(el).backgroundColor!==getComputedStyle(tile).backgroundColor)""")
+
+    def open_local_branches():
+        # A transfer result can precede the final snapshot refresh. Check and
+        # click in one task so a second refresh cannot disable the rail between them.
+        wait("""(() => {
+            const button = document.querySelector('.repository-panel:not([hidden]) .open-branch:enabled');
+            if (!button) return false;
+            button.click();
+            return true;
+        })()""")
+
+    def check_local_panel(mode):
+        surface = ".local-commit-panel" if mode == "commit" else f".sync-{mode}-tile"
+        wait(f"document.querySelector('.repository-panel:not([hidden]) {surface}:not([hidden])') && document.querySelector('.repository-panel:not([hidden]) .open-branch:enabled')")
+        assert run(f"""const panel=document.querySelector('.repository-panel:not([hidden]) {surface}:not([hidden])');
+            const content=panel.closest('.repository-content'), rail=panel.closest('.repository-panel').querySelector('.repository-rail');
+            const box=panel.getBoundingClientRect(), parent=content.getBoundingClientRect();
+            return panel.tagName==='SECTION' && !document.querySelector('dialog[open]') &&
+                !panel.querySelector('.tile-close,[aria-label=Minimize]') &&
+                rail.querySelector('.open-{mode}').getAttribute('aria-pressed')==='true' &&
+                getComputedStyle(panel).borderTopWidth==='0px' &&
+                Math.abs(box.left-parent.left)<1 && Math.abs(box.right-parent.right)<1 &&
+                Math.abs(box.top-parent.top)<1 && Math.abs(box.bottom-parent.bottom)<1 &&
+                document.activeElement===panel.querySelector('.operation-heading h2')"""), mode
 
     def check_commit_range(selector):
         run(f"""const rows=document.querySelectorAll('{selector} .log-row');
@@ -632,7 +663,18 @@ impl Cache {{
         handles = f"{grid} > .island-resizers > .island-resizer.{axis}"
         tracks = f"getComputedStyle(document.querySelector('{grid}')).gridTemplate{axis.title()}"
         wait(f"document.querySelectorAll('{handles}').length === {len(limits) - 1}")
+        # A newly mapped WebKit window can still be resizing. Take the reset
+        # baseline only after the actual grid has stopped changing size.
         initial = run("return " + tracks)
+        stable = 0
+        for _ in range(40):
+            time.sleep(.05)
+            measured = run("return " + tracks)
+            stable = stable + 1 if initial == measured else 0
+            initial = measured
+            if stable >= 3:
+                break
+        assert stable >= 3, (grid, initial)
         for i in range(len(limits) - 1):
             handle = f"document.querySelectorAll('{handles}')[{i}]"
             run(f"{handle}.focus()")
@@ -722,7 +764,7 @@ impl Cache {{
                 break
             except URLError:
                 time.sleep(.05)
-        binary = str(Path("target/debug/versit").resolve())
+        binary = str(Path(os.environ.get("VERSIT_TEST_BINARY", "target/debug/versit")).resolve())
         caps = {"alwaysMatch": {"webkitgtk:browserOptions": {"binary": binary, "args": [str(root)]}}}
         print("Creating WebKit session", flush=True)
         result = request("POST", "/session", {"capabilities": caps}, timeout=90)
@@ -802,7 +844,7 @@ impl Cache {{
                         window.hoverFill===getComputedStyle(b.querySelector('.hint-panel'),'::before').backgroundColor"""),selector
 
             assert run("return CSS.supports('corner-shape','superellipse(1.6)') || document.documentElement.hasAttribute('data-continuous')")
-            label = "Light" if scale > 1 else "Dark"
+            label = os.environ.get("VERSIT_TEST_THEME", "Light" if scale > 1 else "Dark")
             set_theme(label)
             wait(f"document.documentElement.dataset.theme === '{label.lower()}'")
             assert run("""const brand=document.querySelector('.live-header .brand');
@@ -1112,13 +1154,13 @@ impl Cache {{
                     color('fetch')===(document.documentElement.dataset.theme==='dark'?'rgb(137, 220, 235)':'rgb(4, 165, 229)') &&
                     color('commit')===(document.documentElement.dataset.theme==='dark'?'rgb(249, 226, 175)':'rgb(223, 142, 29)') &&
                     new Set(['branch','pull','push','update','commit','fetch'].map(color)).size===6""")
-            check_quiet_hover(".open-fetch")
+            check_quiet_hover(".repository-panel:not([hidden]) .open-fetch")
             check_layout("fetch-expanded",[".versit-tooltip"])
-            run("window.fetchSize=document.querySelector('.open-fetch').offsetWidth")
+            run("window.fetchSize=document.querySelector('.repository-panel:not([hidden]) .open-fetch').offsetWidth")
             assert run("""const buttons=[...document.querySelectorAll('.side-operations button')];
                 const probe=document.createElement('span');
                 document.body.append(probe);
-                const valid=buttons.every(button=>{
+                const valid=buttons.filter(b=>!b.matches(".repository-panel:not([hidden]) .open-stash")).every(button=>{
                     const color=getComputedStyle(button.querySelector('svg')).color;
                     probe.style.backgroundColor='color-mix(in srgb,'+color+' 24%,var(--base))';
                     const expected=getComputedStyle(probe).backgroundColor;
@@ -1126,16 +1168,24 @@ impl Cache {{
                     return getComputedStyle(probe).backgroundColor===expected;
                 });
                 probe.remove();
-                return valid && buttons.length===8 && buttons.map(b=>b.dataset.operationKind).join()===',push,update,commit,rebase,merge,fetch,pull' && document.querySelectorAll('.side-navigation button').length===2""")
-            check_quiet_hover(".open-branch")
-            assert run("""const button=document.querySelector('.open-branch');
+                return valid && buttons.length===9 && buttons.map(b=>b.dataset.operationKind).join()==='branches,push,update,commit,rebase,merge,fetch,pull,' && document.querySelectorAll('.repository-rail-group').length===1""")
+            check_quiet_hover(".repository-panel:not([hidden]) .open-branch")
+            assert run("""const button=document.querySelector('.repository-panel:not([hidden]) .open-branch');
                 const rail=button.closest('.repository-rail-group'), corners=getComputedStyle(rail);
+                const probe=document.createElement('span');
+                probe.style.backgroundColor='color-mix(in srgb,'+getComputedStyle(button.querySelector('svg')).color+' 24%,var(--base))';
+                button.append(probe);
+                const fill=getComputedStyle(probe).backgroundColor;
+                probe.remove();
+                if (button.querySelector('.hint-text')?.textContent!=='Branches' ||
+                    getComputedStyle(button.querySelector('.hint-panel'),'::before').backgroundColor!==fill ||
+                    getComputedStyle(button).backgroundColor!==fill) return false;
                 return corners.borderTopRightRadius==='0px' && corners.borderBottomRightRadius==='10px' &&
                     corners.borderTopLeftRadius==='10px' && corners.borderBottomLeftRadius==='10px' &&
                     Math.abs(rail.getBoundingClientRect().top-button.querySelector('.is-extension').getBoundingClientRect().top)<1""")
             check_layout("branches-hint",[".versit-tooltip"])
             # Check busy paint without contacting any remote.
-            assert run("""const b=document.querySelector('.open-fetch');
+            assert run("""const b=document.querySelector('.repository-panel:not([hidden]) .open-fetch');
                 b.disabled=true; b.setAttribute('aria-busy','true');
                 const style=getComputedStyle(b);
                 const probe=document.createElement('span');
@@ -1144,19 +1194,17 @@ impl Cache {{
                 const same=style.backgroundImage===getComputedStyle(probe).backgroundImage && b.offsetWidth===window.fetchSize && b.offsetHeight===window.fetchSize &&
                     style.borderRadius==='10px' && style.backgroundImage.includes('repeating-linear-gradient');
                 probe.remove(); b.disabled=false; b.setAttribute('aria-busy','false'); return same""")
-            run("document.querySelector('.open-branch').focus()")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-branch').focus()")
             keys("\ue007")
-            wait("!!document.querySelector('.open-branch[aria-expanded=true]') && !!document.querySelector('.repository-branches-menu .branch-menu-item')")
-            check_current_branch(".repository-branches-menu")
-            assert run("return !document.querySelector('.branch-menu-search,.branch-menu-root') && !!document.querySelector('.repository-branches-menu .branch-source-pill')")
-            if os.environ.get("VERSIT_SCREENSHOTS"):
-                time.sleep(.25)
-            assert run("""const popup=document.querySelector('.repository-branches-menu');
-                const target=popup.querySelector('.branch-row-action:enabled'), rect=target.getBoundingClientRect();
-                return !popup.closest('.repository-rail-group') &&
-                    target.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))""")
-            check_layout("repository-branches", [".repository-branches-menu"])
-            point = run("const r=document.querySelector('.repository-branches-menu .branch-menu-item:enabled').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}")
+            wait("!!document.querySelector('.repository-panel:not([hidden]) .open-branch[aria-pressed=true]:enabled') && !!document.querySelector('.log-branches .branch-filter') && !!document.querySelector('.git-log .log-row')")
+            check_current_branch(".log-branches")
+            assert run("return !document.querySelector('.repository-branches-menu,.side-navigation') && !!document.querySelector('.log-branches .branch-source-pill')")
+            assert run("""const row=document.querySelector('.log-branches .branch-menu-row');
+                const buttons=[...row.querySelectorAll(':scope > button,:scope > .tooltip-source > button')];
+                return buttons.some(b=>b.matches('.branch-filter')) &&
+                    buttons.findIndex(b=>b.matches('.branch-row-action'))<buttons.findIndex(b=>b.matches('.branch-dropdown'))""")
+            check_layout("repository-branches", [".log-branches"])
+            point = run("const r=document.querySelector('.log-branches .branch-dropdown:enabled').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}")
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport", **point},
@@ -1164,14 +1212,13 @@ impl Cache {{
             wait("!!document.querySelector('.branch-operations [data-action=create]:enabled')")
             check_layout("branch-actions", [".branch-operations"])
             run("document.querySelector('.branch-operations [data-action=create]').click()")
-            wait("!!document.querySelector('.repository-branches-menu .create-branch-tile[open]')")
+            wait("!!document.querySelector('.create-branch-tile[open]')")
             run("document.querySelector('.create-branch-tile button[type=button]').click()")
             wait("!document.querySelector('.create-branch-tile')")
-            keys("\ue00c")
-            wait("!document.querySelector('.branch-menu') && document.activeElement.matches('.open-branch')")
             wait("document.querySelector('.log-branches .branch-filter') !== null")
             assert run("return !document.querySelector('.open-remotes')")
             wait("document.querySelector('.git-log .island-resizer.columns') !== null")
+            wait("!!document.querySelector('.git-log .log-table .log-row')")
             check_five_rows(".git-log .log-table", ".log-row")
             check_log_columns(".git-log .log-table")
             check_island_limits(".git-log", [210, 300] if width <= 1050 else [210, 300, 250])
@@ -1219,7 +1266,7 @@ impl Cache {{
                     [...document.querySelectorAll('.project-tab .repository-branch-icon')].every(node=>
                         getComputedStyle(icon).color===getComputedStyle(node).color) &&
                     getComputedStyle(icon).color===frame &&
-                    getComputedStyle(icon).color!==getComputedStyle(document.querySelector('.open-branch svg')).color &&
+                    getComputedStyle(icon).color!==getComputedStyle(document.querySelector('.repository-panel:not([hidden]) .open-branch svg')).color &&
                     group.querySelector('.root-heading .ref-badge') &&
                     group.querySelector('.scroll-track').contains(group.querySelector('.root-heading .ref-badge')) &&
                     group.querySelector('.branch-source-list') && /^HEAD [a-f0-9]{8}$/.test(document.querySelector('.log-head').innerText) &&
@@ -1302,7 +1349,7 @@ impl Cache {{
             wait("!!document.querySelector('.log-branches .branch-filter[aria-current=true]')")
             check_current_branch(".log-branches")
             assert run("return !document.querySelector('.log-branches .log-root-toggle')")
-            check_layout("repository", [".git-log", ".repository-rail", ".open-pull", ".log-branches .branch-filter", ".root-heading"])
+            check_layout("repository", [".git-log", ".repository-rail", ".repository-panel:not([hidden]) .open-pull", ".log-branches .branch-filter", ".root-heading"])
             assert run("""const panel=document.querySelector('.log-branches'), rect=selector=>panel.querySelector(selector).getBoundingClientRect();
                 const heading=rect('.root-heading'), search=rect('.log-branch-search'), sources=rect('.branch-source-pill');
                 return !panel.querySelector('h3') && heading.bottom<=search.top && search.bottom<=sources.top &&
@@ -1357,6 +1404,14 @@ impl Cache {{
                     button.bottom<=area.getBoundingClientRect().bottom &&
                     t.top-area.getBoundingClientRect().top<10 && (t.bottom<=a.top || t.right<=a.left) &&
                     !document.querySelector('.log-filter-popup, .log-center input[type=date]')""")
+            assert run("""const actions=document.querySelector('.log-details .changes-tree-actions');
+                const buttons=[...actions.querySelectorAll('.tree-action-buttons button')];
+                const width=actions.clientWidth, icon=el=>getComputedStyle(el.querySelector('svg')).display;
+                const label=el=>getComputedStyle(el.querySelector('span')).display;
+                return buttons.map(b=>b.getAttribute('aria-label')).join()==='View diff,Cherry Pick,Drop,Revert Branch Here,Edit Message' &&
+                    buttons.every(b=>b.getBoundingClientRect().width>0 &&
+                        b.getBoundingClientRect().right<=actions.getBoundingClientRect().right+1 &&
+                        icon(b)!=='none' && (width<420 ? label(b)==='none' : label(b)!=='none'))""")
             # Use real rows to exercise the padded tree at both boundaries.
             run("""const tree=document.querySelector('.log-details .changes-tree-scroll');
                 const row=tree.querySelector('.changes-file');
@@ -1523,58 +1578,60 @@ impl Cache {{
             assert run(f"""const button=document.querySelector('{history}'), hint=document.querySelector('.versit-tooltip');
                 return !button.dataset.extension && hint.classList.contains('is-callout') &&
                     getComputedStyle(hint).pointerEvents==='none' && getComputedStyle(hint,'::after').transform!=='none'""")
-            location = run("const b=document.querySelector('.open-pull').getBoundingClientRect(); return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)}")
+            location = run("const b=document.querySelector('.repository-panel:not([hidden]) .open-pull').getBoundingClientRect(); return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)}")
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport", **location}]}]})
             assert run("return document.querySelector('.versit-tooltip')?.textContent !== 'Pull'")
             wait("document.querySelector('.versit-tooltip')?.textContent.includes('Pull')")
             wait("!document.querySelector('.versit-tooltip').getAnimations({subtree:true}).length")
-            assert run("""const button=document.querySelector('.open-pull'), hint=document.querySelector('.versit-tooltip');
+            assert run("""const button=document.querySelector('.repository-panel:not([hidden]) .open-pull'), hint=document.querySelector('.versit-tooltip');
                 const panel=hint.querySelector('.hint-panel'), frame=getComputedStyle(panel), fill=getComputedStyle(panel,'::before');
                 const corners=getComputedStyle(button.closest('.repository-rail-group'));
                 return button.dataset.extension==='right' && getComputedStyle(button).backgroundColor===fill.backgroundColor &&
-                    corners.borderBottomRightRadius==='0px' && corners.borderTopRightRadius==='10px' &&
-                    corners.borderTopLeftRadius==='10px' && corners.borderBottomLeftRadius==='10px' &&
+                    !hint.hasAttribute('data-flush-top') && !hint.hasAttribute('data-flush-bottom') &&
+                    [corners.borderTopRightRadius,corners.borderBottomRightRadius,corners.borderTopLeftRadius,corners.borderBottomLeftRadius].every(radius=>radius==='10px'||(radius==='0px'&&corners.webkitMaskBoxImageSource!=='none')) &&
                     frame.backgroundColor===getComputedStyle(button.closest('.repository-rail-group')).backgroundColor &&
-                    Math.abs(button.closest('.repository-rail-group').getBoundingClientRect().bottom-hint.getBoundingClientRect().bottom)<1 &&
+                    Math.abs(button.getBoundingClientRect().top+button.getBoundingClientRect().bottom-hint.getBoundingClientRect().top-hint.getBoundingClientRect().bottom)<2 &&
                     frame.paddingTop===getComputedStyle(button.closest('.repository-rail-group')).paddingBottom && fill.left==='0px' &&
                     frame.borderTopRightRadius==='10px' && fill.borderTopRightRadius==='10px' &&
                     getComputedStyle(button).borderTopLeftRadius==='10px' &&
                     Math.abs(button.getBoundingClientRect().right-hint.getBoundingClientRect().left)<1""")
             check_layout("tooltip", [".versit-tooltip"])
             # Click the visible label beyond the original button bounds.
-            point=run("""const rect=document.querySelector('.open-pull .hint-text').getBoundingClientRect();
+            point=run("""const rect=document.querySelector('.repository-panel:not([hidden]) .open-pull .hint-text').getBoundingClientRect();
                 return {x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2)}""")
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport","duration":250,**point}]}]})
-            assert run("return !!document.querySelector('.open-pull .is-extension:hover')")
+            assert run("return !!document.querySelector('.repository-panel:not([hidden]) .open-pull .is-extension:hover')")
             request("POST",session+"/actions",{"actions":[{"id":"mouse","type":"pointer","parameters":{"pointerType":"mouse"},"actions":[
                 {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]}]})
-            wait("!!document.querySelector('.sync-pull-tile[open]')")
+            wait("!!document.querySelector('.repository-panel:not([hidden]) .sync-pull-tile:not([hidden])')")
             check_transfer_islands()
-            check_layout("pull-tile", [".sync-pull-tile", ".sync-pull-tile .transfer-layout"])
-            keys("\ue00c")
-            wait("!document.querySelector('dialog[open]')")
+            check_layout("pull-panel", [".repository-panel:not([hidden]) .sync-pull-tile:not([hidden])", ".repository-panel:not([hidden]) .sync-pull-tile:not([hidden]) .transfer-layout"])
+            check_local_panel("pull")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-branch:enabled').focus()")
+            keys("\ue007")
+            wait("!!document.querySelector('.repository-panel:not([hidden]) .git-log') && !document.querySelector('dialog[open]')")
             # Park the mouse away from the action rails before keyboard tests.
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport", "x": 20, "y": 20}]}]})
-            run("document.querySelector('.open-pull').blur()")
-            check_tooltip(".open-pull", ".repository-rail button", expands=True)
+            run("document.querySelector('.repository-panel:not([hidden]) .open-pull').blur()")
+            check_tooltip(".repository-panel:not([hidden]) .open-pull", ".repository-rail button", expands=True)
             assert run("return Math.abs(document.querySelector('.project-tab.active').getBoundingClientRect().top - document.querySelector('.tab-body').getBoundingClientRect().bottom) < 1")
             assert run("""const rect = s => document.querySelector(s).getBoundingClientRect();
                 const style = s => getComputedStyle(document.querySelector(s));
-                return rect('.side-operations').bottom < rect('.side-navigation').top &&
-                    Math.abs(rect('.side-navigation').bottom-rect('.repository-rail').bottom)<1 &&
-                    Math.abs(rect('.side-operations').bottom-rect('.open-pull').bottom-parseFloat(style('.side-operations').paddingBottom))<1 &&
+                return document.querySelectorAll('.repository-rail-group').length===1 && !document.querySelector('.side-navigation') &&
+                    Math.abs(rect('.repository-panel:not([hidden]) .open-stash').top-rect('.repository-panel:not([hidden]) .open-pull').bottom-parseFloat(style('.side-operations').rowGap))<1 &&
+                    Math.abs(rect('.side-operations').bottom-rect('.repository-rail').bottom)<1 &&
                     ['.tabs-bar','.tab-strip','.repository-content','.repository-rail','.log-branches','.log-details'].every(
                        s => ['Top','Left','Right','Bottom'].every(edge => style(s)['border'+edge+'Width'] === '0px')) &&
                     style('.project-tab.active .footer-tab-outline').strokeWidth === '1px'""")
             for action, workspace in [("rebase", ".integration-workspace"), ("merge", ".integration-workspace"), ("stash", ".stash-dialog")]:
-                wait(f"document.querySelector('.open-{action}:enabled') !== null")
-                run(f"document.querySelector('.open-{action}').focus()")
+                wait(f"document.querySelector('.repository-panel:not([hidden]) .open-{action}:enabled') !== null")
+                run(f"document.querySelector('.repository-panel:not([hidden]) .open-{action}').focus()")
                 keys("\ue007")
                 wait(f"document.querySelector('.repository-content > section{workspace}') !== null")
                 assert run("return !document.querySelector('dialog[open],.git-log')")
@@ -1583,21 +1640,22 @@ impl Cache {{
                     assert run("return [...document.querySelectorAll('.integration-branches')].map(p=>p.querySelectorAll('.branch-source-pill button').length).join()==='3,4'")
                     run("document.querySelector('.interactive-toggle').click()")
                     wait("!!document.querySelector('.interactive-toggle[aria-pressed=true]')")
-                check_layout(action, [workspace, ".repository-content", ".side-navigation", ".side-operations"])
+                check_layout(action, [workspace, ".repository-content", ".side-operations"])
             wait("document.querySelector('.stash-message:enabled') !== null")
             run("document.querySelector('.stash-message').focus()")
             keys("keep selection")
-            wait("document.querySelector('.open-push:enabled') !== null")
-            run("document.querySelector('.open-push').focus()")
+            wait("document.querySelector('.repository-panel:not([hidden]) .open-push:enabled') !== null")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-push').focus()")
             keys("\ue007")
-            wait("document.querySelector('.sync-push-tile[open] .tile-close') !== null")
+            wait("document.querySelector('.repository-panel:not([hidden]) .sync-push-tile:not([hidden]) .sync-refresh:enabled') !== null")
             check_transfer_islands()
-            check_layout("push-tile", [".sync-push-tile", ".sync-push-tile .transfer-layout"])
-            check_tooltip(".sync-push-tile .tile-close", ".overlay-heading button")
-            assert run("return getComputedStyle(document.querySelector('.sync-push-tile')).borderTopWidth==='1px'")
-            keys("\ue00c")
-            wait("!document.querySelector('dialog[open]') && document.querySelector('.stash-message')?.value==='keep selection'")
-            run("document.querySelector('.side-navigation button[aria-label=\"Git Log\"]').focus()")
+            check_layout("push-panel", [".repository-panel:not([hidden]) .sync-push-tile:not([hidden])", ".repository-panel:not([hidden]) .sync-push-tile:not([hidden]) .transfer-layout"])
+            check_local_panel("push")
+            check_tooltip(".repository-panel:not([hidden]) .sync-push-tile:not([hidden]) .sync-refresh", ".repository-panel:not([hidden]) .operation-heading button")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-stash:enabled').focus()")
+            keys("\ue007")
+            wait("!document.querySelector('dialog[open]') && document.querySelector('.repository-panel:not([hidden]) .stash-dialog:not([hidden]) .stash-message')?.value==='keep selection'")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-branch[aria-label=Branches]').focus()")
             keys("\ue007")
             wait("document.querySelector('.log-row') !== null")
             run("document.querySelector('.open-synchronization').focus()")
@@ -1661,12 +1719,12 @@ impl Cache {{
             run("document.querySelector('.open-synchronization').click()")
             wait("document.querySelector('.global-sync:not([hidden]) .batch-row input:checked:enabled') !== null")
             run("document.querySelector('.project-tab .activate-tab').click()")
-            wait("!document.querySelector('.global-sync:not([hidden])') && !!document.querySelector('.open-commit')")
-            run("document.querySelector('.open-commit').focus()")
+            wait("!document.querySelector('.global-sync:not([hidden])') && !!document.querySelector('.repository-panel:not([hidden]) .open-commit')")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-commit').focus()")
             keys("\ue007")
-            wait("document.querySelector('.local-commit-tile[open] .commit-action') !== null")
-            wait("document.activeElement?.matches('.local-commit-tile .real-commit textarea')")
-            assert run("""const tile=document.querySelector('.local-commit-tile[open]');
+            wait("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .commit-action') !== null")
+            check_local_panel("commit")
+            assert run("""const tile=document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden])');
                 const title=tile.querySelector('.operation-heading h2');
                 const name=title.querySelector('span');
                 const panels=tile.querySelectorAll('.live > :is(aside,.real-diff,.empty)');
@@ -1680,32 +1738,37 @@ impl Cache {{
                     name.dataset.hint.endsWith(name.textContent) && name.textContent.startsWith('orbit-') &&
                     getComputedStyle(title).outlineStyle==='none' && title.scrollWidth<=title.clientWidth+1 &&
                     !!tile.querySelector('.commit-target .repository-branch-icon + .ref-badge')""")
-            wait("!document.querySelector('.local-commit-tile .live').innerText.includes('Loading changes…')")
-            check_layout("commit", [".local-commit-tile", ".local-commit-tile .changes-panel", ".real-commit", ".local-commit-tile .commit-buttons"])
+            wait("!document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .live').innerText.includes('Loading changes…')")
+            check_layout("commit", [".repository-panel:not([hidden]) .local-commit-panel:not([hidden])", ".repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .changes-panel", ".repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .real-commit", ".repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .commit-buttons"])
+            run("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) textarea:enabled').focus()")
             keys("Session only")
-            run("document.querySelector('.local-commit-tile button[aria-label=Minimize]').focus()")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-branch:enabled').focus()")
             keys("\ue007")
-            wait("!document.querySelector('dialog[open]') && document.activeElement.matches('.open-commit')")
+            wait("!!document.querySelector('.repository-panel:not([hidden]) .git-log') && !document.querySelector('dialog[open]')")
             run("document.querySelectorAll('.project-tab[data-kind=log] .activate-tab')[1].focus()")
             keys("\ue007")
             wait("document.querySelector('.repository-panel:not([hidden])')?.getAttribute('aria-label').includes('vendor/parser')")
             check_frame()
             check_layout("footer-selected", [".project-tab.active .activate-tab"])
-            run("document.querySelector('.open-commit').focus()")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-commit').focus()")
             keys("\ue007")
-            wait("document.querySelector('.local-commit-tile[open] textarea:enabled')?.value === ''")
-            keys("\ue00c")
-            wait("!document.querySelector('dialog[open]')")
+            wait("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) textarea:enabled')?.value === ''")
+            assert run("return !document.querySelector('dialog[open]') && document.querySelector('.repository-panel:not([hidden]) .open-commit').getAttribute('aria-pressed')==='true'")
             run("document.querySelector('.project-tab[data-kind=log] .activate-tab').click()")
             wait("document.querySelector('.repository-panel:not([hidden])')?.getAttribute('aria-label').includes('orbit-long')")
-            run("document.querySelector('.open-commit').focus()")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-commit').focus()")
             keys("\ue007")
-            wait("document.querySelector('.local-commit-tile[open] textarea:enabled')?.value === 'Session only'")
-            run("document.querySelector('.local-commit-tile .tile-close').focus()")
+            wait("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) textarea:enabled')?.value === 'Session only'")
+            run("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) textarea:enabled').focus()")
+            control_key("a")
+            keys("\ue003")
+            wait("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) textarea:enabled')?.value === ''")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-push:enabled').focus()")
             keys("\ue007")
-            wait("!document.querySelector('.local-commit-tile') && document.activeElement.matches('.open-commit')")
+            wait("!!document.querySelector('.repository-panel:not([hidden]) .sync-push-tile:not([hidden]) .sync-refresh:enabled')")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-commit:enabled').focus()")
             keys("\ue007")
-            wait("document.querySelector('.local-commit-tile[open] textarea:enabled')?.value === ''")
+            wait("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) textarea:enabled')?.value === ''")
             print("Viewport checks passed", viewport, flush=True)
             return
         from patch_smoke import check_patches
@@ -1823,6 +1886,24 @@ impl Cache {{
         run("document.querySelector('button[aria-label=\"Close branch menu\"]').click()")
         wait("!document.querySelector('.branch-menu')")
         assert nested_tracking_state() == tracking_before
+        # The separate arrow in Repos foregrounds the existing tracked tab.
+        tab_count = run("return document.querySelectorAll('.project-tab').length")
+        run("document.querySelector('.branch-picker').click()")
+        wait("!!document.querySelector('.branch-menu-roots[aria-busy=false] .tracked-repositories .open-repository-tab:enabled')")
+        point = run(f"""const button=[...document.querySelectorAll('.tracked-repositories .branch-menu-root')]
+            .find(b=>b.getAttribute('aria-label')==={json.dumps(str(nested))});
+            const rect=button.parentElement.querySelector('.open-repository-tab').getBoundingClientRect();
+            return {{x:Math.round(rect.left+rect.width/2),y:Math.round(rect.top+rect.height/2)}}""")
+        assert run(f"return !!document.elementFromPoint({point['x']},{point['y']}).closest('.open-repository-tab:enabled')")
+        request("POST", session + "/actions", {"actions": [
+            {"id":"mouse","type":"pointer","parameters":{"pointerType":"mouse"},"actions":[
+                {"type":"pointerMove","origin":"viewport",**point},
+                {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]}]})
+        wait("!document.querySelector('.branch-menu') && document.querySelector('.project-tab.active .tab-title')?.textContent.includes('parser') && !!document.querySelector('.repository-panel:not([hidden]) .open-branch[aria-pressed=true]')")
+        assert run("return document.querySelectorAll('.project-tab').length") == tab_count
+        assert nested_tracking_state() == tracking_before
+        run("document.querySelector('.header-changes').click()")
+        wait("document.querySelectorAll('.root-group').length===2")
         # Closing a repository tab changes the central tracking preference.
         run("window.trackingTab=document.querySelector('.project-tab .close-tab').closest('.project-tab').dataset.tabId")
         run("document.querySelector('.project-tab .close-tab').focus()")
@@ -1830,6 +1911,13 @@ impl Cache {{
         wait("document.querySelectorAll('.project-tab[data-kind=log]:not(.detached)').length===1")
         check_global_repositories(1)
         run("document.querySelector('.branch-picker').click()")
+        wait("!!document.querySelector('.known-repositories .list-chevron[aria-expanded=false]')")
+        assert run("return !document.querySelector('.known-repositories .start-tracking')")
+        if os.environ.get("VERSIT_SCREENSHOTS"):
+            time.sleep(.15)
+            Path(os.environ["VERSIT_SCREENSHOTS"], "repos-collapsed.png").write_bytes(base64.b64decode(request("GET", session + "/screenshot")))
+        run("document.querySelector('.known-repositories .list-chevron').focus()")
+        keys("\ue007")
         wait("document.querySelectorAll('.known-repositories .start-tracking:enabled').length===1")
         assert run("return document.querySelectorAll('.tracked-repositories .stop-tracking').length===0")
         assert run("return document.querySelector('.known-repositories h3').textContent==='Untracked'")
@@ -1839,19 +1927,13 @@ impl Cache {{
         if os.environ.get("VERSIT_SCREENSHOTS"):
             time.sleep(.15)
             Path(os.environ["VERSIT_SCREENSHOTS"], "header-repos.png").write_bytes(base64.b64decode(request("GET", session + "/screenshot")))
-        # Branch operations on a trusted untracked root never opt it into tracking.
-        run("document.querySelector('.known-repositories .branch-menu-root').focus()")
-        keys("\ue014")
-        for target in ("develop", "remote-topic"):
-            wait("!!document.querySelector('.side-submenu button[data-source=local]:enabled')")
-            run("document.querySelector('.side-submenu button[data-source=local]').click()")
-            wait(f"Array.from(document.querySelectorAll('.side-submenu .branch-menu-item:enabled')).some(el=>el.querySelector('.menu-text').textContent==='{target}')")
-            run(f"Array.from(document.querySelectorAll('.side-submenu .branch-menu-item:enabled')).find(el=>el.querySelector('.menu-text').textContent==='{target}').click()")
-            wait("!!document.querySelector('.branch-operations [data-action=switch]:enabled')")
-            run("document.querySelector('.branch-operations [data-action=switch]').click()")
-            wait(f"Array.from(document.querySelectorAll('.side-submenu .branch-menu-item')).some(el=>el.querySelector('.menu-text').textContent==='{target}' && el.querySelector('.lucide-check'))")
-            assert subprocess.check_output(["git", "branch", "--show-current"], cwd=nested, env=git_env).strip().decode()==target
-            assert run("return document.querySelectorAll('.project-tab').length===1 && !!document.querySelector('.known-repositories .start-tracking')")
+        # Untracked rows only expose the tracking toggle and repository name.
+        assert run("""const section=document.querySelector('.known-repositories');
+            const rows=[...section.querySelectorAll('.repository-tracking-row')];
+            return rows.length===1 && !section.querySelector('.open-repository-tab,.branch-menu-root') &&
+                rows.every(row=>row.querySelectorAll('button').length===1 &&
+                    row.querySelector('button').matches('.start-tracking'))""")
+        assert nested_tracking_state() == tracking_before
         run("document.querySelector('.known-repositories .start-tracking').focus()")
         keys("\ue007")
         wait("document.querySelectorAll('.project-tab[data-kind=log]:not(.detached)').length===2")
@@ -1861,6 +1943,7 @@ impl Cache {{
         wait("!document.querySelector('.branch-menu')")
         assert nested_tracking_state() == tracking_before
         # Detached presentation must remain part of global Changes.
+        tracking_main = request("GET", session + "/window/handles")[0]
         run("document.querySelector('.project-tab .detach').focus()")
         keys("\ue007")
         wait("document.querySelectorAll('.project-tab[data-kind=log]:not(.detached)').length===1")
@@ -1879,6 +1962,28 @@ impl Cache {{
         wait_floating(1)
         assert run("return window.trackingFloating[0].id===window.trackingTab")
         assert nested_tracking_state() == tracking_before
+        # Repos foregrounds the detached window and preserves its selected tool.
+        handles = request("GET", session + "/window/handles")
+        if len(handles) == 2:
+            floating = next(h for h in handles if h != tracking_main)
+            request("POST", session + "/window", {"handle": floating})
+            wait("!!document.querySelector('.repository-panel:not([hidden]) .open-stash:enabled')")
+            run("document.querySelector('.repository-panel:not([hidden]) .open-stash').click()")
+            wait("!!document.querySelector('.repository-panel:not([hidden]) .open-stash[aria-pressed=true]')")
+            request("POST", session + "/window", {"handle": tracking_main})
+            run("document.querySelector('.branch-picker').click()")
+            wait("!!document.querySelector('.stop-tracking:enabled')")
+            run("""document.querySelector('.stop-tracking').closest('.repository-tracking-row')
+                .querySelector('.open-repository-tab').focus()""")
+            keys("\ue007")
+            wait("!document.querySelector('.branch-menu')")
+            request("POST", session + "/window", {"handle": floating})
+            wait("!!document.querySelector('.repository-panel:not([hidden]) .open-stash[aria-pressed=true]') && !!document.querySelector('.repository-panel:not([hidden]) .stash-dialog:not([hidden])')")
+            assert run("return !document.querySelector('.repository-panel:not([hidden]) .open-branch[aria-pressed=true]')")
+            print("Checked detached repository focus preserves Stash",flush=True)
+            request("POST", session + "/window", {"handle": tracking_main})
+            wait_floating(1)
+            assert nested_tracking_state() == tracking_before
         run("document.querySelector('.branch-picker').click()")
         wait("document.querySelector('.stop-tracking:enabled') !== null")
         run("document.querySelector('.stop-tracking').focus()")
@@ -2276,6 +2381,7 @@ impl Cache {{
                 !b.hasAttribute('data-hint') && b.querySelector('.header-action-label').offsetWidth>0 && !!b.querySelector(':scope > .lucide-chevron-down') &&
                 getComputedStyle(b).borderRadius==='10px')""")
             run("document.querySelector('.live-header').style.width=''")
+            wait("!!document.querySelector('.diff-window [data-renderer=leptos] .line')")
             run("""const style=getComputedStyle(document.querySelector('.patch-hunk'));
                 window.hunkText=style.color; window.hunkBackground=style.backgroundColor;
                 document.querySelector('[aria-label="Unified diff"]').focus()""")
@@ -2737,8 +2843,8 @@ impl Cache {{
         new_stash_file = root / "stash new file.txt"
         new_stash_file.write_text("explicit stash file")
         run("document.querySelector('.open-log').click()")
-        wait("document.querySelector('.open-stash:enabled') !== null")
-        run("document.querySelector('.open-stash').click()")
+        wait("document.querySelector('.repository-panel:not([hidden]) .open-stash:enabled') !== null")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-stash').click()")
         wait("document.querySelector('.stash-message:enabled') !== null")
         assert run("return !document.querySelector('.stash-untracked').checked")
         run("document.querySelector('.stash-message').focus()")
@@ -2792,7 +2898,7 @@ impl Cache {{
         run("document.querySelector('.stash-drop').click()")
         wait("document.querySelector('.stash-confirm:enabled') !== null")
         run("document.querySelector('.stash-confirm').click()")
-        wait("document.querySelector('.stash-entry') === null && !!document.querySelector('.side-navigation button:enabled')")
+        wait("document.querySelector('.stash-entry') === null && !!document.querySelector('.repository-panel:not([hidden]) .open-branch:enabled')")
         assert git("stash", "list") == b""
         print("Testing confirmed stash Pop with the keyboard", flush=True)
         wait("document.querySelector('.stash-push:enabled') !== null")
@@ -2874,7 +2980,7 @@ impl Cache {{
         assert git("ls-files", "--stage", "-z") == preserved_index
         assert readme.read_bytes() == b"# Changed in another editor"
         assert new_stash_file.read_bytes() == b"explicit stash file"
-        run("document.querySelector('.side-navigation button[aria-label=\"Git Log\"]').click()")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-branch[aria-label=Branches]').click()")
         wait("document.querySelector('.stash-message') === null")
         run("document.querySelector('.branch-picker').click()")
         wait("document.querySelector('.stop-tracking:enabled') !== null")
@@ -2906,6 +3012,8 @@ impl Cache {{
         wait("document.querySelectorAll('.root-group').length === 1")
         assert run("return !document.querySelector('.trust-dialog')")
         run("document.querySelector('.branch-picker').click()")
+        wait("!!document.querySelector('.known-repositories .list-chevron[aria-expanded=false]')")
+        run("document.querySelector('.known-repositories .list-chevron').click()")
         wait("document.querySelector('.known-repositories .start-tracking:enabled') !== null")
         run("document.querySelector('.known-repositories .start-tracking').click()")
         wait("!document.querySelector('.known-repositories .start-tracking') && document.querySelectorAll('.project-tab[data-tab-id^=repo-]').length === 2")
@@ -2954,8 +3062,8 @@ impl Cache {{
             run("document.querySelector('dialog .primary').click()")
             wait("document.querySelector('.project-tab[data-kind=log] .activate-tab') !== null")
             run("document.querySelector('.project-tab[data-kind=log] .activate-tab').click()")
-            wait(f"document.querySelector('.open-{tool}:enabled') !== null")
-            run(f"document.querySelector('.open-{tool}').click()")
+            wait(f"document.querySelector('.repository-panel:not([hidden]) .open-{tool}:enabled') !== null")
+            run(f"document.querySelector('.repository-panel:not([hidden]) .open-{tool}').click()")
 
         restart_project(other, "merge")
         wait("document.querySelector('.integration-branches[aria-label=\"Merge from\"] [data-ref=\"refs/heads/incoming\"]') !== null")
@@ -3055,7 +3163,7 @@ impl Cache {{
         applied = subprocess.run(["git","stash","apply"], cwd=other, env=git_env, capture_output=True)
         assert applied.returncode != 0 and other_git("ls-files","-u")
         run("document.querySelector('.integration-toolbar [aria-label=\"Refresh branches\"]').click()")
-        wait("document.querySelector('.open-merge')?.dataset.operation==='unmerged' && !!document.querySelector('.merge-resolve')")
+        wait("document.querySelector('.repository-panel:not([hidden]) .open-merge')?.dataset.operation==='unmerged' && !!document.querySelector('.merge-resolve')")
         assert not run("return !!document.querySelector('.merge-continue,.merge-abort')")
         assert other_git("rev-parse","refs/stash") == stash_hash
         enter_resolver(merge_main)
@@ -3077,7 +3185,8 @@ impl Cache {{
         check_rebase_conflict(run, wait, local, profile, restart_project,
                               lambda: request("GET", session + "/window"),
                               enter_resolver, close_resolver,
-                              lambda: request("GET", session + "/screenshot"))
+                              lambda: request("GET", session + "/screenshot"),
+                              lambda handle: request("POST", session + "/window", {"handle": handle}))
 
         local(profile, "init", "-q", "--bare", "-b", "main", str(bare))
         local(profile, "init", "-q", "-b", "main", str(first))
@@ -3088,58 +3197,60 @@ impl Cache {{
         local(first, "add", "notes")
         local(first, "commit", "-qm", "publish via Versit")
         restart_project(first, "pull")
-        wait("document.querySelector('.manage-remotes:enabled') !== null")
-        run("document.querySelector('.manage-remotes').click()")
-        wait("document.querySelector('.sync-dialog details') !== null")
-        run("document.querySelector('.sync-dialog details').open=true;document.querySelector('.sync-name').focus()")
+        wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .manage-remotes:enabled') !== null")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .manage-remotes').click()")
+        wait("document.querySelector('.sync-remotes .sync-name:enabled') && document.querySelector('.sync-remotes .sync-url:enabled')")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) details').open=true;document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-name').focus()")
+        wait("document.activeElement?.matches('.sync-remotes .sync-name')")
         keys("origin")
-        run("document.querySelector('.sync-url').focus()")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-url').focus()")
+        wait("document.activeElement?.matches('.sync-remotes .sync-url')")
         keys(str(bare))
-        wait("document.querySelector('.sync-add:enabled') !== null")
-        run("document.querySelector('.sync-add').click()")
-        wait("document.querySelector('.sync-remote')?.value==='origin' && !document.querySelector('.sync-progress')")
+        wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-add:enabled') !== null")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-add').click()")
+        wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-remote')?.value==='origin' && !document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-progress')")
 
         def open_sync(mode):
-            run("document.querySelector('.sync-dialog[open] .tile-close')?.click()")
             if mode != "remotes":
-                wait("document.querySelector('.side-navigation button[aria-label=\"Git Log\"]:enabled') !== null")
-                run("document.querySelector('.side-navigation button[aria-label=\"Git Log\"]').click()")
+                wait("document.querySelector('.repository-panel:not([hidden]) .open-branch[aria-label=Branches]:enabled') !== null")
+                run("document.querySelector('.repository-panel:not([hidden]) .open-branch[aria-label=Branches]').click()")
                 wait("document.querySelector('.git-log') !== null")
             button = "pull" if mode == "remotes" else mode
-            wait(f"document.querySelector('.open-{button}:enabled') !== null")
-            run(f"document.querySelector('.open-{button}').click()")
+            wait(f"document.querySelector('.repository-panel:not([hidden]) .open-{button}:enabled') !== null")
+            run(f"document.querySelector('.repository-panel:not([hidden]) .open-{button}').click()")
             if mode == "remotes":
-                wait("document.querySelector('.manage-remotes:enabled') !== null")
-                run("document.querySelector('.manage-remotes').click()")
-            surface = ".sync-remotes" if mode == "remotes" else f".sync-{mode}-tile[open]"
+                wait("document.querySelector('.sync-pull-tile:not([hidden],[hidden] *) .manage-remotes:enabled') !== null")
+                run("document.querySelector('.sync-pull-tile:not([hidden],[hidden] *) .manage-remotes').click()")
+            surface = ".sync-remotes" if mode == "remotes" else f".repository-panel:not([hidden]) .sync-{mode}-tile:not([hidden])"
             wait(f"document.querySelector('{surface} .sync-remote option[value=origin]') !== null")
             run(f"const el=document.querySelector('{surface} .sync-remote');el.value='origin';el.dispatchEvent(new Event('change',{{bubbles:true}}))")
 
         open_sync("push")
-        assert run("""const d=document.querySelector('.sync-push-tile[open]');
+        assert run("""const d=document.querySelector('.repository-panel:not([hidden]) .sync-push-tile:not([hidden])');
             return getComputedStyle(d.querySelector('h2')).outlineStyle==='none' &&
                 d.querySelector('.sync-branch').getAttribute('aria-label')==='Upstream' &&
                 d.querySelector('.sync-source').value==='main'""")
-        # Minimize keeps the tile available and returns keyboard focus to the rail.
-        run("document.querySelector('.sync-push-tile[open] button[aria-label=Minimize]').focus()")
+        check_local_panel("push")
+        # Changing tools preserves the transfer form and leaves the rail usable.
+        run("document.querySelector('.repository-panel:not([hidden]) .open-branch:enabled').focus()")
         keys("\ue007")
-        wait("!document.querySelector('.sync-dialog[open]')")
-        run("document.querySelector('.open-push').focus()")
+        wait("!!document.querySelector('.repository-panel:not([hidden]) .git-log') && !document.querySelector('.repository-panel:not([hidden]) .sync-dialog:not([hidden])')")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-push').focus()")
         keys("\ue007")
-        wait("document.querySelector('.sync-push-tile[open] .sync-preview:enabled') !== null")
+        wait("document.querySelector('.repository-panel:not([hidden]) .sync-push-tile:not([hidden]) .sync-preview:enabled') !== null")
 
         def publish():
-            run("document.querySelector('.sync-preview').click()")
-            wait("document.querySelector('.sync-push:enabled') !== null")
-            wait("document.querySelector('.outgoing-row') && document.querySelector('.outgoing-tree .changes-file')")
+            run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-preview').click()")
+            wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-push:enabled') !== null")
+            wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .outgoing-row') && document.querySelector('.sync-dialog:not([hidden],[hidden] *) .outgoing-tree .changes-file')")
             if os.environ.get("VERSIT_SCREENSHOTS"):
                 Path(os.environ["VERSIT_SCREENSHOTS"],"push.png").write_bytes(base64.b64decode(request("GET",session+"/screenshot")))
-            preview = run("return document.querySelector('.sync-push-preview').innerText")
+            preview = run("return document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-push-preview').innerText")
             assert str(bare) in preview and "refs/heads/main" in preview
             head = local(first, "rev-parse", "HEAD")
             assert head.decode().strip() in preview
-            run("document.querySelector('.sync-push').click()")
-            wait("document.querySelector('.sync-dialog[open] .tile-close:enabled') && !document.querySelector('.sync-push') && document.querySelector('.sync-dialog[open] .operation-notice[data-kind=result]')")
+            run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-push').click()")
+            wait("document.querySelector('.repository-panel:not([hidden]) .sync-dialog:not([hidden]) .sync-refresh:enabled') && !document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-push') && document.querySelector('body > .error-stack .operation-notice[data-kind=result]')")
             assert local(bare, "rev-parse", "refs/heads/main") == head
 
         publish()
@@ -3151,16 +3262,16 @@ impl Cache {{
         (first / "notes").write_text("ours\n")
         local(first, "commit", "-qam", "diverge")
         ours = local(first, "rev-parse", "HEAD")
-        wait("document.querySelector('.sync-push-tile[open] .sync-refresh:enabled') !== null")
-        run("document.querySelector('.sync-refresh').click()")
-        wait("document.querySelector('.sync-dialog')?.innerText.includes('"+ours.decode().strip()[:10]+"') && !!document.querySelector('.sync-preview:enabled')")
-        run("document.querySelector('.sync-preview').click()")
-        wait("document.querySelector('.sync-dialog [role=alert]')?.innerText.includes('Fetch')")
-        assert not run("return !!document.querySelector('.sync-push')")
+        wait("document.querySelector('.repository-panel:not([hidden]) .sync-push-tile:not([hidden]) .sync-refresh:enabled') !== null")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-refresh').click()")
+        wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *)')?.innerText.includes('"+ours.decode().strip()[:10]+"') && !!document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-preview:enabled')")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-preview').click()")
+        wait("document.querySelector('body > .error-stack [role=alert]')?.innerText.includes('Fetch')")
+        assert not run("return !!document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-push')")
         assert local(bare, "rev-parse", "main") == peer
-        run("document.querySelector('.sync-dialog[open] .tile-close').click()")
-        wait("document.querySelector('.open-fetch:enabled') !== null")
-        run("document.querySelector('.open-fetch').focus()")
+        open_local_branches()
+        wait("document.querySelector('.repository-panel:not([hidden]) .open-fetch:enabled') !== null")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-fetch').focus()")
         keys("\ue007")
         wait("document.querySelector('.operation-notice')?.innerText.includes('Fetch completed')")
         wait("!document.querySelector('.operation-notice').getAnimations().length")
@@ -3173,33 +3284,33 @@ impl Cache {{
             Path(os.environ["VERSIT_SCREENSHOTS"],"operation-notice.png").write_bytes(base64.b64decode(request("GET",session+"/screenshot")))
         run("document.querySelector('.operation-notice .dismiss-notice').click()")
         wait("!document.querySelector('.operation-notice')")
-        run("document.querySelector('.open-push').click()")
-        wait("document.querySelector('.sync-remote option[value=origin]') !== null")
-        run("const el=document.querySelector('.sync-remote');el.value='origin';el.dispatchEvent(new Event('change',{bubbles:true}))")
-        wait("document.querySelector('.sync-push-tile[open] .sync-preview:enabled') !== null")
-        run("document.querySelector('.sync-force').click()")
-        run("document.querySelector('.sync-preview').click()")
-        wait("document.querySelector('.sync-push:enabled') !== null")
-        run("document.querySelector('.sync-push').click()")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-push').click()")
+        wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-remote option[value=origin]') !== null")
+        run("const el=document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-remote');el.value='origin';el.dispatchEvent(new Event('change',{bubbles:true}))")
+        wait("document.querySelector('.repository-panel:not([hidden]) .sync-push-tile:not([hidden]) .sync-preview:enabled') !== null")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-force').click()")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-preview').click()")
+        wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-push:enabled') !== null")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-push').click()")
         wait("document.querySelector('.force-confirm[open]') !== null")
         assert str(bare) in run("return document.querySelector('.force-confirm').innerText")
         keys("\ue00c")
         wait("!document.querySelector('.force-confirm[open]')")
-        assert run("return !!document.querySelector('.sync-push-tile[open]')")
+        assert run("return !!document.querySelector('.repository-panel:not([hidden]) .sync-push-tile:not([hidden])')")
         assert local(bare, "rev-parse", "main") == peer
         assert local(first, "rev-parse", "HEAD") == ours
         open_sync("remotes")
-        wait("document.querySelector('.sync-upstream option[value=\"refs/remotes/origin/main\"]') && !!document.querySelector('.sync-track:enabled')")
-        run("const el=document.querySelector('.sync-upstream');el.value='refs/remotes/origin/main';el.dispatchEvent(new Event('change',{bubbles:true}))")
-        run("document.querySelector('.sync-track').click()")
-        wait("document.querySelector('.sync-track:enabled') && document.querySelector('body > .error-stack .operation-notice')?.innerText.includes('Remotes completed')")
+        wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-upstream option[value=\"refs/remotes/origin/main\"]') && !!document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-track:enabled')")
+        run("const el=document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-upstream');el.value='refs/remotes/origin/main';el.dispatchEvent(new Event('change',{bubbles:true}))")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-track').click()")
+        wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-track:enabled') && document.querySelector('body > .error-stack .operation-notice')?.innerText.includes('Remotes completed')")
         assert local(first, "rev-parse", "@{upstream}") == peer
         open_sync("pull")
-        wait("document.querySelector('.sync-pull-tile[open] .outgoing-tree .changes-file') !== null")
-        check_island_limits(".sync-pull-tile[open] .transfer-layout", [300, 240])
-        check_five_rows(".sync-pull-tile[open] .outgoing-list", ".outgoing-row")
-        check_five_rows(".sync-pull-tile[open] .changes-tree-scroll", ".changes-file")
-        assert run("""const d=document.querySelector('.sync-pull-tile[open]');
+        wait("document.querySelector('.repository-panel:not([hidden]) .sync-pull-tile:not([hidden]) .outgoing-tree .changes-file') !== null")
+        check_island_limits(".repository-panel:not([hidden]) .sync-pull-tile:not([hidden]) .transfer-layout", [300, 240])
+        check_five_rows(".repository-panel:not([hidden]) .sync-pull-tile:not([hidden]) .outgoing-list", ".outgoing-row")
+        check_five_rows(".repository-panel:not([hidden]) .sync-pull-tile:not([hidden]) .changes-tree-scroll", ".changes-file")
+        assert run("""const d=document.querySelector('.repository-panel:not([hidden]) .sync-pull-tile:not([hidden])');
             return getComputedStyle(d.querySelector('h2')).outlineStyle==='none' &&
                 d.innerText.includes('peer update') && d.innerText.includes('1 ahead') && d.innerText.includes('1 behind') &&
                 d.querySelector('.sync-pull').disabled""")
@@ -3207,19 +3318,19 @@ impl Cache {{
             Path(os.environ["VERSIT_SCREENSHOTS"],"pull.png").write_bytes(base64.b64decode(request("GET",session+"/screenshot")))
 
         def pull(strategy):
-            run(f"const el=document.querySelector('.sync-strategy');el.value='{strategy}';el.dispatchEvent(new Event('change',{{bubbles:true}}))")
-            wait("document.querySelector('.sync-pull:enabled') !== null")
-            run("document.querySelector('.sync-pull').click()")
+            run(f"const el=document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-strategy');el.value='{strategy}';el.dispatchEvent(new Event('change',{{bubbles:true}}))")
+            wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-pull:enabled') !== null")
+            run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-pull').click()")
 
         pull("ffOnly")
-        wait("document.querySelector('.sync-dialog[open] .tile-close:enabled') && document.querySelector('.sync-dialog [role=alert]')")
+        wait("document.querySelector('.repository-panel:not([hidden]) .sync-dialog:not([hidden]) .sync-refresh:enabled') && document.querySelector('body > .error-stack [role=alert]')")
         assert local(first, "rev-parse", "HEAD") == ours
         sync_main = request("GET", session + "/window")
         pull("merge")
-        wait("document.querySelector('.sync-dialog[open] .tile-close:enabled') && document.querySelector('.open-merge')?.dataset.operation==='merge'")
-        run("document.querySelector('.sync-dialog[open] .tile-close').click()")
-        wait("document.querySelector('.open-merge:enabled') !== null")
-        run("document.querySelector('.open-merge').click()")
+        wait("document.querySelector('.repository-panel:not([hidden]) .sync-dialog:not([hidden]) .sync-refresh:enabled') && document.querySelector('.repository-panel:not([hidden]) .open-merge')?.dataset.operation==='merge'")
+        open_local_branches()
+        wait("document.querySelector('.repository-panel:not([hidden]) .open-merge:enabled') !== null")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-merge').click()")
         wait("document.querySelector('.merge-resolve:enabled') !== null")
         run("document.querySelector('.merge-resolve').click()")
         enter_resolver(sync_main)
@@ -3242,13 +3353,13 @@ impl Cache {{
         run("document.querySelector('.merge-confirm').click()")
         wait("document.querySelector('.integration-branches[aria-label=\"Merge from\"]') !== null")
         assert local(first,"show","-s","--format=%P","HEAD").split()==[ours.strip(),peer.strip()]
-        run("document.querySelector('.side-navigation button[aria-label=\"Git Log\"]').click()")
-        wait("document.querySelector('.open-push:enabled') !== null")
-        run("document.querySelector('.open-push').click()")
-        wait("document.querySelector('.sync-preview:enabled') !== null")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-branch[aria-label=Branches]').click()")
+        wait("document.querySelector('.repository-panel:not([hidden]) .open-push:enabled') !== null")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-push').click()")
+        wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-preview:enabled') !== null")
         publish()
         assert local(bare,"show","main:notes")==b"incoming\n"
-        run("document.querySelector('.sync-dialog[open] .tile-close').click()")
+        open_local_branches()
         local(second, "pull", "-q", "--ff-only", "origin", "main")
         (second / "peer-only").write_text("remote addition\n")
         local(second, "add", "peer-only")
@@ -3260,49 +3371,47 @@ impl Cache {{
         (first / "staged-local").write_text("prepared plus working edit\n")
         (first / "untracked-local").write_text("new local file\n")
         staged = local(first, "show", ":staged-local")
-        wait("document.querySelector('.open-update:enabled') !== null")
-        run("document.querySelector('.open-update').focus()")
+        wait("document.querySelector('.repository-panel:not([hidden]) .open-update:enabled') !== null")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-update').focus()")
         keys("\ue007")
         wait("document.querySelector('.operation-notice')?.innerText.includes('Update completed')")
-        assert not run("return !!document.querySelector('.sync-dialog[open]')")
+        assert not run("return !!document.querySelector('.repository-panel:not([hidden]) .sync-dialog:not([hidden])')")
         assert local(first, "rev-parse", "HEAD") == updated
         assert local(first, "show", ":staged-local") == staged
         assert (first / "staged-local").read_text() == "prepared plus working edit\n"
         assert (first / "untracked-local").read_text() == "new local file\n"
         assert (first / "peer-only").read_text() == "remote addition\n"
         print("Testing local Commit and Push with unrelated staged changes", flush=True)
-        run("document.querySelector('.open-branch').focus()")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-branch').focus()")
         keys("\ue007")
-        wait("document.querySelector('.branch-menu[open] .branch-menu-item') !== null")
-        assert not run("return !!document.querySelector('.branch-menu-root')")
-        keys("\ue00c")
-        wait("!document.querySelector('.branch-menu[open]')")
+        wait("document.querySelector('.log-branches .branch-filter') !== null")
+        assert run("return !!document.querySelector('.log-branches .branch-dropdown') && !document.querySelector('.repository-branches-menu')")
         run("document.querySelector('.header-changes').click()")
-        wait("document.querySelector('.real-commit textarea:enabled') !== null")
-        run("document.querySelector('.real-commit textarea').focus()")
+        wait("document.querySelector('.tab-body > .changes-panel .real-commit textarea:enabled') !== null")
+        run("document.querySelector('.tab-body > .changes-panel .real-commit textarea').focus()")
         keys("Global draft for later")
         run("document.querySelector('.project-tab[data-kind=log] .activate-tab').click()")
-        wait("document.querySelector('.open-commit:enabled') !== null")
-        run("document.querySelector('.open-commit').focus()")
+        wait("document.querySelector('.repository-panel:not([hidden]) .open-commit:enabled') !== null")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-commit').focus()")
         keys("\ue007")
-        wait("document.querySelector('.local-commit-tile[open] .real-commit textarea:enabled') !== null")
-        run("Array.from(document.querySelectorAll('.group button')).find(el=>el.innerText.includes('Untracked Files')).click()")
-        run("document.querySelector('input[aria-label=\"Include untracked-local\"]').click()")
-        run("document.querySelector('.real-commit textarea').focus()")
+        wait("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .real-commit textarea:enabled') !== null")
+        run("Array.from(document.querySelectorAll('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .group button')).find(el=>el.innerText.includes('Untracked Files')).click()")
+        run("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) input[aria-label=\"Include untracked-local\"]').click()")
+        run("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .real-commit textarea').focus()")
         keys("Publish selected file")
-        run("document.querySelector('.local-commit-tile [aria-label=Minimize]').click()")
-        wait("!document.querySelector('.local-commit-tile[open]')")
+        open_local_branches()
+        wait("!document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden])')")
         run("document.querySelector('.header-changes').click()")
         wait("document.querySelector('.tab-body > .changes-panel textarea')?.value==='Global draft for later'")
         run("document.querySelector('.project-tab[data-kind=log] .activate-tab').click()")
-        wait("document.querySelector('.open-commit:enabled') !== null")
-        run("document.querySelector('.open-commit').click()")
-        wait("document.querySelector('.local-commit-tile[open] .commit-and-push:enabled') !== null")
-        assert run("return document.querySelector('.real-commit textarea').value") == "Publish selected file"
-        run("document.querySelector('.commit-and-push').click()")
+        wait("document.querySelector('.repository-panel:not([hidden]) .open-commit:enabled') !== null")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-commit').click()")
+        wait("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .commit-and-push:enabled') !== null")
+        assert run("return document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .real-commit textarea').value") == "Publish selected file"
+        run("document.querySelector('.repository-panel:not([hidden]) .local-commit-panel:not([hidden]) .commit-and-push').click()")
         wait("document.querySelector('.commit-confirm[open]')?.innerText.includes('refs/heads/main')")
         run("document.querySelector('.commit-confirm .primary').click()")
-        wait("document.querySelector('.commit-success') !== null")
+        wait("document.querySelector('body > .error-stack .commit-success') !== null")
         assert local(first, "rev-parse", "HEAD") == local(bare, "rev-parse", "main")
         assert any(b"Global draft for later" in path.read_bytes() for path in Path(profile).glob("*/drafts-v1/*") if path.is_file())
         assert local(bare, "show", "main:untracked-local") == b"new local file\n"
@@ -3601,19 +3710,22 @@ if sys.argv[1] == "prepared":
         restart_project(history_root, "push")
         select("Local branch", topic)
         select("Remote", "origin")
-        wait("document.querySelector('.sync-push-tile[open] .sync-branch')?.value==='feature/cache-policy'")
-        run("document.querySelector('.sync-preview').focus()")
+        wait("document.querySelector('.repository-panel:not([hidden]) .sync-push-tile:not([hidden]) .sync-branch')?.value==='feature/cache-policy'")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-preview').focus()")
         keys("\ue007")
-        wait("document.querySelector('.sync-push:enabled') && document.querySelector('.outgoing-tree')?.innerText.includes('topic-only.txt')")
-        run("document.querySelector('.sync-push').focus()")
+        wait("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-push:enabled') && document.querySelector('.sync-dialog:not([hidden],[hidden] *) .outgoing-tree')?.innerText.includes('topic-only.txt')")
+        run("document.querySelector('.sync-dialog:not([hidden],[hidden] *) .sync-push').focus()")
         keys("\ue007")
-        wait("!!document.querySelector('.sync-dialog[open] .operation-notice[data-kind=result]')")
+        wait("!!document.querySelector('body > .error-stack .operation-notice[data-kind=result]')")
         assert local(bare, "rev-parse", "refs/heads/" + topic) == topic_tip
         assert local(history_root, "rev-parse", "HEAD") == tip
         assert local(history_root, "symbolic-ref", "--short", "HEAD") == b"main\n"
         assert local(history_root, "ls-files", "--stage", "-z") == before_index
         assert not (history_root / "topic-only.txt").exists()
-        keys("\ue00c")
+        # The result notification can precede the final snapshot refresh.
+        wait("!!document.querySelector('.repository-panel:not([hidden]) .open-branch:enabled')")
+        run("document.querySelector('.repository-panel:not([hidden]) .open-branch:enabled').focus()")
+        keys("\ue007")
         wait("!document.querySelector('dialog[open]') && !!document.querySelector('.log-table .virtual-commit-gap[data-gap=after]')")
         heading_top = run("return document.querySelector('.log-center .log-column-heading').getBoundingClientRect().top")
         run("const list=document.querySelector('.log-table');list.scrollTop=list.scrollHeight")

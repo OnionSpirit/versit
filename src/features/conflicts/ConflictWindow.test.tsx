@@ -12,6 +12,21 @@ import { repositories, type Snapshot } from "../../ipc/repository";
 import { history } from "../../ipc/history";
 import { replay } from "../../ipc/replay";
 
+const windowEvents = vi.hoisted(
+  () => new Map<string, (event: { payload: unknown }) => void>(),
+);
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(),
+  isTauri: () => true,
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(
+    async (name: string, handler: (event: { payload: unknown }) => void) => {
+      windowEvents.set(name, handler);
+      return () => windowEvents.delete(name);
+    },
+  ),
+}));
 vi.mock("../../WindowControls", () => ({ WindowControls: () => null }));
 vi.mock("../editor/Editor", () => ({
   Editor: ({
@@ -70,6 +85,7 @@ const root: Snapshot = {
 };
 let snapshot: Snapshot;
 beforeEach(() => {
+  windowEvents.clear();
   snapshot = structuredClone(root);
   vi.spyOn(repositories, "refresh").mockImplementation(async () => ({
     repoId: "project",
@@ -167,4 +183,63 @@ it("unblocks operation controls after staging the last file", async () => {
     screen.getByRole<HTMLButtonElement>("button", { name: "Continue…" })
       .disabled,
   ).toBe(false);
+});
+
+it("routes an external abort through the active editor and captures the original operation", async () => {
+  render(<ConflictWindow projectId="project" repoId="repo" />);
+  await screen.findByRole("heading", { name: "src/a.ts" });
+  windowEvents.get("conflict-abort-requested")!({
+    payload: { generation: "1", token: "operation" },
+  });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(replay.change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Close active editor" }));
+  await screen.findByRole("alertdialog", { name: "Confirm operation" });
+  fireEvent.click(screen.getByRole("button", { name: "Abort" }));
+  await waitFor(() =>
+    expect(replay.change).toHaveBeenCalledWith(root, {
+      kind: "abort",
+      token: "operation",
+      confirmed: true,
+    }),
+  );
+});
+it("rejects an external abort whose captured generation or operation changed", async () => {
+  snapshot = {
+    ...root,
+    files: [],
+    operation: { ...root.operation!, conflicts: [] },
+  };
+  render(<ConflictWindow projectId="project" repoId="repo" />);
+  await screen.findByRole("heading", { name: "All files resolved" });
+  windowEvents.get("conflict-abort-requested")!({
+    payload: { generation: "old", token: "operation" },
+  });
+  await screen.findByText(
+    "The operation changed. Refresh the conflict list and review it again.",
+  );
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(replay.change).not.toHaveBeenCalled();
+});
+it("continues a resolved revert through the sequencer", async () => {
+  snapshot = {
+    ...root,
+    files: [],
+    operation: {
+      ...root.operation!,
+      kind: "revert",
+      conflicts: [],
+      canContinue: true,
+    },
+  };
+  render(<ConflictWindow projectId="project" repoId="repo" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Continue…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(replay.change).toHaveBeenCalledWith(snapshot, {
+      kind: "continue",
+      token: "operation",
+      confirmed: true,
+    }),
+  );
 });

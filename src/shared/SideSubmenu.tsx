@@ -42,6 +42,7 @@ export function SideSubmenu({
   label,
   summary,
   displayLabel,
+  trailingAction,
   clickOnly = false,
   className,
   children,
@@ -49,6 +50,7 @@ export function SideSubmenu({
   label: string;
   summary?: string;
   displayLabel?: string;
+  trailingAction?: ReactNode;
   clickOnly?: boolean;
   className?: string;
   children: ReactNode;
@@ -82,7 +84,11 @@ export function SideSubmenu({
     if (!open) return;
     function position() {
       if (!source.current || !menu.current) return;
-      const sourceRect = source.current.getBoundingClientRect();
+      // Include the adjacent shortcut so the popup never covers it.
+      const anchor = trailingAction
+        ? source.current.parentElement
+        : source.current;
+      const sourceRect = (anchor ?? source.current).getBoundingClientRect();
       const menuRect = menu.current.getBoundingClientRect();
       const placement = submenuPlacement(
         sourceRect,
@@ -244,8 +250,9 @@ export function SideSubmenu({
             {summary}
           </span>
         )}
-        <span aria-hidden="true">›</span>
+        {!trailingAction && <span aria-hidden="true">›</span>}
       </button>
+      {trailingAction}
       {open &&
         portalHost.current &&
         createPortal(

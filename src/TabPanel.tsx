@@ -1,13 +1,12 @@
 import { ErrorNotice } from "./shared/ErrorNotice";
 import { AppBrand } from "./shared/AppBrand";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { Eye } from "lucide-react";
 import { BranchMenu } from "./features/log/BranchMenu";
 import { RepositoryPanel } from "./features/RepositoryPanel";
 import { PatchWorkspace } from "./features/patches/PatchWorkspace";
-import { ConflictWindow } from "./features/conflicts/ConflictWindow";
 import { GlobalStash } from "./features/stash/Stash";
 import { GlobalLog, type BranchTarget } from "./features/log/GlobalLog";
 import { Workspace } from "./features/Workspace";
@@ -21,6 +20,13 @@ import type { ChangeFile } from "./features/changes/model";
 import { repositories, errorText, type Project } from "./ipc/repository";
 import { restoreState, type Floating, type Tab } from "./tabs";
 
+// Conflict resolution and CodeMirror are needed only when those windows open.
+const ConflictWindow = lazy(() =>
+  import("./features/conflicts/ConflictWindow").then((m) => ({
+    default: m.ConflictWindow,
+  })),
+);
+
 import { repositoryTab, isRepositoryTab } from "./repositoryView";
 
 export function TabPanel({
@@ -28,12 +34,14 @@ export function TabPanel({
   retain,
   area = "changes",
   branchTarget,
+  branchesRequest,
   tab,
   project,
   update,
   paused,
   open,
 }: {
+  branchesRequest?: number;
   branchTarget?: BranchTarget & { id: string };
   inactive?: boolean;
   retain?: (tabId: string, keep: boolean) => void;
@@ -107,6 +115,7 @@ export function TabPanel({
     </div>
   ) : tab.kind === "log" && !tab.path && !tab.oid && root ? (
     <RepositoryPanel
+      branchesRequest={branchesRequest}
       inactive={inactive}
       retain={retain}
       root={root}
@@ -135,6 +144,7 @@ export function TabPanel({
 
 export function DetachedWindow() {
   const [tab, setTab] = useState<Tab>();
+  const [branchesRequest, requestBranches] = useState(0);
   const [project, setProject] = useState<Project>();
   function updateProject(next: Project) {
     setProject((previous) =>
@@ -232,13 +242,24 @@ export function DetachedWindow() {
       void subscription.then((dispose) => dispose());
     };
   }, [tab]);
+  useEffect(() => {
+    if (!tab || !isRepositoryTab(tab)) return;
+    const subscription = listen("open-branches", () =>
+      requestBranches((n) => n + 1),
+    );
+    return () => {
+      void subscription.then((dispose) => dispose());
+    };
+  }, [tab]);
   if (tab?.kind === "conflict" && tab.repoId)
     return (
-      <ConflictWindow
-        projectId={tab.projectId}
-        repoId={tab.repoId}
-        fileId={conflictFileId}
-      />
+      <Suspense fallback={null}>
+        <ConflictWindow
+          projectId={tab.projectId}
+          repoId={tab.repoId}
+          fileId={conflictFileId}
+        />
+      </Suspense>
     );
   if (tab?.kind === "diff" && diff)
     return (
@@ -279,6 +300,16 @@ export function DetachedWindow() {
             key={root?.repoId}
             project={detachedProject}
             update={updateProject}
+            onGoToRepository={
+              tab && isRepositoryTab(tab)
+                ? undefined
+                : () => {
+                    if (!root) return;
+                    void invoke("open_main_tab", {
+                      tab: repositoryTab(detachedProject, root),
+                    }).catch((e) => setError(errorText(e)));
+                  }
+            }
             disabled={stopping}
           />
         )}
@@ -288,6 +319,7 @@ export function DetachedWindow() {
       <div className="window-workspace tab-body">
         {tab && project ? (
           <TabPanel
+            branchesRequest={branchesRequest}
             tab={tab}
             project={project}
             update={updateProject}

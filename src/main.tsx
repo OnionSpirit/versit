@@ -1,3 +1,4 @@
+import { preloadDiffEngine } from "./features/diffEngine";
 import { detached } from "./tabs";
 import { DetachedWindow } from "./TabPanel";
 import { createRoot } from "react-dom/client";
@@ -16,4 +17,5 @@ createRoot(document.getElementById("root")!).render(
 
 import { observeScrollEdges } from "./shared/scrollEdges";
 const stopObserving = observeScrollEdges();
+preloadDiffEngine();
 if (import.meta.hot) import.meta.hot.dispose(stopObserving);

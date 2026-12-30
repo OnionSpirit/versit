@@ -1,0 +1,60 @@
+.tabs-bar:has(.conflict-tabs-menu) {
+  z-index: 40;
+}
+.conflict-tabs {
+  position: relative;
+  flex: 0 0 auto;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding-inline: var(--space-4);
+}
+.conflict-tabs .conflict-tabs-trigger {
+  width: 40px;
+  min-width: 40px;
+  height: 32px;
+  justify-content: center;
+  border-color: transparent;
+  border-radius: var(--radius-medium);
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 14%, var(--base));
+}
+:root .conflict-tabs .conflict-tabs-trigger:is(:hover, [aria-expanded="true"]) {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 23%, var(--base));
+}
+.conflict-tabs-menu {
+  width: min(520px, calc(100vw - 24px));
+}
+.conflict-tabs-scroll {
+  padding: var(--menu-inset);
+  max-height: min(480px, calc(var(--dropdown-height) - 2px));
+  overflow: auto;
+  border-radius: inherit;
+}
+.conflict-tabs-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--menu-item-height);
+  padding: var(--space-6) var(--space-8);
+}
+.conflict-tabs-entry + .conflict-tabs-entry {
+  border-top: var(--edge);
+}
+.conflict-tabs-name {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-4);
+}
+.conflict-tabs-name small {
+  color: var(--red);
+}
+.conflict-tabs-entry button {
+  gap: var(--space-6);
+  white-space: nowrap;
+}
+.conflict-tabs-entry button:first-of-type {
+  color: var(--red);
+}

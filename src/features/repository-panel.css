@@ -19,14 +19,10 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: var(--island-gap);
   background: var(--crust);
 }
 .repository-rail-group {
-  flex-shrink: 0;
-}
-.repository-rail > .side-navigation {
-  flex-grow: 1;
+  flex: 1 0 auto;
 }
 .repository-content {
   background: var(--island-bg);
@@ -65,24 +61,22 @@
     animation: none;
   }
 }
-.local-commit-tile[open] {
+.local-commit-panel {
   padding: var(--space-12);
-  width: 94vw;
-  height: 90vh;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: var(--space-8);
 }
-.local-commit-tile .changes-panel > .changes-context,
-.local-commit-tile .changes-panel > .live > :is(aside, .real-diff, .empty) {
+.local-commit-panel .changes-panel > .changes-context,
+.local-commit-panel .changes-panel > .live > :is(aside, .real-diff, .empty) {
   background: var(--workspace);
 }
-.local-commit-tile .changes-panel {
+.local-commit-panel .changes-panel {
   grid-template-columns: minmax(0, 1fr);
   column-gap: 0;
 }
-.local-commit-tile .changes-panel > :is(.changes-context, .live) {
+.local-commit-panel .changes-panel > :is(.changes-context, .live) {
   grid-column: 1;
 }
 @media (max-height: 610px) {
@@ -91,11 +85,4 @@
     --rail-inset: var(--space-4);
     --rail-size: 30px;
   }
-}
-.repository-rail .open-branch {
-  --hint-fill: color-mix(in srgb, var(--operation-color) 24%, var(--base));
-  --operation-color: var(--warning);
-}
-.repository-rail .open-branch > svg {
-  color: var(--operation-color);
 }

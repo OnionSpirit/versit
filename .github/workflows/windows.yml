@@ -3,51 +3,25 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  dev:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 26
-      - uses: pnpm/action-setup@v4
-      - name: Check that pnpm start opens Versit and keeps Vite running
-        shell: pwsh
-        run: |
-          $exe = Join-Path $PWD 'target\debug\versit.exe'
-          $launcher = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c pnpm start' -NoNewWindow -PassThru
-          try {
-            do {
-              if ($launcher.WaitForExit(1000)) { throw "pnpm start exited with code $($launcher.ExitCode)" }
-              $app = Get-Process -Name versit -ErrorAction SilentlyContinue |
-                Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 }
-            } until ($app)
-            $page = Invoke-WebRequest -Uri 'http://localhost:1420/' -TimeoutSec 10
-            if ($page.Content -notmatch '/src/main.tsx') { throw "Vite did not serve Versit" }
-            if ($launcher.HasExited -or $app.HasExited) { throw "Versit exited during startup" }
-          } finally {
-            if (!$launcher.HasExited) { $launcher.Kill($true) }
-          }
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 26
-      - uses: pnpm/action-setup@v4
-      - run: pnpm install --frozen-lockfile
+      - uses: Swatinem/rust-cache@v2
       - name: Test Windows file handling and Git for Windows
         run: cargo test --locked -p versit-git-cli --test windows_file --test windows_preview
-      - name: Build the native MSVC application
-        run: pnpm tauri build --no-bundle
+      - name: Build with the embedded user interface
+        run: cargo build --locked --release
       - name: Test discovery, repository identity and grouped tracking
-        run: "cargo test --release --locked -p versit --features tauri/custom-protocol repository::"
-      - name: Check that the application opens a window
+        run: cargo test --release --locked -p versit repository::
+      - name: Open the executable by itself
         shell: pwsh
         run: |
-          $app = Start-Process -FilePath target/release/versit.exe -PassThru
+          $folder = Join-Path $env:RUNNER_TEMP 'Versit standalone'
+          New-Item -ItemType Directory -Path $folder | Out-Null
+          $exe = Join-Path $folder 'versit.exe'
+          Copy-Item target/release/versit.exe $exe
+          $app = Start-Process -FilePath $exe -WorkingDirectory $folder -PassThru
           try {
             for ($i = 0; $i -lt 60; $i++) {
               Start-Sleep -Milliseconds 500
@@ -59,3 +33,8 @@ jobs:
           } finally {
             if (!$app.HasExited) { $app.Kill($true) }
           }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: versit-windows-x64
+          path: target/release/versit.exe
+          if-no-files-found: error

@@ -2,36 +2,17 @@
 
 ## Quick start · [Русский](README.ru.md)
 
-**Already in the Versit folder on Linux or Windows?** Paste both lines into your terminal.
+**Ready-made build** — extract the archive and open `versit` on Linux or `versit.exe` on Windows. Keep `WebView2Loader.dll` next to the executable if supplied. You need Git and the system WebView (WebKitGTK 4.1 on Linux or WebView2 on Windows). The executable contains the interface and starts without Node.js, npm, pnpm, Rust or a local server.
+
+**From the source folder** — with Git, rustup and the platform build tools installed, run this in the project root.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm tauri dev
+cargo run --locked --release
 ```
 
-**First run** — copy one command for your system. It downloads the project into a new `versit` folder, installs dependencies and launches the app.
+To build without launching, use `cargo build --locked --release`. The executable is in `target/release/`. The same command works from a source snapshot with `embedded-ui/` included. See [Linux](#linux-development-and-verification), [Windows](#windows-x64-preview) and [macOS](#macos-experimental) for prerequisites and limitations.
 
-### Linux
-
-```sh
-git clone --depth 1 https://github.com/OnionSpirit/versit.git && cd versit && pnpm start
-```
-
-### Windows x64 · PowerShell
-
-```powershell
-cmd /c "git clone --depth 1 https://github.com/OnionSpirit/versit.git && cd versit && pnpm start"
-```
-
-### macOS · browser demo
-
-```sh
-git clone --depth 1 https://github.com/OnionSpirit/versit.git && cd versit && pnpm demo
-```
-
-To run again from the `versit` folder, use `pnpm start` on Linux and Windows or `pnpm demo` on macOS. The demo uses sample data without accessing local repositories.
-
-You need Git, Node.js 26 and pnpm 12.29.0. For the desktop app, also install Rust and the system dependencies for [Linux](#linux-development-and-verification) or [Windows](#windows-x64-preview).
+The desktop shell uses Tauri. The [built-in interface](docs/adr/011-embedded-wasm.md) combines React with a Rust/Leptos WebAssembly viewer for unified and side-by-side diffs. The editor loads on demand.
 
 ## About Versit
 
@@ -49,13 +30,13 @@ Changes in the header combines the project's working copies. The main and Diff h
 
 Use the chevrons at the edges of a list to jump to the beginning or end. The ring around Close counts down six seconds before an operation result disappears. Hover or focus the notice to pause the countdown.
 
-Each repository has its own tab below the workspace. The upper group on the left contains branch and Git operations. Rebase and Merge sit beside Commit. Use the lower group for Git Log and Stash. Use Manage remote URLs in Pull or Push to configure remote addresses. Push, Pull and Commit open over the current workspace. Close the tile to return to that workspace. Selecting a file or commit keeps the operation scoped to the displayed repository. Reopening the root folder discovers newly added nested repositories.
+Each repository has its own tab below the workspace. On the left rail, **Branches** opens the branch list, commit graph and changed files together. Commit, Push and Pull each fill the tab’s workspace. Rebase and Merge sit beside Commit. Use Manage remote URLs in Pull or Push to configure remote addresses. Reopening the root folder discovers newly added nested repositories.
 
-Minimize or click the dimmed background to keep a tile while switching tabs in the same window. Close or Escape discards its temporary inputs. Neither action cancels a running Git operation. After restoring Push or a batch review, refresh the preview before confirming. The navigation tile closes on a background click.
+Switch tools or tabs to return to a commit draft or transfer settings. Refresh the preview before confirming a push. Running Git operations continue across tab changes.
 
-In **Repos**, use **Filter repos** to search by repository name in **Tracked** and **Untracked**. Open a repository and use **Filter branches** to search its branches. Click the open eye to stop tracking a nested repository. Click the crossed eye to restore it, either immediately or later under **Untracked**. Clicking a repository name opens its branches without changing tracking. Closing a nested repository tab also stops tracking. Closing a file history tab or returning a window to the main workspace keeps tracking enabled. Detaching a tab keeps the repository in Common Changes, Common Stash and Common Git Log. The root always stays tracked. Slide a tab horizontally or use Alt+Shift+Left/Right to reorder it. The tabs menu appears on the right when the strip overflows. Detached tabs leave the strip. Return a window to put its tab first. The overflow menu can focus a detached window.
+In **Repos**, use **Filter repos** to search by repository name. Under **Tracked**, click a name to open the branch menu and search with **Filter branches**. The arrow on the right takes you to the existing tab or detached window and preserves its current tool. Click the eye to stop tracking. **Untracked** starts collapsed. Expand it with the chevron or search for a repository. Each row has only the repository name and an eye to enable tracking and create the tab. Closing a nested repository tab also stops tracking. Closing a file history tab or returning a window to the main workspace keeps tracking enabled. Detaching a tab keeps the repository in Common Changes, Common Stash and Common Git Log. The root always stays tracked. Slide a tab horizontally or use Alt+Shift+Left/Right to reorder it. The tabs menu appears on the right when the strip overflows. Detached tabs leave the strip. Return a window to put its tab first. The overflow menu can focus a detached window.
 
-To change visibility together, Ctrl-click nested repository names or use Ctrl+Space on a focused name. Shift-click selects a range. Selected rows have a bright blue background. **Select all** selects every nested repository. With a search active, **Select filtered** replaces the selection with the matches. Changing the search alone preserves the selection. Click the eye on any selected row to give the entire selection the same visibility. An eye outside the selection affects only that row. **Clear** resets the selection.
+To change visibility together, Ctrl-click nested repository names or use Ctrl+Space on a focused name. Shift-click selects a range. Selected rows have a bright blue background. Ctrl+A selects all visible nested repositories. Changing the search alone preserves the selection. Click the eye on any selected row to give the entire selection the same visibility. An eye outside the selection affects only that row. Ctrl+Shift+A clears the selection.
 
 ## Changes and commits
 
@@ -71,9 +52,9 @@ If HEAD may have changed before index reconciliation completed, repeat submissio
 
 The **Repos** menu in the header highlights tracked working copies. Click a repository or focus its name and press Right Arrow to browse branches. Escape closes one level at a time. Repository submenus provide branch search, favorites, recent switches and local/remote branches. Remote checkout asks for a local branch name and establishes tracking. Branch tools support creating from a selected commit, switching, renaming, configuring upstream, safely deleting merged local branches and comparing trees. Git checks protect local changes and worktree ownership. See [ADR 004](docs/adr/004-branches.md).
 
-Git Log in the header combines tracked histories in separate lanes. Both this view and the repository tab use the same branch selector. The heading joins the repository name, the Branch button icon and a green current branch badge. If this line overflows, hover or focus it to scroll the whole line together. In a repository tab, the entire left panel takes the color of the branch source selected below Search branches. The current HEAD revision appears above the graph. Toggle repository names above the common graph to filter the view. Browse project branches in the navigation tile to open a branch's history without checking it out. Stash in the header lets you choose which tracked working copy to inspect or change.
+Git Log in the header combines tracked histories in separate lanes. Both this view and the repository tab use the same branch selector. The heading joins the repository name, the Branches button icon and a green current branch badge. If this line overflows, hover or focus it to scroll the whole line together. In a repository tab, the entire left panel takes the color of the branch source selected below Search branches. The current HEAD revision appears above the graph. Toggle repository names above the common graph to filter the view. Browse project branches in the navigation tile to open a branch's history without checking it out. Stash in the header lets you choose which tracked working copy to inspect or change.
 
-Ctrl-click selects individual commits and Shift-click extends a range. Overlapping file histories appear in separate commit tabs. Click a file to select it. Double-click or press Enter to open its diff. Show Diff opens all changed files from one or more selected commits. In the viewer, Full diff expands unchanged lines while keeping additions and deletions visible within preview limits. Diff windows, Commit and Common Changes remember the layout and full context across launches. Switch back to changed sections to select hunks. Snapshot shows a single revision for this window only. You can also detach one file from a larger selection.
+Ctrl-click selects individual commits and Shift-click extends a range. Overlapping file histories appear in separate commit tabs. Click a file to select it. Double-click or press Enter to open its diff. View diff opens all changed files from one or more selected commits. In the viewer, Full diff expands unchanged lines while keeping additions and deletions visible within preview limits. Diff windows, Commit and Common Changes remember the layout and full context across launches. Switch back to changed sections to select hunks. Snapshot shows a single revision for this window only. You can also detach one file from a larger selection.
 
 Git Log loads history in pages of 100 commits. In Common Git Log, Ctrl-click a repository above the graph to show only its commits. Ctrl-click it again to restore all repositories. A plain click toggles one repository. Hidden names are struck through and stay in place. When the strip fills up, **Visibility** lists every tracked repository with an eye toggle. Use **View** beside Filters to choose columns. Drag a heading to reorder columns or a divider to resize them. In the left panel, use the chevron on each collapsed repository to show its branches. Searching temporarily expands matching repositories. A green check and bold name mark the current branch. Choose Recent, Favorites, Local or Remote in the branch list. Hover over the clock, star, monitor or cloud to see its label. In either Git Log, open Filters above the graph to search by message or hash prefix, author, dates and path. In the calendar, click a day and confirm with **Apply date**. You can also type DD.MM.YYYY and press Enter. Today sets the current date and Clear date removes that date limit. Back at the top right or Escape returns to the filter fields without applying a draft. Below the files, the details and containing branches and tags refer to the topmost selected commit. File history follows renames recognized by Git. Choose a merge parent or pin a commit to compare revisions, then inspect changed files or historical content. Repository and history tabs can be detached into windows and returned with their selection and filters during the session. F11 toggles fullscreen.
 
@@ -89,15 +70,19 @@ Stash operates on the chosen repository, including staged changes, independently
 
 ## History operations and patches
 
-In **Repos** or **Branch**, use the star for favorites. Open the branch name for Switch, New branch, Copy and quick integration. Check the direction before pressing **Apply**. Rebase moves the current branch onto the chosen branch. Merge brings the chosen branch into the current branch.
+In **Repos**, **Branches** and the common **Git Log**, use the star for favorites. Open the adjacent chevron for Switch, New branch, Copy, Rebase and Merge. Select a branch name in either history to filter commits without checking it out. In Repos, the name also opens the action menu. Check the direction before pressing **Apply**. Rebase moves the current branch onto the chosen branch. Merge brings the chosen branch into the current branch.
 
 On Linux, open **Rebase** or **Merge** beside Commit, or choose either in **Sync** for one repository. Select the local branch on the left and a local or remote branch on the right. Preview before starting. Git switches to the selected local branch and stays there. Start with a clean working copy. A divergent merge pauses for separate confirmation of the merge commit.
 
 Turn on **Interactive** before previewing a rebase to reorder commits by dragging or using the arrows. Choose Pick, Reword, Edit, Squash, Fixup or Drop. Edit pauses for Amend and Continue. Rebase can change commit IDs. Versit accepts up to 500 commits and refuses ranges containing merges to preserve their topology.
 
-In either Git Log, select commits from one repository and press **Cherry Pick** beside Show Diff. Confirm the local target branch. Versit applies the selection oldest first. Pick a merge commit separately and select its mainline parent.
+In either Git Log, select commits from one repository and press **Cherry Pick** beside View diff. Confirm the local target branch. Versit applies the selection oldest first. Pick a merge commit separately and select its mainline parent.
 
-Conflicts open a separate window. Choose a file, compare both sides and edit the result in the center. **Save** writes the file. **Mark as resolved** updates the index. Continue, Skip or Abort when offered. Saved resolutions survive reopening. Binary files, missing sides and unsupported operations can require external Git. See [ADR 006](docs/adr/006-merge.md) and [ADR 010](docs/adr/010-history-operations.md).
+In **Branches** and the common **Git Log**, **Revert** creates a new commit on the current branch that undoes a single selected commit. For a merge commit, select the mainline parent. Start with a clean working copy.
+
+**Drop** removes one or more selected commits from the current branch’s history. Review the selection before confirming. Later commits may get new IDs. The range must be linear, contain at most 500 commits and exclude the root and merge commits. Git temporarily stashes unstaged edits to tracked files and restores them after rebasing. Save staged changes and untracked files first. If restoration conflicts, the backup remains in Stash.
+
+Conflicts open a separate window. The red button at the start of the tab strip lists open conflicts. Choose **Open window** to focus a resolver or **Abort** to review and confirm cancellation of the operation when available. Choose a file, compare both sides and edit the result in the center. **Save** writes the file. **Mark as resolved** updates the index. Continue, Skip or Abort when offered. Saved resolutions survive reopening. Binary files, missing sides and unsupported operations can require external Git. See [ADR 006](docs/adr/006-merge.md) and [ADR 010](docs/adr/010-history-operations.md).
 
 **Patch** beside Stash is experimental. Capture tracked changes or the staged layer, import a file or paste a unified diff. Edit, save, export or delete patches. Check the affected paths and confirm Apply or Reverse to update the working files while preserving HEAD and the index. The library stores up to 32 entries totaling 8 MiB. A UTF-8 text patch can address up to 256 regular files and occupy up to 2 MiB. Binary, link, rename and copy headers are unsupported.
 
@@ -107,7 +92,7 @@ Open **Sync** in the header to work across tracked repositories. Choose an opera
 
 In global Push and Pull, the left island contains the repository list and commit graph. A compact upper-right island holds Remote above Local branch and the Upstream field. The larger island below uses the shared changes tree. Selecting commits changes the files shown for review. The branch tip determines what Git sends.
 
-The repository rail provides Branch, Push, Update, Commit, Fetch and Pull. Configure tracking via Manage remote URLs. Fetch only downloads refs. Update fetches once and rebases onto the upstream, saving local edits and restoring the index. If integration or restoration stops, inspect the **Versit Update recovery** stash before retrying. Pull requires an explicit strategy.
+The repository rail provides Branches, Push, Update, Commit, Rebase, Merge, Fetch, Pull and Stash. Configure tracking via Manage remote URLs. Fetch only downloads refs. Update fetches once and rebases onto the upstream, saving local edits and restoring the index. If integration or restoration stops, inspect the **Versit Update recovery** stash before retrying. Pull requires an explicit strategy.
 
 Push can send another local branch without checking it out. Review Local branch and Upstream, then use Preview Push to check the remote before confirming Push. Initial Push and Pull ranges use locally available tracking refs and show Last fetched. Opening a tile does not fetch. Pull fetches before integrating and requires a clean working copy. Force Push requires separate confirmation and an exact lease. Commit and Push uses a normal push to the configured upstream. If the push fails, the commit remains local. Credential helpers and SSH use system configuration.
 
@@ -123,21 +108,28 @@ To try the portable build, extract the entire ZIP into one folder and run `versi
 
 This preview has [platform limits](docs/adr/009-windows-preview.md). Use an external editor to save working files. Commit, Amend, conflict staging, merge, rebase, cherry-pick, stash Pop and Drop, repository creation, cloning and network synchronization are unavailable. Other local Git actions can still modify repositories.
 
-To build from source on Windows, install the [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/), including the C++ build tools and Windows SDK, rustup with the x64 MSVC toolchain, Node.js 26 and the pnpm version pinned in package.json. Run these commands in PowerShell at the repository root.
+For source builds install the [Windows build tools](https://v2.tauri.app/start/prerequisites/) (C++ toolchain and Windows SDK) and rustup with x64 MSVC. Use the Cargo command above in PowerShell.
 
-```powershell
-pnpm install --frozen-lockfile
-pnpm tauri build --no-bundle
-```
+## macOS (experimental)
+
+Install Git, Xcode Command Line Tools and rustup. Use the Cargo command above. macOS supplies WebKit. This is an experimental desktop target. Use an external editor to save working files. The macOS window and packaging have not been verified.
 
 ## Linux development and verification
 
-Install Git, rustup, Node.js, the pnpm version pinned in package.json and the [Tauri Linux prerequisites](https://v2.tauri.app/start/prerequisites/), including WebKitGTK 4.1. Rust is pinned in rust-toolchain.toml.
+For a source build install Git, rustup and the [Linux development packages](https://v2.tauri.app/start/prerequisites/) including WebKitGTK 4.1 and GTK 3. Rust is pinned in `rust-toolchain.toml`.
 
-To build a local executable without the development server, run
+### Updating the embedded interface
+
+Only contributors changing TypeScript, CSS or `crates/diff-wasm/` need to rebuild the frontend. Install Node.js 26 and pnpm 12.29.0, then run
 
 ```sh
-pnpm tauri build --debug --no-bundle
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+pnpm install --frozen-lockfile
+pnpm build
+pnpm test
 ```
+
+Keep the generated `embedded-ui/` files with the corresponding sources. Rebuild the desktop binary with Cargo to include the new UI.
 
 `pnpm test:e2e` builds the debug executable and runs WebKitWebDriver against temporary repositories in an isolated profile. It requires Python 3, WebKitWebDriver in PATH and a graphical session. Set VERSIT_SCREENSHOTS to an existing directory to save screenshots. For a focused layout check on a dedicated virtual monitor, set `VERSIT_TEST_VIEWPORT` to its physical resolution (for example `780x530`). This mode uses full screen and long repository and branch names. Leave it unset for the full suite. Development checks and safety rules are in [AGENTS.md](AGENTS.md), with product stages in the [implementation plan](docs/implementation-plan.md).

@@ -1,17 +1,23 @@
 use serde::Serialize;
 use std::{
     ffi::CString,
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    fs::{File, OpenOptions},
+    io::Read,
     os::{
         fd::{AsRawFd, FromRawFd},
         unix::{
             ffi::OsStrExt,
-            fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+            fs::{MetadataExt, OpenOptionsExt},
         },
     },
     path::{Component, Path},
     process::{Command, Stdio},
+};
+#[cfg(target_os = "linux")]
+use std::{
+    fs,
+    io::Write,
+    os::unix::fs::PermissionsExt,
     sync::atomic::{AtomicU64, Ordering},
 };
 use versit_git_cli::{GitError, commit::fingerprint};
@@ -29,17 +35,20 @@ fn stale() -> GitError {
         message: "The file changed externally. Reload it and compare it with the buffer before saving.",
     }
 }
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Buffer {
     pub text: String,
     pub version: String,
     pub read_only: Option<String>,
+    pub can_stage: bool,
     pub bom: bool,
     pub eol: String,
 }
 struct Opened {
+    #[cfg(target_os = "linux")]
     parent: File,
+    #[cfg(target_os = "linux")]
     name: CString,
     file: File,
     bytes: Vec<u8>,
@@ -96,7 +105,9 @@ fn open(root: &Path, relative: &Path) -> Result<Opened> {
         return Err(failure());
     }
     Ok(Opened {
+        #[cfg(target_os = "linux")]
         parent,
+        #[cfg(target_os = "linux")]
         name,
         file,
         bytes,
@@ -142,10 +153,15 @@ fn buffer(open: &Opened) -> Result<Buffer> {
     } else {
         None
     };
+    let can_stage = read_only.is_none() && cfg!(any(target_os = "linux", target_os = "macos"));
+    #[cfg(not(target_os = "linux"))]
+    let read_only = read_only
+        .or_else(|| Some("Saving this file requires an external editor on this platform.".into()));
     Ok(Buffer {
         text: String::from_utf8_lossy(data).replace("\r\n", "\n"),
         version: version(open)?,
         read_only,
+        can_stage,
         bom,
         eol: if mixed {
             "mixed"
@@ -159,13 +175,18 @@ fn buffer(open: &Opened) -> Result<Buffer> {
 }
 // Replacing an inode would discard ACLs and other extended metadata.
 fn plain_metadata(file: &File) -> bool {
+    #[cfg(not(target_os = "macos"))]
     let count = unsafe { libc::flistxattr(file.as_raw_fd(), std::ptr::null_mut(), 0) };
+    #[cfg(target_os = "macos")]
+    let count = unsafe { libc::flistxattr(file.as_raw_fd(), std::ptr::null_mut(), 0, 0) };
     count == 0
         || (count < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOTSUP))
 }
 // Linux leases reject an already-open writer. SIGURG is ignored by default,
 // avoiding process-wide handlers and the terminating default action of SIGIO.
+#[cfg(target_os = "linux")]
 struct ReadLease<'a>(&'a File);
+#[cfg(target_os = "linux")]
 impl<'a> ReadLease<'a> {
     fn acquire(file: &'a File) -> Result<Self> {
         const F_SETSIG: libc::c_int = 10;
@@ -180,6 +201,7 @@ impl<'a> ReadLease<'a> {
         unsafe { libc::fcntl(self.0.as_raw_fd(), libc::F_GETLEASE) == libc::F_RDLCK }
     }
 }
+#[cfg(target_os = "linux")]
 impl Drop for ReadLease<'_> {
     fn drop(&mut self) {
         unsafe {
@@ -192,7 +214,7 @@ pub fn verified_bytes(root: &Path, relative: &Path, expected: &str) -> Result<Ve
     if version(&source)? != expected {
         return Err(stale());
     }
-    if buffer(&source)?.read_only.is_some() {
+    if !buffer(&source)?.can_stage {
         return Err(failure());
     }
     Ok(source.bytes)
@@ -201,9 +223,11 @@ pub fn verified_bytes(root: &Path, relative: &Path, expected: &str) -> Result<Ve
 pub fn read(root: &Path, relative: &Path) -> Result<Buffer> {
     buffer(&open(root, relative)?)
 }
+#[cfg(target_os = "linux")]
 fn same(a: &File, b: &File) -> bool {
     matches!((a.metadata(), b.metadata()), (Ok(a), Ok(b)) if a.dev()==b.dev() && a.ino()==b.ino())
 }
+#[cfg(target_os = "linux")]
 fn exchange(parent: &File, a: &CString, b: &CString) -> bool {
     unsafe {
         libc::renameat2(
@@ -215,6 +239,7 @@ fn exchange(parent: &File, a: &CString, b: &CString) -> bool {
         ) == 0
     }
 }
+#[cfg(target_os = "linux")]
 pub fn save(root: &Path, relative: &Path, expected: &str, text: &str) -> Result<Buffer> {
     if text.len() > LIMIT || text.contains(['\0', '\r']) {
         return Err(failure());
@@ -302,10 +327,10 @@ pub fn save(root: &Path, relative: &Path, expected: &str, text: &str) -> Result<
             bytes: displaced,
         };
         if version(&displaced)? != expected || !lease.intact() {
-            if let Ok(target) = at(&original.parent, &original.name, libc::O_RDONLY) {
-                if same(&target, &temp) {
-                    exchange(&original.parent, &name, &original.name);
-                }
+            if let Ok(target) = at(&original.parent, &original.name, libc::O_RDONLY)
+                && same(&target, &temp)
+            {
+                exchange(&original.parent, &name, &original.name);
             }
             return Err(stale());
         }
@@ -318,15 +343,22 @@ pub fn save(root: &Path, relative: &Path, expected: &str, text: &str) -> Result<
     })();
     // Only delete a verified original or our own replacement. Uncertain
     // displaced files remain beside the destination for recovery.
-    if let Ok(moved) = at(&original.parent, &name, libc::O_RDONLY) {
-        if same(&moved, &temp) || (result.is_ok() && lease.intact() && same(&moved, &original.file))
-        {
-            unsafe {
-                libc::unlinkat(original.parent.as_raw_fd(), name.as_ptr(), 0);
-            }
+    if let Ok(moved) = at(&original.parent, &name, libc::O_RDONLY)
+        && (same(&moved, &temp)
+            || (result.is_ok() && lease.intact() && same(&moved, &original.file)))
+    {
+        unsafe {
+            libc::unlinkat(original.parent.as_raw_fd(), name.as_ptr(), 0);
         }
     }
     result
+}
+#[cfg(not(target_os = "linux"))]
+pub fn save(_: &Path, _: &Path, _: &str, _: &str) -> Result<Buffer> {
+    Err(GitError {
+        code: "safeSaveUnavailable",
+        message: "This platform does not yet support verified atomic replacement. Use an external editor to save this file.",
+    })
 }
 pub fn launch(root: &Path, relative: &Path, executable: &Path) -> Result<()> {
     let _verified = open(root, relative)?;
@@ -351,7 +383,7 @@ pub fn launch(root: &Path, relative: &Path, executable: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use std::{os::unix::fs::symlink, path::PathBuf};
@@ -527,5 +559,82 @@ mod tests {
             fs::read_to_string(captured).unwrap(),
             format!("1\n{}\n", d.0.join("with spaces ; $name.rs").display())
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod staging_tests {
+    use super::*;
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        path::PathBuf,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+    struct Dir(PathBuf);
+    impl Dir {
+        fn new() -> Self {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "versit-stage-file-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    #[test]
+    fn verified_external_resolution_can_stage_without_safe_save_support() {
+        let d = Dir::new();
+        let relative = Path::new("resolution.rs");
+        fs::write(d.0.join(relative), b"resolved\r\n").unwrap();
+        let file = read(&d.0, relative).unwrap();
+        assert!(file.can_stage);
+        #[cfg(target_os = "macos")]
+        {
+            assert!(file.read_only.is_some());
+            assert_eq!(
+                save(&d.0, relative, &file.version, "changed")
+                    .unwrap_err()
+                    .code,
+                "safeSaveUnavailable"
+            );
+        }
+        assert_eq!(
+            verified_bytes(&d.0, relative, &file.version).unwrap(),
+            b"resolved\r\n"
+        );
+        fs::write(d.0.join(relative), b"changed\r\n").unwrap();
+        assert_eq!(
+            verified_bytes(&d.0, relative, &file.version)
+                .unwrap_err()
+                .code,
+            "staleFile"
+        );
+    }
+    #[test]
+    fn staging_retains_content_permissions_and_path_restrictions() {
+        let d = Dir::new();
+        let relative = Path::new("resolution.rs");
+        for bytes in [b"binary\0".as_slice(), b"bad\xff", b"mixed\r\nend\n"] {
+            fs::write(d.0.join(relative), bytes).unwrap();
+            let file = read(&d.0, relative).unwrap();
+            assert!(!file.can_stage);
+            assert!(verified_bytes(&d.0, relative, &file.version).is_err());
+        }
+        fs::write(d.0.join(relative), b"resolved\n").unwrap();
+        fs::set_permissions(d.0.join(relative), fs::Permissions::from_mode(0o444)).unwrap();
+        let file = read(&d.0, relative).unwrap();
+        assert!(!file.can_stage);
+        assert!(verified_bytes(&d.0, relative, &file.version).is_err());
+        assert!(verified_bytes(&d.0, Path::new("../resolution.rs"), &file.version).is_err());
+        std::os::unix::fs::symlink(relative, d.0.join("link")).unwrap();
+        assert!(verified_bytes(&d.0, Path::new("link"), &file.version).is_err());
     }
 }

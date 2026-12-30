@@ -56,7 +56,16 @@ export function globalGraph(inputs: RepositoryHistory[]): {
     .sort((a, b) => a.repoId.localeCompare(b.repoId))
     .map((input) => {
       const rows = graph(input.commits);
-      return { ...input, rows, index: 0, live: [] as string[] };
+      const keys = new Map<string, string>();
+      const key = (oid: string) => {
+        let value = keys.get(oid);
+        if (value === undefined) {
+          value = JSON.stringify([input.repoId, oid]);
+          keys.set(oid, value);
+        }
+        return value;
+      };
+      return { ...input, rows, index: 0, live: [] as string[], key };
     });
   const rows: GlobalGraphRow[] = [];
   let lanes = 0;
@@ -82,39 +91,68 @@ export function globalGraph(inputs: RepositoryHistory[]): {
     const result = new Array<string>(positions.laneRepos.length);
     streams.forEach((stream, index) => {
       stream.live.forEach((oid, lane) => {
-        result[positions.offsets[index] + lane] = JSON.stringify([
-          stream.repoId,
-          oid,
-        ]);
+        result[positions.offsets[index] + lane] = stream.key(oid);
       });
     });
     return result;
   };
   let beforeLayout = layout();
+  let afterState = state(beforeLayout);
+  const initialMore = streams
+    .filter((stream) => stream.hasMore && stream.commits.length === 0)
+    .map((stream) => stream.repoId);
+  if (initialMore.length) return { rows, lanes, more: initialMore };
   while (true) {
-    const more = streams
-      .filter(
-        (stream) => stream.hasMore && stream.index === stream.commits.length,
-      )
-      .map((stream) => stream.repoId);
-    if (more.length) return { rows, lanes, more };
-    const next = streams
-      .filter((stream) => stream.index < stream.commits.length)
-      .sort(
-        (a, b) =>
-          b.commits[b.index].timestamp - a.commits[a.index].timestamp ||
-          a.repoId.localeCompare(b.repoId),
-      )[0];
-    if (!next) return { rows, lanes, more: [] };
+    // The streams already have stable repository order. A linear selection
+    // retains that tie-break without sorting every remaining head for each row.
+    let nextIndex = -1;
+    for (let index = 0; index < streams.length; index++) {
+      const stream = streams[index];
+      if (
+        stream.index < stream.commits.length &&
+        (nextIndex < 0 ||
+          stream.commits[stream.index].timestamp >
+            streams[nextIndex].commits[streams[nextIndex].index].timestamp)
+      ) {
+        nextIndex = index;
+      }
+    }
+    if (nextIndex < 0) return { rows, lanes, more: [] };
+    const next = streams[nextIndex];
     const commit = next.commits[next.index];
     const local = next.rows[next.index];
-    const nextIndex = streams.indexOf(next);
     const beforeOffset = beforeLayout.offsets[nextIndex];
-    next.live = local.before;
-    const before = state(beforeLayout);
+    const before = local.introduced ? afterState.slice() : afterState;
+    if (local.introduced) {
+      local.before.forEach((oid, lane) => {
+        before[beforeOffset + lane] = next.key(oid);
+      });
+    }
     next.index++;
     next.live = local.after;
-    const afterLayout = layout();
+    const nextWidth = Math.max(
+      next.commits.length ? 1 : 0,
+      next.live.length,
+      next.rows[next.index]?.before.length ?? 0,
+    );
+    const oldWidth =
+      (beforeLayout.offsets[nextIndex + 1] ?? beforeLayout.laneRepos.length) -
+      beforeOffset;
+    // Repository widths usually stay fixed while traversing a branch. Reuse
+    // those offsets and labels until a merge introduces or removes a lane.
+    const afterLayout = nextWidth === oldWidth ? beforeLayout : layout();
+    if (afterLayout === beforeLayout) {
+      afterState = before.slice();
+      for (let lane = 0; lane < oldWidth; lane++) {
+        if (lane < next.live.length) {
+          afterState[beforeOffset + lane] = next.key(next.live[lane]);
+        } else {
+          delete afterState[beforeOffset + lane];
+        }
+      }
+    } else {
+      afterState = state(afterLayout);
+    }
     const afterOffset = afterLayout.offsets[nextIndex];
     const edges = local.edges.map((edge) => ({
       ...edge,
@@ -133,16 +171,19 @@ export function globalGraph(inputs: RepositoryHistory[]): {
     rows.push({
       repoId: next.repoId,
       commit,
-      key: JSON.stringify([next.repoId, commit.oid]),
+      key: next.key(commit.oid),
       laneRepos: beforeLayout.laneRepos,
       graph: {
         lane: local.lane + beforeOffset,
         introduced: local.introduced,
         before,
-        after: state(afterLayout),
+        after: afterState,
         edges,
       },
     });
     beforeLayout = afterLayout;
+    if (next.hasMore && next.index === next.commits.length) {
+      return { rows, lanes, more: [next.repoId] };
+    }
   }
 }

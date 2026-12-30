@@ -50,6 +50,12 @@ beforeEach(() => {
       this.setAttribute("open", "");
     },
   });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+    },
+  });
   const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -62,47 +68,38 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-function setup(expand = true, compact = false) {
+function setup(expand = true) {
   vi.spyOn(history, "branches").mockResolvedValue(branches);
   vi.spyOn(repositories, "refresh").mockResolvedValue(project);
   const update = vi.fn();
-  const view = render(
-    <BranchMenu
-      project={compact ? { ...project, roots: [root] } : project}
-      update={update}
-      compact={compact}
-    />,
-  );
+  const view = render(<BranchMenu project={project} update={update} />);
   const trigger = screen.getByRole("button", {
-    name: compact ? "Branch" : "Repos",
+    name: "Repos",
   });
-  expect(trigger.getAttribute("data-hint")).toBe(compact ? "Branch" : null);
+  expect(trigger.getAttribute("data-hint")).toBe(null);
   fireEvent.click(trigger);
-  if (expand && !compact) {
+  if (expand) {
     fireEvent.click(screen.getByRole("button", { name: child.path }));
   }
   return { update, rerender: view.rerender };
 }
-it.each([false, true])(
-  "marks only the checked out branch as current (compact %s)",
-  async (compact) => {
-    setup(!compact, compact);
-    const current = await screen.findByRole("button", { name: "main" });
-    expect(current.getAttribute("aria-current")).toBe("true");
-    expect(current.querySelector(".lucide-check")).toBeTruthy();
-    expect(current.hasAttribute("disabled")).toBe(false);
-    fireEvent.click(current);
-    expect(
-      screen.getByRole("menuitem", { name: "Switch" }).hasAttribute("disabled"),
-    ).toBe(true);
-    expect(current.dataset.hint).toBe("Current branch");
-    expect(
-      screen
-        .getByRole("button", { name: "feature" })
-        .hasAttribute("aria-current"),
-    ).toBe(false);
-  },
-);
+it("marks only the checked out branch as current", async () => {
+  setup();
+  const current = await screen.findByRole("button", { name: "main" });
+  expect(current.getAttribute("aria-current")).toBe("true");
+  expect(current.querySelector(".lucide-check")).toBeTruthy();
+  expect(current.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(current);
+  expect(
+    screen.getByRole("menuitem", { name: "Switch" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(current.dataset.hint).toBe("Current branch");
+  expect(
+    screen
+      .getByRole("button", { name: "feature" })
+      .hasAttribute("aria-current"),
+  ).toBe(false);
+});
 it("labels the repository picker independently of the current branch", () => {
   const view = render(<BranchMenu project={project} update={vi.fn()} />);
   const button = screen.getByRole("button", { name: "Repos" });
@@ -414,6 +411,10 @@ it("stops tracking with the crossed eye, then moves the repository to Untracked 
     within(untracked).getByRole("heading", { name: "Untracked" }),
   ).toBeTruthy();
   expect(
+    screen.queryByRole("button", { name: "Track " + child.path }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Expand Untracked" }));
+  expect(
     screen
       .getByRole("button", { name: "Track " + child.path })
       .querySelector(".lucide-eye-off"),
@@ -424,14 +425,23 @@ it("stops tracking with the crossed eye, then moves the repository to Untracked 
   );
 });
 
-it("reserves the upstream column and toggles the popup from the header", async () => {
+it("keeps branch actions beside the star and omits empty upstream labels", async () => {
   setup();
   const item = (await screen.findAllByRole("button", { name: "feature" }))[0];
-  expect(item.querySelector(".branch-upstream")?.textContent).toBe("");
+  expect(item.querySelector(".branch-upstream")).toBeNull();
+  const row = item.closest(".branch-menu-row")!;
+  expect(
+    row
+      .querySelector(".branch-row-action")
+      ?.nextElementSibling?.matches(".branch-dropdown"),
+  ).toBe(true);
+  fireEvent.click(row.querySelector(".branch-dropdown")!);
+  expect(screen.getByRole("menuitem", { name: "Switch" })).toBeTruthy();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   fireEvent.click(screen.getByRole("button", { name: "Repos" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
-it("opens known branches only on demand and routes changes without tracking", async () => {
+it("offers only the tracking eye for an untracked repository", async () => {
   const { rerender, update } = setup(false);
   const known = {
     ...project,
@@ -450,37 +460,21 @@ it("opens known branches only on demand and routes changes without tracking", as
     .mockResolvedValue({ root: child, branches });
   const change = vi.spyOn(history, "changeKnownBranch").mockResolvedValue();
   rerender(<BranchMenu project={known} update={update} onTracking={track} />);
-  const row = screen.getByRole("button", { name: child.path });
+  expect(screen.queryByRole("button", { name: child.path })).toBeNull();
   fireEvent.change(screen.getByPlaceholderText("Filter repos…"), {
     target: { value: "CHILD" },
   });
-  expect(screen.queryByRole("button", { name: root.path })).toBeNull();
-  fireEvent.pointerEnter(row);
+  const row = screen.getByRole("group", { name: "child" });
+  expect(within(row).getAllByRole("button")).toEqual([
+    within(row).getByRole("button", { name: "Track " + child.path }),
+  ]);
+  fireEvent.click(within(row).getByText("child"));
   expect(read).not.toHaveBeenCalled();
-  expect(
-    screen
-      .getByRole("button", { name: "Track " + child.path })
-      .querySelector(".lucide-eye-off"),
-  ).toBeTruthy();
-  fireEvent.click(row);
-  expect(read).toHaveBeenCalledWith("root", "child");
-  fireEvent.change(screen.getByPlaceholderText("Filter branches…"), {
-    target: { value: "feat" },
-  });
-  await screen.findByRole("button", { name: "feature" });
-  expect(screen.queryByRole("button", { name: "main" })).toBeNull();
-  expect(read).toHaveBeenCalledTimes(1);
-  fireEvent.click(await screen.findByRole("button", { name: "feature" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Switch" }));
-  await waitFor(() =>
-    expect(change).toHaveBeenCalledWith("root", "child", "1", "abc", "main", {
-      kind: "switch",
-      name: "feature",
-      oid: "def",
-    }),
-  );
+  expect(change).not.toHaveBeenCalled();
   expect(track).not.toHaveBeenCalled();
+  expect(screen.queryByRole("region", { name: child.path })).toBeNull();
 });
+
 it("keeps a flush left edge and space for the right curve on a wide trigger", () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
@@ -543,44 +537,17 @@ it("keeps tracking navigation open across the protected area and closes on leavi
   ).toBeNull();
 });
 
-it("opens the repository rail directly on the shared branch list", async () => {
-  setup(false, true);
-  const popup = screen.getByRole("dialog", { name: "Repository branches" });
-  expect(popup.classList.contains("side-submenu")).toBe(true);
-  expect(popup.parentElement).toBe(document.body);
-  expect(screen.queryByRole("textbox", { name: "Search branches" })).toBeNull();
-  expect(popup.querySelector(".branch-menu-root")).toBeNull();
-  expect(document.activeElement).toBe(popup);
-  expect(await screen.findByRole("button", { name: "feature" })).toBeTruthy();
-  const trigger = screen.getByRole("button", { name: "feature" });
-  fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  expect(
-    screen.getByRole("menuitem", { name: "New branch from here…" }),
-  ).toBeTruthy();
-  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(screen.queryByRole("menu")).toBeNull();
-  expect(document.activeElement).toBe(trigger);
-  fireEvent.keyDown(document, { key: "Escape" });
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(document.activeElement).toBe(
-    screen.getByRole("button", { name: "Branch" }),
-  );
+it("copies a branch with physical Ctrl+C", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  setup();
+  const item = await screen.findByRole("button", { name: "feature" });
+  fireEvent.keyDown(item, { ctrlKey: true, code: "KeyJ", key: "c" });
+  expect(writeText).not.toHaveBeenCalled();
+  fireEvent.keyDown(item, { ctrlKey: true, code: "KeyC", key: "с" });
+  await screen.findByText("Branch name copied");
+  expect(writeText).toHaveBeenCalledWith("feature");
 });
-
-it.each([false, true])(
-  "copies a branch with physical Ctrl+C (compact %s)",
-  async (compact) => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
-    setup(!compact, compact);
-    const item = await screen.findByRole("button", { name: "feature" });
-    fireEvent.keyDown(item, { ctrlKey: true, code: "KeyJ", key: "c" });
-    expect(writeText).not.toHaveBeenCalled();
-    fireEvent.keyDown(item, { ctrlKey: true, code: "KeyC", key: "с" });
-    await screen.findByText("Branch name copied");
-    expect(writeText).toHaveBeenCalledWith("feature");
-  },
-);
 
 it("selects a range and changes all selected repository visibility together", async () => {
   const second = { ...child, repoId: "second", path: "/tmp/project/second" };
@@ -669,7 +636,8 @@ it("sets a common target for a mixed selection and retains selections while filt
   fireEvent.click(screen.getByRole("button", { name: child.path }), {
     ctrlKey: true,
   });
-  fireEvent.click(screen.getByRole("button", { name: other.path }), {
+  fireEvent.click(screen.getByRole("button", { name: "Expand Untracked" }));
+  fireEvent.click(screen.getByText("other"), {
     ctrlKey: true,
   });
   expect(
@@ -816,4 +784,119 @@ it("keeps repository selection shortcuts inside the row and out of its branch su
   expect(
     document.querySelectorAll(".repository-tracking-row[data-selected=true]"),
   ).toHaveLength(0);
+});
+
+it("only opens a tracked repository with its separate shortcut", async () => {
+  vi.spyOn(history, "branches").mockResolvedValue(branches);
+  const open = vi.fn(() => {
+    expect(document.querySelector("dialog.branch-menu[open]")).toBeNull();
+  });
+  render(
+    <BranchMenu project={project} update={vi.fn()} onGoToRepository={open} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Repos" }));
+  const source = screen.getByRole("button", { name: child.path });
+  fireEvent.click(source, { detail: 1 });
+  expect(open).not.toHaveBeenCalled();
+  expect(await screen.findByRole("region", { name: child.path })).toBeTruthy();
+  fireEvent.click(source, { detail: 2 });
+  fireEvent.doubleClick(source.querySelector("strong")!);
+  expect(open).not.toHaveBeenCalled();
+  expect(source.textContent).not.toContain("›");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Go to repository tab " + child.path }),
+  );
+  expect(open).toHaveBeenCalledExactlyOnceWith(child.repoId);
+  expect(
+    screen.queryByRole("dialog", { name: "Repository branches" }),
+  ).toBeNull();
+});
+
+it("keeps modified double clicks in repository selection and excludes eye controls", async () => {
+  vi.spyOn(history, "branches").mockResolvedValue(branches);
+  const open = vi.fn();
+  const tracking = vi.fn().mockResolvedValue(undefined);
+  const metadata = [root, child].map((entry, index) => ({
+    ...entry,
+    isRoot: index === 0,
+    available: true,
+    tracked: true,
+  }));
+  render(
+    <BranchMenu
+      project={{ ...project, repositories: metadata }}
+      update={vi.fn()}
+      onTracking={tracking}
+      onGoToRepository={open}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Repos" }));
+  const source = screen.getByRole("button", { name: child.path });
+  fireEvent.click(source, { ctrlKey: true });
+  fireEvent.doubleClick(source, { ctrlKey: true });
+  expect(source.closest("[data-selected=true]")).toBeTruthy();
+  fireEvent.doubleClick(
+    screen.getByRole("button", { name: "Stop tracking " + child.path }),
+  );
+  expect(open).not.toHaveBeenCalled();
+  expect(tracking).not.toHaveBeenCalled();
+});
+
+it("collapses Untracked on each opening, reveals search matches and excludes hidden rows from selection", async () => {
+  vi.spyOn(history, "branches").mockResolvedValue(branches);
+  const known = { ...child, repoId: "known", path: "/tmp/project/other" };
+  const metadata = [root, child, known].map((entry, index) => ({
+    ...entry,
+    isRoot: index === 0,
+    available: true,
+    tracked: index < 2,
+  }));
+  const tracking = vi.fn().mockResolvedValue(undefined);
+  const open = vi.fn();
+  render(
+    <BranchMenu
+      project={{ ...project, repositories: metadata }}
+      update={vi.fn()}
+      onTracking={tracking}
+      onGoToRepository={open}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Repos" }));
+  const expand = screen.getByRole("button", { name: "Expand Untracked" });
+  expect(expand.classList.contains("list-chevron")).toBe(true);
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText("other")).toBeNull();
+  fireEvent.keyDown(screen.getByRole("button", { name: child.path }), {
+    ctrlKey: true,
+    key: "ф",
+    code: "KeyA",
+  });
+  fireEvent.click(expand);
+  expect(
+    screen
+      .getByRole("button", { name: "Collapse Untracked" })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  const source = screen.getByText("other");
+  expect(source.closest("[data-selected]")).toBeNull();
+  expect(
+    screen.queryByRole("button", {
+      name: "Go to repository tab " + known.path,
+    }),
+  ).toBeNull();
+  fireEvent.doubleClick(source);
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Collapse Untracked" }));
+  expect(screen.queryByText("other")).toBeNull();
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Search repositories" }),
+    {
+      target: { value: "other" },
+    },
+  );
+  expect(screen.getByText("other")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close branch menu" }));
+  fireEvent.click(screen.getByRole("button", { name: "Repos" }));
+  expect(screen.getByRole("button", { name: "Expand Untracked" })).toBeTruthy();
+  expect(screen.queryByText("other")).toBeNull();
 });

@@ -189,10 +189,12 @@ export function ChangesTree({
           <div className="tree-action-buttons">
             <button
               className="show-diff"
+              aria-label="View diff"
+              data-hint="View diff"
               disabled={!showDiff || !groups.some((item) => item.files.length)}
               onClick={() => showDiff?.(groups.flatMap((item) => item.files))}
             >
-              <GitCompare aria-hidden="true" size={18} /> <span>Show Diff</span>
+              <GitCompare aria-hidden="true" size={18} /> <span>View diff</span>
             </button>
             {companion}
           </div>

@@ -292,7 +292,7 @@ it("selects disjoint commits and a range while retaining their individual trees"
   const c = await screen.findByText("Commit C", { selector: ".log-subject" });
   const a = screen.getByText("Commit A", { selector: ".log-subject" });
   await screen.findByText("extra.txt");
-  fireEvent.click(screen.getByRole("button", { name: "Show Diff" }));
+  fireEvent.click(screen.getByRole("button", { name: "View diff" }));
   expect(openCommitDiff).toHaveBeenLastCalledWith("repo", [
     expect.objectContaining({
       repoId: "repo",
@@ -324,7 +324,7 @@ it("selects disjoint commits and a range while retaining their individual trees"
   expect(screen.getByText("release")).toBeTruthy();
   expect(history.containing).toHaveBeenLastCalledWith("repo", "C");
   expect(
-    (screen.getByRole("button", { name: "Show Diff" }) as HTMLButtonElement)
+    (screen.getByRole("button", { name: "View diff" }) as HTMLButtonElement)
       .disabled,
   ).toBe(false);
   fireEvent.click(c, { shiftKey: true });
@@ -343,7 +343,7 @@ it("selects disjoint commits and a range while retaining their individual trees"
   expect(c.closest("button")?.getAttribute("aria-pressed")).toBe("false");
   expect(b.closest("button")?.dataset.selectedBefore).toBe("false");
   expect(b.closest("button")?.dataset.selectedAfter).toBe("true");
-  expect(screen.getByRole("button", { name: "Show Diff" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "View diff" })).toBeTruthy();
   expect(diff).not.toHaveBeenCalled();
 });
 
@@ -511,4 +511,61 @@ it("keeps selected joins across both edges of the virtualized rows", async () =>
   expect(rendered()[0].dataset.selectedBefore).toBe("true");
   expect(rendered().at(-1)?.dataset.selectedAfter).toBe("false");
   expect(rendered()[0].querySelector("svg")).toBeTruthy();
+});
+
+it("keeps history selection, favorites and branch operations independent in Branches", async () => {
+  const branch = {
+    name: "topic",
+    refName: "refs/heads/topic",
+    oid: "def",
+    kind: "local" as const,
+    current: false,
+  };
+  vi.spyOn(history, "branches").mockResolvedValue([branch]);
+  const change = vi.spyOn(history, "changeBranch").mockResolvedValue();
+  const log = vi
+    .spyOn(history, "log")
+    .mockResolvedValue({ commits: [], hasMore: false });
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  render(
+    <Log
+      roots={roots}
+      tabId="test"
+      openHistory={vi.fn()}
+      onBranchesChanged={refresh}
+    />,
+  );
+  const label = await screen.findByRole("button", { name: "topic" });
+  const star = screen.getByRole("button", { name: "Favorite branch topic" });
+  const trigger = screen.getByRole("button", { name: "Actions for topic" });
+  expect(label.closest(".branch-menu-row")).toBe(
+    trigger.closest(".branch-menu-row"),
+  );
+  expect(
+    star.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(star);
+  expect(star.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(label);
+  await vi.waitFor(() =>
+    expect(log).toHaveBeenLastCalledWith(
+      "repo",
+      expect.objectContaining({ branch: branch.refName }),
+    ),
+  );
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  expect(screen.getByRole("menuitem", { name: "Switch" })).toBe(
+    document.activeElement,
+  );
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(document.activeElement).toBe(trigger);
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Switch" }));
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(change).toHaveBeenCalledWith("repo", "1", "abc", "main", {
+    kind: "switch",
+    name: "topic",
+    oid: "def",
+  });
 });

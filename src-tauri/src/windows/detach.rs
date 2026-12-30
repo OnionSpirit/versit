@@ -62,7 +62,7 @@ pub async fn detach_editor(
         &label,
         WebviewUrl::App("index.html".into()),
     );
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     let builder = builder.transient_for(&window).map_err(|_| FAILED)?;
     let builder = builder
         .title(title)

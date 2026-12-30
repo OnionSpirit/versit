@@ -1,6 +1,7 @@
-"""Real, isolated interactive rebase and multi-commit cherry-pick in WebKit."""
+"""Real, isolated history operations and conflict recovery in WebKit."""
 from pathlib import Path
 import base64
+import json
 import os
 
 
@@ -12,7 +13,7 @@ def check_replay(run, wait, keys, control_key, local, profile, restart_project, 
         return local(repo, *args)
 
     def capture(name):
-        if name.startswith("quick-") or name == "cherry-pick":
+        if name.startswith("quick-") or name in ("cherry-pick", "drop", "revert", "edit-message"):
             assert run("""const tile=document.querySelector('dialog.confirmation-tile:modal');
                 const style=getComputedStyle(tile,'::backdrop');
                 const token=document.createElement('span');
@@ -73,7 +74,7 @@ def check_replay(run, wait, keys, control_key, local, profile, restart_project, 
     assert git("branch", "--show-current").strip() == b"topic"
     assert not git("status", "--porcelain")
     print("Testing Cherry Pick to another branch in Git Log", flush=True)
-    run("document.querySelector('.side-navigation button[aria-label=\"Git Log\"]').click()")
+    run("document.querySelector('.open-branch[aria-label=Branches]').click()")
     wait("document.querySelectorAll('.git-log .log-row').length===5")
     run("const rows=[...document.querySelectorAll('.git-log .log-row')];rows.find(r=>r.textContent.includes('Parse configuration')).click();rows.find(r=>r.textContent.includes('Format settings')).dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))")
     wait("!!document.querySelector('.log-details .cherry-pick:enabled')")
@@ -101,8 +102,9 @@ def check_replay(run, wait, keys, control_key, local, profile, restart_project, 
         if action == "rebase":
             wait("!!document.querySelector('.branch-menu-root')")
             run("document.querySelector('.branch-menu-root').click()")
-        wait("!!document.querySelector('.branch-menu-item[aria-label=extra]')")
-        run("document.querySelector('.branch-menu-item[aria-label=extra]').click()")
+        row_action = '.branch-menu-item[aria-label=extra]' if action == "rebase" else '.log-branches .branch-dropdown[aria-label="Actions for extra"]'
+        wait(f"!!document.querySelector('{row_action}')")
+        run(f"document.querySelector('{row_action}').click()")
         wait(f"!!document.querySelector('.branch-operations [data-action={action}]:enabled')")
         run(f"document.querySelector('.branch-operations [data-action={action}]').click()")
         wait("!!document.querySelector('.integration-dialog[open] .primary:enabled')")
@@ -142,7 +144,77 @@ def check_replay(run, wait, keys, control_key, local, profile, restart_project, 
     assert not git("status", "--porcelain")
 
 
-def check_rebase_conflict(run, wait, local, profile, restart_project, window, enter_resolver, close_resolver, screenshot):
+    print("Testing Revert and non-adjacent Drop with local edits", flush=True)
+    restart_project(repo, "branch")
+    wait("!!document.querySelector('.log-row')")
+    def choose_commit(subject, extend=False):
+        title = git("show", "-s", "--format=%s", subject).strip().decode()
+        selected = f"""[...document.querySelectorAll('.git-log .log-row')].find(row=>row.textContent.includes({json.dumps(title)}))"""
+        wait(selected + " !== undefined")
+        run(selected + ".dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:" + str(extend).lower() + "}))")
+
+    choose_commit("HEAD")
+    wait("!!document.querySelector('.revert-commit:enabled')")
+    previous = git("rev-parse", "HEAD")
+    run("document.querySelector('.revert-commit').click()")
+    wait("!!document.querySelector('.cherry-dialog[data-action=revert] .primary:enabled')")
+    assert git("rev-parse", "HEAD") == previous
+    capture("revert")
+    run("document.querySelector('.cherry-dialog .primary').focus()")
+    keys("\ue007")
+    wait("!document.querySelector('.cherry-dialog') && !!document.querySelector('.revert-commit:enabled')")
+    assert git("rev-parse", "HEAD^") == previous
+    assert git("rev-parse", "HEAD^{tree}") == git("rev-parse", "HEAD~2^{tree}")
+    assert not git("status", "--porcelain")
+    (repo / "base").write_text("local edits before Drop\n")
+    restart_project(repo, "branch")
+    wait("!!document.querySelector('.log-row')")
+    choose_commit("HEAD")
+    choose_commit("HEAD~2", True)
+    wait("!!document.querySelector('.drop-commits:enabled') && !document.querySelector('.revert-commit,.edit-commit-message')")
+    previous = git("rev-parse", "HEAD")
+    run("document.querySelector('.drop-commits').click()")
+    wait("!!document.querySelector('.cherry-dialog[data-action=drop] .primary:enabled') && !!document.querySelector('.drop-stash')")
+    assert git("rev-parse", "HEAD") == previous and not git("stash", "list")
+    capture("drop")
+    run("document.querySelector('.cherry-dialog .primary').focus()")
+    keys("\ue007")
+    wait("!document.querySelector('.cherry-dialog') && !!document.querySelector('.drop-commits:enabled')")
+    assert git("rev-parse", "HEAD^") == extra
+    assert git("log", "-1", "--format=%s").strip() == b"Parse configuration"
+    assert (repo / "parser").exists() and not (repo / "format").exists()
+    assert (repo / "base").read_text() == "local edits before Drop\n"
+    assert not git("stash", "list") and not git("diff", "--cached", "--name-only")
+
+    print("Testing Edit Message preserves the commit tree and parent", flush=True)
+    (repo / "base").write_bytes(git("show", "HEAD:base"))
+    restart_project(repo, "branch")
+    wait("!!document.querySelector('.log-row')")
+    choose_commit("HEAD")
+    wait("!!document.querySelector('.edit-commit-message:enabled')")
+    previous = git("rev-parse", "HEAD")
+    previous_tree = git("rev-parse", "HEAD^{tree}")
+    previous_parent = git("rev-parse", "HEAD^")
+    original_message = git("show", "-s", "--format=%B", "HEAD").decode().rstrip("\n")
+    run("document.querySelector('.edit-commit-message').click()")
+    wait("!!document.querySelector('.cherry-dialog[data-action=reword] textarea:enabled')")
+    assert run("return document.querySelector('.cherry-dialog textarea').value.trim()") == original_message
+    assert git("rev-parse", "HEAD") == previous
+    run("document.querySelector('.cherry-dialog textarea').focus()")
+    control_key("a")
+    keys("Clarify parser configuration")
+    capture("edit-message")
+    run("document.querySelector('.cherry-dialog .primary').focus()")
+    keys("\ue007")
+    wait("!document.querySelector('.cherry-dialog') && !!document.querySelector('.edit-commit-message:enabled')")
+    assert git("rev-parse", "HEAD") != previous
+    assert git("rev-parse", "HEAD^{tree}") == previous_tree
+    assert git("rev-parse", "HEAD^") == previous_parent
+    assert git("log", "-1", "--format=%s").strip() == b"Clarify parser configuration"
+    assert not git("status", "--porcelain")
+
+
+def check_rebase_conflict(run, wait, local, profile, restart_project, window, enter_resolver, close_resolver, screenshot, switch_window):
     """Exercise automatic resolver startup and continue from the resolver itself."""
     print("Testing interrupted rebase with two files and a separate resolver", flush=True)
     repo = Path(profile) / "conflicting topic"
@@ -172,6 +244,43 @@ def check_rebase_conflict(run, wait, local, profile, restart_project, window, en
     restart_project(repo, "rebase")
     main = window()
     target = '.integration-branches[aria-label="Rebase onto"] [data-ref="refs/heads/main"]'
+    wait(f"!!document.querySelector('{target}')")
+    run(f"document.querySelector('{target}').click()")
+    run("document.querySelector('.rebase-preview:enabled').click()")
+    wait("!!document.querySelector('.rebase-start:enabled')")
+    run("document.querySelector('.rebase-start').click()")
+    resolver = enter_resolver(main)
+    wait("!!document.querySelector('.accept-theirs:enabled')")
+    print("Testing conflict tab, focus and confirmed abort from the main window", flush=True)
+    switch_window(main)
+    wait("!!document.querySelector('.tabs-bar .conflict-tabs-trigger')")
+    run("document.querySelector('.conflict-tabs-trigger').click()")
+    wait("!!document.querySelector('.conflict-tabs-entry [aria-label^=Abort]:enabled')")
+    assert run("""const button=document.querySelector('.conflict-tabs-trigger'), menu=document.querySelector('.conflict-tabs-menu');
+        return !button.textContent && !button.closest('.conflict-tabs').querySelector('.close-tab') &&
+        button.getBoundingClientRect().left < document.querySelector('.project-tab').getBoundingClientRect().left &&
+        menu.getBoundingClientRect().top < button.getBoundingClientRect().top && menu.querySelectorAll('[role=menuitem]').length===2""")
+    if os.environ.get("VERSIT_SCREENSHOTS"):
+        Path(os.environ["VERSIT_SCREENSHOTS"], "conflicts-menu.png").write_bytes(base64.b64decode(screenshot()))
+    run("document.querySelector('.conflict-tabs-entry [aria-label^=Focus]').click()")
+    wait("!document.querySelector('.conflict-tabs-menu')")
+    switch_window(resolver)
+    wait("!!document.querySelector('.accept-theirs:enabled')")
+    switch_window(main)
+    run("document.querySelector('.conflict-tabs-trigger').click()")
+    wait("!!document.querySelector('.conflict-tabs-entry [aria-label^=Abort]:enabled')")
+    run("document.querySelector('.conflict-tabs-entry [aria-label^=Abort]').click()")
+    wait("!document.querySelector('.conflict-tabs-menu')")
+    switch_window(resolver)
+    wait("!!document.querySelector('.conflict-confirm[open] .primary:enabled')")
+    assert git("rev-parse", "REBASE_HEAD") == original
+    run("document.querySelector('.conflict-confirm .primary').click()")
+    wait("document.querySelector('.conflict-empty')?.innerText.includes('Operation completed')")
+    close_resolver(main)
+    wait("!document.querySelector('.conflict-tabs-trigger')")
+    assert git("rev-parse", "HEAD") == original and not git("status", "--porcelain")
+    restart_project(repo, "rebase")
+    main = window()
     wait(f"!!document.querySelector('{target}')")
     run(f"document.querySelector('{target}').click()")
     run("document.querySelector('.rebase-preview:enabled').click()")

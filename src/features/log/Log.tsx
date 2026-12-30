@@ -27,11 +27,7 @@ import { RepositoryBranches } from "./RepositoryBranches";
 import { BranchTools } from "./BranchTools";
 import { CommitChanges } from "./CommitChanges";
 import { LogFilters } from "./LogFilters";
-import {
-  savedBranches,
-  savedFor,
-  useBranchPreferences,
-} from "../../shared/branchPreferences";
+import { useBranchActions } from "./BranchActions";
 import { selectCommit, type CommitSelection } from "../changes/model";
 type Props = {
   roots: Snapshot[];
@@ -93,7 +89,6 @@ export function Log({
   const restoreDepth = useRef(depth);
   const cursor = useRef<string | undefined>(undefined);
   const [pinned, setPinned] = useTabState(tabId, "pinned", "");
-  const preferences = useBranchPreferences();
   const [branchSearch, setBranchSearch] = useState("");
   const [branches, setBranches] = useState<Record<string, Branch[]>>({});
   const [commits, setCommits] = useState<Commit[]>([]);
@@ -300,6 +295,14 @@ export function Log({
       if (key === currentRequest.current) setLoading(false);
     }
   }
+  const controller = useBranchActions({
+    roots,
+    refs: branches,
+    refresh: async () => {
+      setRevision((r) => r + 1);
+      await onBranchesChanged?.();
+    },
+  });
   const single = roots.length === 1;
   const actions = (
     <div className="log-branch-actions">
@@ -351,6 +354,8 @@ export function Log({
         className={single ? "log-branches single-repository" : "log-branches"}
         aria-label="Repositories and Branches"
       >
+        {controller.feedback}
+        {controller.integration}
         {!single && actions}
         {!single && search}
         {roots.map((root) => {
@@ -360,52 +365,13 @@ export function Log({
               .includes(branchSearch.toLocaleLowerCase()),
           );
           const tags = matches.filter((branch) => branch.kind === "tag");
-          const renderBranch = (branch: Branch) => (
-            <button
-              key={branch.refName}
-              className="menu-row branch-filter"
-              aria-current={branch.current || undefined}
-              data-hint={branch.refName}
-              aria-pressed={
-                repo === root.repoId && query.branch === branch.refName
-              }
-              onClick={() => {
-                if (repo !== root.repoId) setPinned("");
-                setRepoId(root.repoId);
-                setSelection(null);
-                setQuery({
-                  ...query,
-                  branch: branch.refName,
-                  skip: 0,
-                });
-              }}
-            >
-              <BranchLabel branch={branch}>
-                {(branch.readOnly || branch.upstream || branch.worktree) && (
-                  <small
-                    className="menu-text"
-                    data-hint={[
-                      branch.readOnly && "Read only",
-                      branch.upstream,
-                      branch.worktree,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  >
-                    {[
-                      branch.readOnly && "Read only",
-                      branch.upstream &&
-                        "↑ " + branch.upstream.replace("refs/remotes/", ""),
-                      branch.worktree &&
-                        (branch.current ? "Here" : "Another worktree"),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                )}
-              </BranchLabel>
-            </button>
-          );
+          const choose = (branch: Branch) => {
+            if (repo !== root.repoId) setPinned("");
+            setRepoId(root.repoId);
+            setSelection(null);
+            setQuery({ ...query, branch: branch.refName, skip: 0 });
+          };
+          const selected = repo === root.repoId ? query.branch : undefined;
           return (
             <RepositoryBranches
               key={root.repoId}
@@ -415,16 +381,27 @@ export function Log({
               active={root.repoId === repo}
               choose={() => chooseRoot(root.repoId)}
               branches={matches}
-              saved={savedBranches(savedFor(preferences, root, roots), matches)}
+              controller={controller}
               query={branchSearch}
-              renderBranch={renderBranch}
+              selection={{ selected, choose }}
             >
               {tags.length > 0 && (
                 <details open={!!branchSearch}>
                   <summary>
                     Tags <small>{tags.length}</small>
                   </summary>
-                  {tags.map(renderBranch)}
+                  {tags.map((tag) => (
+                    <button
+                      type="button"
+                      key={tag.refName}
+                      className="menu-row branch-filter"
+                      aria-pressed={selected === tag.refName}
+                      data-hint={tag.refName}
+                      onClick={() => choose(tag)}
+                    >
+                      <BranchLabel branch={tag} />
+                    </button>
+                  ))}
                 </details>
               )}
             </RepositoryBranches>

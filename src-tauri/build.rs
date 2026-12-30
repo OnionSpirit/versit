@@ -54,6 +54,8 @@ fn main() {
             "preview_patch",
             "apply_patch",
             "open_conflict_window",
+            "conflict_windows",
+            "request_conflict_abort",
             "preview_merge",
             "change_merge",
             "stage_conflict",

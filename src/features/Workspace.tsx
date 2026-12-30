@@ -14,7 +14,7 @@ import {
   ExternalLink,
   CheckCircle2,
   FilePlus2,
-  History,
+  GitBranch,
   FileClock,
   FilePenLine,
   FileSearch,
@@ -225,6 +225,7 @@ export function ChangesPreview({
 
 type Props = {
   local?: boolean;
+  onBusy?: (busy: boolean) => void;
   refreshLocal?: () => Promise<void>;
   project: Project;
   tabId: string;
@@ -235,6 +236,7 @@ type Props = {
 };
 export function Workspace({
   local,
+  onBusy,
   refreshLocal,
   project,
   tabId,
@@ -264,6 +266,10 @@ export function Workspace({
     project.roots[0].repoId,
   );
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    onBusy?.(busy);
+    return () => onBusy?.(false);
+  }, [busy, onBusy]);
   const [working, setWorking] = useState<{
     root: Snapshot;
     file: EditorFile;
@@ -432,13 +438,14 @@ export function Workspace({
               <RefreshCw size={15} />
             </button>
           </Tooltip>
-          <Tooltip label="Git Log for the selected repository">
+          <Tooltip label="Branches for the selected repository">
             <button
               className="open-log"
-              aria-label="Git Log"
+              aria-label="Branches"
+              data-operation-kind="branches"
               onClick={() => openHistory(commitRoot.repoId)}
             >
-              <History size={17} />
+              <GitBranch size={17} />
             </button>
           </Tooltip>
           {file && file.xy !== "??" && (

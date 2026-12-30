@@ -9,7 +9,8 @@ import {
 } from "react";
 import { ArrowDown, ArrowUp, Columns2, FileCode2, Rows2 } from "lucide-react";
 import { createPortal } from "react-dom";
-import { pairedLines, parsePatch, type PatchLine } from "./patch";
+import { pairedLines, type PatchLine } from "./patch";
+import { usePatchDocument, WasmLines } from "./WasmPatch";
 import "./patch.css";
 
 export type PatchViewerProps = {
@@ -104,49 +105,66 @@ function LineBlock({
   );
 }
 function HunkLines({
-  lines,
+  hunk,
   split,
   viewport,
 }: {
-  lines: PatchLine[];
+  hunk: NonNullable<ReturnType<typeof usePatchDocument>>["hunks"][number];
   split: boolean;
   viewport: React.RefObject<HTMLDivElement | null>;
 }) {
+  const lines = "lines" in hunk ? hunk.lines : null;
   const rows = useMemo(
     () =>
-      split
-        ? pairedLines(lines)
-        : lines.map(
-            (row) => [row, null] as [PatchLine | null, PatchLine | null],
-          ),
+      !lines
+        ? null
+        : split
+          ? pairedLines(lines)
+          : lines.map(
+              (row) => [row, null] as [PatchLine | null, PatchLine | null],
+            ),
     [lines, split],
   );
   const blocks = [];
-  for (let start = 0; start < rows.length; start += 200) {
-    const chunk = rows.slice(start, start + 200);
+  const length =
+    "doc" in hunk ? (split ? hunk.split : hunk.unified) : rows!.length;
+  for (let start = 0; start < length; start += 200) {
+    const count = Math.min(200, length - start);
     const render = () =>
-      chunk.map(([before, after], j) =>
-        split ? (
-          <div key={j} className="pair">
-            <Line row={before} side="old" />
-            <Line row={after} side="new" />
-          </div>
-        ) : (
-          <Line
-            key={j}
-            row={before}
-            side={before?.kind === "remove" ? "old" : "new"}
-          />
-        ),
+      "doc" in hunk ? (
+        <WasmLines
+          key={start}
+          hunk={hunk}
+          split={split}
+          start={start}
+          count={count}
+        />
+      ) : (
+        rows!.slice(start, start + count).map(([before, after], j) =>
+          split ? (
+            <div key={j} className="pair">
+              <Line row={before} side="old" />
+              <Line row={after} side="new" />
+            </div>
+          ) : (
+            <Line
+              key={j}
+              row={before}
+              side={before?.kind === "remove" ? "old" : "new"}
+            />
+          ),
+        )
       );
     blocks.push(
-      rows.length > 1000 ? (
+      length > 1000 ? (
         <LineBlock
           key={start}
-          count={chunk.length}
+          count={count}
           viewport={viewport}
           render={render}
         />
+      ) : "doc" in hunk ? (
+        render()
       ) : (
         <div key={start}>{render()}</div>
       ),
@@ -173,11 +191,9 @@ export function PatchViewer({
   const split = splitMode ?? display.split;
   const frameHunks = !split && !fullContext;
   const setSplit = onSplitChange ?? display.setSplit;
-  const model = useMemo(
-    () => parsePatch(patch, fullContext),
-    [patch, fullContext],
-  );
+  const model = usePatchDocument(patch, fullContext);
   const source = useRef<HTMLDivElement>(null);
+  if (!model) return <section className="diff real-diff" aria-busy="true" />;
   function jump(direction: number) {
     const container = source.current;
     if (!container) return;
@@ -301,7 +317,7 @@ export function PatchViewer({
               {model.multiple && hunk.fileHeader + " · "}
               {hunk.header}
             </div>
-            <HunkLines lines={hunk.lines} split={split} viewport={source} />
+            <HunkLines hunk={hunk} split={split} viewport={source} />
           </div>
         ))}
       </div>

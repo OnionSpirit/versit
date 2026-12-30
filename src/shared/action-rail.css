@@ -47,6 +47,9 @@
 .action-rail button[data-operation-kind] > svg {
   color: var(--operation-color);
 }
+.action-rail button[data-operation-kind="branches"] {
+  --operation-color: var(--warning);
+}
 .action-rail button[data-operation-kind="push"] {
   --operation-color: var(--positive);
 }

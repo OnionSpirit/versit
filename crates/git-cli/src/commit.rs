@@ -181,6 +181,7 @@ pub(crate) fn check_operation(dir: &Path) -> Result<()> {
         return Err(recovery());
     }
     for marker in [
+        crate::replay::DROP_MARKER,
         "MERGE_HEAD",
         "MERGE_AUTOSTASH",
         "REBASE_HEAD",

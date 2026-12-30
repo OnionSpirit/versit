@@ -1,8 +1,8 @@
 import { ActionRail } from "../shared/ActionRail";
 import { ErrorNotice, OperationNotice } from "../shared/ErrorNotice";
 import { operationButtons } from "./sync/buttons";
-import { useEffect, useRef, useState } from "react";
-import { Archive, GitCommitHorizontal, History } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Archive, GitBranch, GitCommitHorizontal } from "lucide-react";
 
 import {
   errorText,
@@ -13,10 +13,8 @@ import {
 import { Log } from "./log/Log";
 import { Integration, integrationKinds } from "./replay/Integration";
 import { Stash } from "./stash/Stash";
-import { BranchMenu } from "./log/BranchMenu";
 import { Workspace } from "./Workspace";
-import { OverlayTile } from "../shared/OverlayTile";
-import { useTiles } from "../shared/useTiles";
+import { OperationPanel } from "../shared/OperationPanel";
 import {
   dismissOperation,
   operationLabels,
@@ -36,7 +34,7 @@ const sideOperations = [
 ];
 
 type Tool = Exclude<SyncMode, "remotes"> | "commit";
-type Area = "log" | "stash" | "merge" | "rebase" | "remotes";
+type Area = "log" | "stash" | "merge" | "rebase" | "remotes" | Tool;
 type Props = {
   root: Snapshot;
   project: Project;
@@ -45,6 +43,7 @@ type Props = {
   openHistory: (repoId: string, path?: string, oid?: string) => void;
   paused: boolean;
   inactive?: boolean;
+  branchesRequest?: number;
   retain?: (tabId: string, keep: boolean) => void;
 };
 
@@ -56,14 +55,15 @@ export function RepositoryPanel({
   openHistory,
   paused,
   inactive = false,
+  branchesRequest,
   retain,
 }: Props) {
   const operation = useOperation(root.repoId);
   const localProject = { ...project, roots: [root], repositories: undefined };
   const commitId = tabId + "-commit";
-  const tiles = useTiles<Tool>();
-  const tool = inactive ? null : tiles.active;
-  const keep = tiles.mounted.length > 0;
+  const [mounted, setMounted] = useState<Tool[]>([]);
+  const [area, setArea] = useState<Area>("log");
+  const keep = mounted.length > 0 || area !== "log";
   useEffect(() => {
     if (!keep || !retain) return;
     retain(tabId, true);
@@ -72,19 +72,44 @@ export function RepositoryPanel({
   const current = useRef(!inactive);
   current.current = !inactive;
   function navigate(id = root.repoId, path?: string, oid?: string) {
-    tiles.minimize();
+    setArea("log");
     requestAnimationFrame(() => openHistory(id, path, oid));
   }
-  const [area, setArea] = useState<Area>("log");
-  const [areaBusy, setAreaBusy] = useState(false);
-
+  const [toolBusy, setAreaBusy] = useState(false);
+  const [commitBusy, setCommitBusy] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pullBusy, setPullBusy] = useState(false);
+  const areaBusy =
+    area === "commit"
+      ? commitBusy
+      : area === "push"
+        ? pushBusy
+        : area === "pull"
+          ? pullBusy
+          : toolBusy;
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  // The explicit Branches action from Changes targets the log. A normal
+  // tab activation (including the Repos arrow) preserves the active tool.
+  const handledRequest = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (
+      !branchesRequest ||
+      handledRequest.current === branchesRequest ||
+      areaBusy ||
+      refreshing ||
+      inactive
+    )
+      return;
+    handledRequest.current = branchesRequest;
+    setArea("log");
+  }, [branchesRequest, areaBusy, refreshing, inactive]);
+
   const [revision, setRevision] = useState(0);
   const alive = useRef(true);
 
   const inFlight = useRef(false);
-  const blocked = inactive || paused || !!tool || areaBusy;
+  const blocked = inactive || paused || areaBusy;
 
   useEffect(() => {
     alive.current = true;
@@ -133,16 +158,16 @@ export function RepositoryPanel({
     };
   }, [blocked, project.repoId]);
 
-  async function showTool(action: Tool | Area, source?: HTMLElement) {
+  async function showTool(action: Area) {
     if (blocked || inFlight.current) return;
     try {
       await refresh();
       if (alive.current && current.current) {
-        if (action !== "commit" && action !== "pull" && action !== "push") {
-          setArea(action);
-          return;
-        }
-        tiles.open(action, source);
+        if (action === "commit" || action === "pull" || action === "push")
+          setMounted((previous) =>
+            previous.includes(action) ? previous : [...previous, action],
+          );
+        setArea(action);
       }
     } catch (failure) {
       if (alive.current) setError(errorText(failure));
@@ -154,120 +179,114 @@ export function RepositoryPanel({
       className="repository-panel"
       aria-label={"Repository " + root.path}
     >
-      {!inactive && (
-        <>
-          <nav className="repository-rail" aria-label="Repository tools">
-            <ActionRail
-              className="repository-rail-group side-operations"
-              group
-              label="Side Operations"
-            >
-              <BranchMenu
-                compact
-                project={localProject}
-                update={update}
+      <>
+        <nav className="repository-rail" aria-label="Repository tools">
+          <ActionRail
+            className="repository-rail-group side-operations"
+            group
+            label="Repository actions"
+          >
+            <Tooltip label="Branches">
+              <button
+                className="open-branch"
+                data-operation-kind="branches"
+                aria-label="Branches"
+                aria-pressed={area === "log"}
                 disabled={blocked || refreshing || !!operation?.running}
+                onClick={() => void showTool("log")}
+              >
+                <GitBranch size={19} />
+              </button>
+            </Tooltip>
+            {sideOperations.map(([kind, Icon]) => {
+              const integration = kind === "merge" || kind === "rebase";
+              const label =
+                kind === "merge"
+                  ? "Merge and conflicts"
+                  : operationLabels[kind];
+              return (
+                <Tooltip key={kind} label={label}>
+                  <button
+                    className={"open-" + kind}
+                    data-operation-kind={kind}
+                    data-operation={
+                      integration ? root.operation?.kind : undefined
+                    }
+                    aria-pressed={
+                      kind === "fetch" || kind === "update"
+                        ? undefined
+                        : area === kind
+                    }
+                    aria-label={label}
+                    aria-busy={!!operation?.running && operation.kind === kind}
+                    disabled={blocked || refreshing || !!operation?.running}
+                    onClick={() =>
+                      kind === "fetch" || kind === "update"
+                        ? void quickOperation(root, kind, refresh)
+                        : void showTool(kind)
+                    }
+                  >
+                    <Icon size={19} />
+                  </button>
+                </Tooltip>
+              );
+            })}
+            <Tooltip label="Stash">
+              <button
+                className="open-stash"
+                aria-label="Stash"
+                aria-pressed={area === "stash"}
+                disabled={blocked || refreshing}
+                onClick={() => void showTool("stash")}
+              >
+                <Archive size={19} />
+              </button>
+            </Tooltip>
+          </ActionRail>
+        </nav>
+        <div className="repository-content">
+          {operation?.error &&
+            !operation.batch &&
+            operation.kind !== area &&
+            !(area === "merge" || area === "rebase") && (
+              <ErrorNotice
+                key={operation.id}
+                message={operation.error}
+                onDismiss={() => dismissOperation(root.repoId)}
               />
-              {sideOperations.map(([kind, Icon]) => {
-                const integration = kind === "merge" || kind === "rebase";
-                const label =
-                  kind === "merge"
-                    ? "Merge and conflicts"
-                    : operationLabels[kind];
-                return (
-                  <Tooltip key={kind} label={label}>
-                    <button
-                      className={"open-" + kind}
-                      data-operation-kind={kind}
-                      data-operation={
-                        integration ? root.operation?.kind : undefined
-                      }
-                      aria-pressed={integration ? area === kind : undefined}
-                      aria-label={label}
-                      aria-busy={
-                        !!operation?.running && operation.kind === kind
-                      }
-                      disabled={blocked || refreshing || !!operation?.running}
-                      onClick={(event) =>
-                        kind === "fetch" || kind === "update"
-                          ? void quickOperation(root, kind, refresh)
-                          : void showTool(kind, event.currentTarget)
-                      }
-                    >
-                      <Icon size={19} />
-                    </button>
-                  </Tooltip>
-                );
-              })}
-            </ActionRail>
-            <ActionRail
-              className="repository-rail-group side-navigation"
-              group
-              label="Side Navigation"
-            >
-              <Tooltip label="Git Log">
-                <button
-                  aria-label="Git Log"
-                  aria-pressed={area === "log"}
-                  disabled={blocked || refreshing}
-                  onClick={() => void showTool("log")}
-                >
-                  <History size={19} />
-                </button>
-              </Tooltip>
-              <Tooltip label="Stash">
-                <button
-                  className="open-stash"
-                  aria-label="Stash"
-                  aria-pressed={area === "stash"}
-                  disabled={blocked || refreshing}
-                  onClick={() => void showTool("stash")}
-                >
-                  <Archive size={19} />
-                </button>
-              </Tooltip>
-            </ActionRail>
-          </nav>
-          <div className="repository-content">
-            {operation?.error &&
-              !operation.batch &&
-              operation.kind !== area &&
-              !(area === "merge" || area === "rebase") &&
-              operation.kind !== tool && (
-                <ErrorNotice
-                  key={operation.id}
-                  message={operation.error}
-                  onDismiss={() => dismissOperation(root.repoId)}
-                />
-              )}
-            {operation &&
-              !operation.batch &&
-              (operation.running || operation.message) &&
-              operation.kind !== tool &&
-              area !== "rebase" &&
-              area !== "merge" &&
-              (operation.running || operation.kind !== area) && (
-                <OperationNotice
-                  key={operation.id}
-                  pending={operation.running}
-                  message={
-                    operation.running
-                      ? operationLabels[operation.kind] +
-                        (operation.kind === "stash" ||
-                        ["merge", "rebase", "cherryPick"].includes(
-                          operation.kind,
-                        )
-                          ? "…"
-                          : "… " + operation.progress + "%")
-                      : operation.message
-                  }
-                  onDismiss={() => dismissOperation(root.repoId)}
-                />
-              )}
-            {error && (
-              <ErrorNotice message={error} onDismiss={() => setError("")} />
             )}
-            {area === "remotes" ? (
+          {operation &&
+            !operation.batch &&
+            (operation.running || operation.message) &&
+            area !== "rebase" &&
+            area !== "merge" &&
+            (operation.running || operation.kind !== area) && (
+              <OperationNotice
+                key={operation.id}
+                pending={operation.running}
+                message={
+                  operation.running
+                    ? operationLabels[operation.kind] +
+                      (operation.kind === "stash" ||
+                      [
+                        "merge",
+                        "rebase",
+                        "cherryPick",
+                        "drop",
+                        "revert",
+                      ].includes(operation.kind)
+                        ? "…"
+                        : "… " + operation.progress + "%")
+                    : operation.message
+                }
+                onDismiss={() => dismissOperation(root.repoId)}
+              />
+            )}
+          {error && (
+            <ErrorNotice message={error} onDismiss={() => setError("")} />
+          )}
+          {!inactive &&
+            (area === "remotes" ? (
               <Sync
                 mode="remotes"
                 root={root}
@@ -277,6 +296,7 @@ export function RepositoryPanel({
               />
             ) : area === "stash" ? (
               <Stash
+                tabId={tabId}
                 projectId={project.repoId}
                 root={root}
                 refresh={refresh}
@@ -289,7 +309,7 @@ export function RepositoryPanel({
                 refresh={refresh}
                 onBusy={setAreaBusy}
               />
-            ) : (
+            ) : area === "log" ? (
               <Log
                 roots={[root]}
                 projectId={project.repoId}
@@ -300,56 +320,60 @@ export function RepositoryPanel({
                 onBranchesChanged={refresh}
                 openHistory={openHistory}
               />
-            )}
-          </div>
-        </>
-      )}
-      {(["push", "pull"] as const).map(
-        (mode) =>
-          tiles.mounted.includes(mode) && (
-            <Sync
-              key={mode}
-              root={root}
-              projectId={project.repoId}
-              mode={mode}
-              visible={tool === mode}
-              minimize={tiles.minimize}
-              close={() => tiles.close(mode)}
-              manageRemotes={() => {
-                tiles.close(mode);
-                setArea("remotes");
+            ) : null)}
+          {(["push", "pull"] as const).map(
+            (mode) =>
+              mounted.includes(mode) && (
+                <Sync
+                  key={mode}
+                  root={root}
+                  projectId={project.repoId}
+                  mode={mode}
+                  visible={!inactive && area === mode}
+                  minimize={() => setArea("log")}
+                  close={() => setArea("log")}
+                  manageRemotes={() => {
+                    setArea("remotes");
+                  }}
+                  refresh={refresh}
+                  inline
+                  onBusy={mode === "push" ? setPushBusy : setPullBusy}
+                />
+              ),
+          )}
+          {mounted.includes("commit") && (
+            <OperationPanel
+              className="local-commit-panel"
+              title="Commit"
+              heading={{
+                icon: GitCommitHorizontal,
+                label: "Commit Changes",
+                path: root.path,
               }}
-              refresh={refresh}
-            />
-          ),
-      )}
-      {tiles.mounted.includes("commit") && (
-        <OverlayTile
-          className="local-commit-tile"
-          title="Commit"
-          heading={{
-            icon: GitCommitHorizontal,
-            label: "Commit Changes",
-            path: root.path,
-          }}
-          visible={tool === "commit"}
-          minimize={tiles.minimize}
-          close={() => tiles.close("commit")}
-        >
-          <div className="changes-panel">
-            <Workspace
-              local
-              refreshLocal={refresh}
-              project={localProject}
-              tabId={commitId}
-              update={update}
-              openHistory={navigate}
-              openCommit={(id, oid) => navigate(id, undefined, oid)}
-              paused={tool !== "commit" || !!operation?.running}
-            />
-          </div>
-        </OverlayTile>
-      )}
+              visible={!inactive && area === "commit"}
+            >
+              <div className="changes-panel">
+                <Workspace
+                  local
+                  refreshLocal={refresh}
+                  project={localProject}
+                  tabId={commitId}
+                  update={update}
+                  openHistory={navigate}
+                  openCommit={(id, oid) => navigate(id, undefined, oid)}
+                  paused={
+                    inactive ||
+                    area !== "commit" ||
+                    paused ||
+                    !!operation?.running
+                  }
+                  onBusy={setCommitBusy}
+                />
+              </div>
+            </OperationPanel>
+          )}
+        </div>
+      </>
     </section>
   );
 }

@@ -1,7 +1,7 @@
 use crate::GitError;
 use serde::{Deserialize, Serialize};
 #[cfg(unix)]
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStrExt;
 use std::{ffi::OsString, path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncReadExt, process::Command};
 
@@ -358,30 +358,50 @@ fn untracked(root: &Path, raw: &[u8]) -> Result<Patch, GitError> {
 fn untracked(root: &Path, raw: &[u8]) -> Result<Patch, GitError> {
     // Open every component through an already opened directory. No ancestor
     // symlink is followed, and O_NONBLOCK prevents waiting on a replaced FIFO.
-    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
-    let open = |path: &Path, directory: bool| {
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(
-                libc::O_NOFOLLOW | libc::O_NONBLOCK | if directory { libc::O_DIRECTORY } else { 0 },
-            )
-            .open(path)
-            .map_err(|_| error("fileUnavailable", "Could not safely read the file."))
+    use std::{
+        ffi::CString,
+        fs::File,
+        os::{
+            fd::{AsRawFd, FromRawFd},
+            unix::fs::OpenOptionsExt,
+        },
     };
-    let mut directory = open(root, true)?;
-    let components: Vec<_> = raw.split(|b| *b == b'/').collect();
-    for component in &components[..components.len() - 1] {
-        directory = open(
-            &Path::new(&format!("/proc/self/fd/{}", directory.as_raw_fd()))
-                .join(OsString::from_vec(component.to_vec())),
-            true,
-        )?;
+    let unavailable = || error("fileUnavailable", "Could not safely read the file.");
+    let components = raw.split(|b| *b == b'/').collect::<Vec<_>>();
+    if components
+        .iter()
+        .any(|part| part.is_empty() || *part == b"." || *part == b".." || part.contains(&0))
+    {
+        return Err(unavailable());
     }
-    let input = open(
-        &Path::new(&format!("/proc/self/fd/{}", directory.as_raw_fd()))
-            .join(OsString::from_vec(components.last().unwrap().to_vec())),
-        false,
-    )?;
+    let mut directory = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC)
+        .open(root)
+        .map_err(|_| unavailable())?;
+    let mut input = None;
+    for (index, component) in components.iter().enumerate() {
+        let last = index + 1 == components.len();
+        let name = CString::new(*component).map_err(|_| unavailable())?;
+        let flags = libc::O_RDONLY
+            | libc::O_NOFOLLOW
+            | libc::O_NONBLOCK
+            | libc::O_CLOEXEC
+            | if last { 0 } else { libc::O_DIRECTORY };
+        // openat keeps every ancestor pinned and works on Linux and macOS.
+        // O_NOFOLLOW applies to the actual component opened, including the file.
+        let fd = unsafe { libc::openat(directory.as_raw_fd(), name.as_ptr(), flags) };
+        if fd < 0 {
+            return Err(unavailable());
+        }
+        let file = unsafe { File::from_raw_fd(fd) };
+        if last {
+            input = Some(file);
+        } else {
+            directory = file;
+        }
+    }
+    let input = input.ok_or_else(unavailable)?;
     let meta = input
         .metadata()
         .map_err(|_| error("fileUnavailable", "Could not read file properties."))?;
@@ -631,5 +651,42 @@ mod tests {
         let sub = r.0.join("sub");
         std::fs::create_dir(&sub).unwrap();
         assert_eq!(status(&sub).await.unwrap_err().code, "notRepository");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn descriptor_preview_preserves_raw_components_and_refuses_path_escape() {
+        use std::os::unix::ffi::OsStringExt;
+        let r = Repo::new();
+        std::fs::create_dir(r.0.join("nested")).unwrap();
+        let name = OsString::from_vec(b"raw\xff".to_vec());
+        std::fs::write(r.0.join("nested").join(name), b"raw bytes\n").unwrap();
+        assert!(
+            untracked(&r.0, b"nested/raw\xff")
+                .unwrap()
+                .patch
+                .contains("+raw bytes")
+        );
+        for invalid in [
+            b"".as_slice(),
+            b"../file",
+            b"nested/../file",
+            b"/file",
+            b"nested//file",
+            b"nested/./file",
+            b"nested/file\0",
+        ] {
+            assert_eq!(
+                untracked(&r.0, invalid).unwrap_err().code,
+                "fileUnavailable"
+            );
+        }
+        let other = Repo::new();
+        other.write("private", b"private content\n");
+        std::os::unix::fs::symlink(other.0.join("private"), r.0.join("nested/link")).unwrap();
+        assert_eq!(
+            untracked(&r.0, b"nested/link").unwrap_err().code,
+            "fileUnavailable"
+        );
     }
 }

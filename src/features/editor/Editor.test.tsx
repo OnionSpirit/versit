@@ -20,6 +20,7 @@ const updates = vi.hoisted(() => ({
       }) => void),
 }));
 vi.mock("codemirror", () => ({ basicSetup: [] }));
+vi.mock("./conflictHighlighting", () => ({ conflictHighlighting: () => [] }));
 vi.mock("@codemirror/state", () => ({
   EditorState: {
     create: vi.fn(({ doc }) => ({ doc })),
@@ -39,8 +40,16 @@ vi.mock("@codemirror/view", () => ({
   keymap: { of: () => [] },
   EditorView: Object.assign(
     class {
-      state = { doc: { length: 3 }, toJSON: () => ({ doc: "draft" }) };
-      constructor() {}
+      state = {
+        doc: { length: 3, toString: () => "old" },
+        toJSON: () => ({ doc: "draft" }),
+      };
+      constructor({ state }: { state: { doc: string } }) {
+        this.state.doc = {
+          length: state.doc.length,
+          toString: () => state.doc,
+        };
+      }
       dispatch() {}
       focus() {}
       destroy() {}
@@ -351,3 +360,55 @@ it.each(["s", "ы"])(
     );
   },
 );
+
+it("stages a verified external resolution while keeping saving read only", async () => {
+  const stage = vi.spyOn(editor, "stage").mockResolvedValue();
+  const close = vi.fn();
+  const resolution = {
+    ...file,
+    readOnly: "Saving this file requires an external editor on this platform.",
+    canStage: true,
+    conflict: {
+      base: { oid: "a", text: "base" },
+      ours: { oid: "b", text: "ours" },
+      theirs: { oid: "c", text: "theirs" },
+      token: "token",
+    },
+  };
+  render(
+    <Editor root={root} file={resolution} close={close} saved={() => {}} />,
+  );
+  expect(
+    (screen.getByRole("button", { name: "Save" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  const button = screen.getByRole("button", { name: "Mark as resolved" });
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(button);
+  await waitFor(() => expect(stage).toHaveBeenCalledWith(root, resolution));
+  expect(close).toHaveBeenCalled();
+});
+
+it("keeps unsafe external resolutions unavailable for staging", () => {
+  const resolution = {
+    ...file,
+    readOnly: "Unsupported encoding",
+    canStage: false,
+    conflict: {
+      base: { oid: "a", text: "base" },
+      ours: { oid: "b", text: "ours" },
+      theirs: { oid: "c", text: "theirs" },
+      token: "token",
+    },
+  };
+  render(
+    <Editor root={root} file={resolution} close={() => {}} saved={() => {}} />,
+  );
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "Mark as resolved",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+});

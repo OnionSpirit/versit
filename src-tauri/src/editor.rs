@@ -3,7 +3,7 @@ use crate::{
     history::check,
     repository::Repositories,
 };
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use gtk::prelude::*;
 use serde::Serialize;
 use std::{
@@ -15,7 +15,7 @@ use std::{
     },
 };
 use tauri::{Emitter, Manager, State, WebviewWindow};
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use tokio::sync::oneshot;
 use versit_git_cli::{GitError, conflicts, merge};
 type Result<T> = std::result::Result<T, GitError>;
@@ -155,7 +155,7 @@ pub struct Document {
     buffer: Buffer,
     conflict: Option<conflicts::Conflict>,
 }
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 async fn choose(window: &WebviewWindow, folder: &Path, program: bool) -> Result<Option<PathBuf>> {
     if program {
         crate::platform::pick(window, "Select a trusted editor executable", false, None).await
@@ -167,7 +167,7 @@ async fn choose(window: &WebviewWindow, folder: &Path, program: bool) -> Result<
             .transpose()
     }
 }
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 async fn choose(window: &WebviewWindow, folder: &Path, program: bool) -> Result<Option<PathBuf>> {
     let (send, recv) = oneshot::channel();
     let parent = window.clone();

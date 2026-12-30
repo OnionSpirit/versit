@@ -65,7 +65,7 @@ it("keeps the action rail in common Changes and omits it from local Commit while
   );
   expect(screen.queryByRole("navigation", { name: "Change tools" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Git Log" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Branches" })).toBeNull();
   expect(
     screen.queryByRole("button", { name: "Open working copy file" }),
   ).toBeNull();
@@ -75,7 +75,7 @@ it("keeps the action rail in common Changes and omits it from local Commit while
   rerender(view(root));
   expect(screen.getByRole("navigation", { name: "Change tools" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Git Log" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Branches" })).toBeTruthy();
   expect(
     screen.getByRole("button", { name: "Open working copy file" }),
   ).toBeTruthy();

@@ -30,7 +30,11 @@ type Command = "continue" | "abort" | "skip";
 type Request =
   | { kind: "file"; id: string }
   | { kind: "close" }
-  | { kind: "operation"; command: Command };
+  | {
+      kind: "operation";
+      command: Command;
+      expected?: { generation: string; token: string };
+    };
 const conflicting = (root: Snapshot) =>
   root.files.filter(
     (file) => file.xy.includes("U") || file.xy === "AA" || file.xy === "DD",
@@ -106,6 +110,15 @@ export function ConflictWindow({
     const selected = listen<string>("conflict-file-requested", ({ payload }) =>
       requestAction.current({ kind: "file", id: payload }),
     );
+    const abort = listen<{ generation: string; token: string }>(
+      "conflict-abort-requested",
+      ({ payload }) =>
+        requestAction.current({
+          kind: "operation",
+          command: "abort",
+          expected: payload,
+        }),
+    );
     const changed = listen<string>("branches-changed", ({ payload }) => {
       if (payload === projectId)
         void refresh().catch((problem) => setError(errorText(problem)));
@@ -113,6 +126,7 @@ export function ConflictWindow({
     return () => {
       live.current = false;
       void selected.then((stop) => stop());
+      void abort.then((stop) => stop());
       void changed.then((stop) => stop());
       const current = fileRef.current;
       if (current) void editor.close({ repoId }, current).catch(() => {});
@@ -158,7 +172,7 @@ export function ConflictWindow({
       }
       const next = await refresh();
       if (request?.kind === "operation") {
-        setConfirmation({ root: next, command: request.command });
+        confirmOperation(next, request);
       } else
         await open(next, request?.kind === "file" ? request.id : undefined);
     } catch (problem) {
@@ -168,14 +182,48 @@ export function ConflictWindow({
       if (live.current) setBusy(false);
     }
   }
+  function confirmOperation(
+    next: Snapshot,
+    action: Extract<Request, { kind: "operation" }>,
+  ) {
+    if (
+      action.expected &&
+      (action.expected.generation !== next.generation ||
+        action.expected.token !== next.operation?.token)
+    ) {
+      setError(
+        "The operation changed. Refresh the conflict list and review it again.",
+      );
+      return;
+    }
+    if (
+      !next.operation ||
+      !["merge", "rebase", "cherryPick", "revert", "dropRestore"].includes(
+        next.operation.kind,
+      ) ||
+      (action.command === "abort" && !next.operation.canAbort)
+    ) {
+      setError(
+        "This operation cannot be aborted or continued here. Refresh the repository.",
+      );
+      return;
+    }
+    setConfirmation({ root: next, command: action.command });
+  }
   function request(action: Request) {
-    if (busy) return;
+    if (busy) {
+      if (action.kind === "operation" && action.expected)
+        setError(
+          "Wait for the current editor action, then review the operation again.",
+        );
+      return;
+    }
     if (file) {
       pending.current = action;
       window.dispatchEvent(new Event("conflict-select-file"));
     } else if (action.kind === "file" && root) void open(root, action.id);
     else if (action.kind === "operation" && root)
-      setConfirmation({ root, command: action.command });
+      confirmOperation(root, action);
     else if (isTauri()) void getCurrentWindow().close();
   }
   requestAction.current = request;
@@ -214,7 +262,10 @@ export function ConflictWindow({
   }
   const operation = root?.operation;
   const resumable =
-    operation && ["merge", "rebase", "cherryPick"].includes(operation.kind);
+    operation &&
+    ["merge", "rebase", "cherryPick", "revert", "dropRestore"].includes(
+      operation.kind,
+    );
   const sidebar = root && (
     <aside className="conflict-sidebar" aria-label="Conflicting files">
       <div className="conflict-repository">
@@ -225,11 +276,15 @@ export function ConflictWindow({
       </div>
       <section className="conflict-commits" aria-label="Conflicting commits">
         <strong>
-          {operation?.kind === "rebase"
-            ? "Rebase"
-            : operation?.kind === "cherryPick"
-              ? "Cherry-pick"
-              : "Merge"}
+          {operation?.kind === "dropRestore"
+            ? "Restore local changes after Drop"
+            : operation?.kind === "rebase"
+              ? "Rebase"
+              : operation?.kind === "cherryPick"
+                ? "Cherry-pick"
+                : operation?.kind === "revert"
+                  ? "Revert"
+                  : "Merge"}
         </strong>
         {[operation?.head, operation?.other].map(
           (oid, index) =>
@@ -292,7 +347,8 @@ export function ConflictWindow({
             >
               Continue…
             </button>
-            {operation.kind !== "merge" && (
+            {(operation.kind === "rebase" ||
+              operation.kind === "cherryPick") && (
               <button
                 disabled={busy || !operation.canSkip}
                 onClick={() => request({ kind: "operation", command: "skip" })}
@@ -334,7 +390,9 @@ export function ConflictWindow({
       </h2>
       <p>
         {confirmation.command === "continue"
-          ? "Continue using the current index. Review all staged files."
+          ? confirmation.root.operation?.kind === "dropRestore"
+            ? confirmation.root.operation.diagnostic
+            : "Continue using the current index. Review all staged files."
           : confirmation.command === "abort"
             ? "Git will restore the state before this operation. Conflict resolutions and changes to affected files may be lost."
             : "Discard the current commit's changes and continue with the next commit. Conflict resolutions may be lost."}

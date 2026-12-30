@@ -89,6 +89,7 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
     let dir = commit::git_dir(root).await?;
     let mut hash = Vec::new();
     hash.extend_from_slice(format!("{:?}", s).as_bytes());
+    let drop = crate::replay::drop_recovery(root).await?;
     let mut kinds = vec![];
     let mut other = None;
     let mut unsupported = false;
@@ -158,14 +159,23 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
                 .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
                 .all(|line| {
                     let mut fields = line.split_whitespace();
-                    fields.next() == Some("pick")
+                    matches!(fields.next(), Some("pick" | "revert"))
                         && fields.next().is_some_and(|value| {
                             (4..=64).contains(&value.len())
                                 && value.bytes().all(|b| b.is_ascii_hexdigit())
                         })
                 })
         });
-        kinds.push(if valid { "cherryPick" } else { "unsupported" });
+        let reverting = std::str::from_utf8(&todo).ok().is_some_and(|text| {
+            text.lines()
+                .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+                .all(|line| line.starts_with("revert "))
+        });
+        kinds.push(if valid {
+            if reverting { "revert" } else { "cherryPick" }
+        } else {
+            "unsupported"
+        });
         hash.extend_from_slice(&todo);
         for name in ["head", "abort-safety", "opts"] {
             let path = dir.join("sequencer").join(name);
@@ -214,14 +224,15 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
             }
         }
     }
-    if dir
-        .join("rebase-merge/autostash")
-        .try_exists()
-        .map_err(|_| stale())?
-        || dir
-            .join("rebase-apply/autostash")
+    if drop.is_none()
+        && (dir
+            .join("rebase-merge/autostash")
             .try_exists()
             .map_err(|_| stale())?
+            || dir
+                .join("rebase-apply/autostash")
+                .try_exists()
+                .map_err(|_| stale())?)
     {
         unsupported = true;
     }
@@ -241,6 +252,12 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
         let path = String::from_utf8_lossy(&record[tab + 1..]).into_owned();
         if !conflicts.contains(&path) {
             conflicts.push(path);
+        }
+    }
+    if let Some(drop) = &drop {
+        hash.extend_from_slice(format!("{drop:?}").as_bytes());
+        if !kinds.contains(&"rebase") {
+            kinds.push("dropRestore");
         }
     }
     kinds.sort();
@@ -279,7 +296,7 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
         }
     }
     let merge = kind == "merge" && other.is_some();
-    let replay = matches!(kind, "rebase" | "cherryPick");
+    let replay = matches!(kind, "rebase" | "cherryPick" | "revert" | "dropRestore");
     let mut hidden = false;
     if merge || replay {
         hidden = hidden_index(root).await?;
@@ -303,8 +320,13 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
             && !(kind == "rebase"
                 && dir.join("rebase-merge/amend").is_file()
                 && !s.files.is_empty()),
-        can_abort: (merge || replay) && !hidden,
-        can_skip: replay && !hidden,
+        can_abort: (merge || replay)
+            && !hidden
+            && !(kind == "dropRestore"
+                && drop
+                    .as_ref()
+                    .is_some_and(|d| d.rewritten.is_none() || d.stash.is_none())),
+        can_skip: matches!(kind, "rebase" | "cherryPick") && !hidden,
         can_amend: kind == "rebase"
             && conflicts.is_empty()
             && !hidden
@@ -312,8 +334,16 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
         conflicts,
         diagnostic: if hidden {
             Some("Cannot verify all working files, or the index contains hidden paths or a submodule. Check local data, then complete or abort the merge using system Git.".into())
-        } else if matches!(kind, "revert" | "unsupported" | "unmerged") {
+        } else if matches!(kind, "unsupported" | "unmerged") {
             Some("Complete this operation using system Git. Resolve all conflicting files before continuing.".into())
+        } else if kind == "dropRestore"
+            && drop
+                .as_ref()
+                .is_some_and(|d| d.rewritten.is_none() || d.stash.is_none())
+        {
+            Some("Git stopped or finished outside Versit. Review the current branch and local changes, resolve any conflicts, then continue to clear the recovery record. This does not change Git state.".into())
+        } else if kind == "dropRestore" {
+            Some("Resolve the local changes saved before Drop, then continue. The autostash remains in the stash list until you remove it.".into())
         } else {
             None
         },
@@ -332,7 +362,7 @@ async fn ancestor(root: &Path, a: &str, b: &str) -> Result<bool> {
         _ => Err(failed()),
     }
 }
-async fn hidden_index(root: &Path) -> Result<bool> {
+pub(crate) async fn hidden_index(root: &Path) -> Result<bool> {
     let entries = run(root, args(&["ls-files", "-v", "-z"])).await?;
     Ok(entries
         .split(|b| *b == 0)
@@ -357,11 +387,11 @@ pub(crate) async fn clean(root: &Path) -> Result<bool> {
     .is_empty())
 }
 #[cfg(windows)]
-async fn tracked_bytes(_: &Path, _: &crate::Status) -> Result<Vec<u8>> {
+pub(crate) async fn tracked_bytes(_: &Path, _: &crate::Status) -> Result<Vec<u8>> {
     Err(crate::platform::unsupported())
 }
 #[cfg(unix)]
-async fn tracked_bytes(root: &Path, status: &crate::Status) -> Result<Vec<u8>> {
+pub(crate) async fn tracked_bytes(root: &Path, status: &crate::Status) -> Result<Vec<u8>> {
     let mut paths = Vec::new();
     for file in &status.files {
         paths.extend_from_slice(&file.raw);

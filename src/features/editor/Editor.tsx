@@ -283,7 +283,7 @@ export function Editor({
     if (
       !instance ||
       flight.current ||
-      base.readOnly ||
+      !(base.canStage ?? !base.readOnly) ||
       conflict ||
       instance.state.doc.toString() !== base.text
     )
@@ -303,7 +303,9 @@ export function Editor({
     } catch (e) {
       if (live.current) {
         instance.dispatch({
-          effects: readOnly.current.reconfigure(EditorState.readOnly.of(false)),
+          effects: readOnly.current.reconfigure(
+            EditorState.readOnly.of(!!base.readOnly),
+          ),
         });
         setError(errorText(e));
       }
@@ -414,7 +416,7 @@ export function Editor({
           className="stage-conflict"
           disabled={
             busy ||
-            !!base.readOnly ||
+            !(base.canStage ?? !base.readOnly) ||
             text !== base.text ||
             conflict ||
             /^(?:<{7,}|>{7,}|={7,}|\|{7,})/m.test(text)
@@ -473,7 +475,7 @@ export function Editor({
           className="stage-conflict"
           disabled={
             busy ||
-            !!base.readOnly ||
+            !(base.canStage ?? !base.readOnly) ||
             text !== base.text ||
             conflict ||
             /^(?:<{7,}|>{7,}|={7,}|\|{7,})/m.test(text)

@@ -72,7 +72,7 @@ it("uses selected outgoing revisions for the viewer and retains ambiguous paths 
   );
   await screen.findByRole("button", { name: "A · Commit A" });
   expect(screen.queryByRole("button", { name: "B · Commit B" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Show Diff" }));
+  fireEvent.click(screen.getByRole("button", { name: "View diff" }));
   expect(openCommitDiff).toHaveBeenLastCalledWith(
     "project",
     expect.arrayContaining([
@@ -143,7 +143,7 @@ it("does not reuse file contexts after the repository changes", async () => {
   );
   expect(screen.queryByText("shared.txt")).toBeNull();
   expect(screen.getByText("Loading changes…")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Show Diff" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "View diff" })).toBeNull();
 });
 it("shows read failure without retaining a stale tree", async () => {
   setup();
@@ -164,7 +164,7 @@ it("shows read failure without retaining a stale tree", async () => {
   );
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByText("shared.txt")).toBeNull();
-  expect(screen.queryByText("Show Diff")).toBeNull();
+  expect(screen.queryByText("View diff")).toBeNull();
 });
 it("shows empty and bounded outgoing states explicitly", async () => {
   const view = setup([]);
@@ -328,13 +328,13 @@ it("labels incoming commits and skips reads for a placeholder", async () => {
 });
 
 it.each(["outgoing", "incoming"] as const)(
-  "opens the single selected %s commit and a selected range with Show Diff",
+  "opens the single selected %s commit and a selected range with View diff",
   async (direction) => {
     setup(commits, direction);
-    expect(screen.queryByRole("button", { name: "Show Diff" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "View diff" })).toBeNull();
     await screen.findByText("shared.txt");
     const single = screen.getByRole("button", {
-      name: "Show Diff",
+      name: "View diff",
     }) as HTMLButtonElement;
     expect(single.disabled).toBe(false);
     fireEvent.click(single);
@@ -350,10 +350,10 @@ it.each(["outgoing", "incoming"] as const)(
       screen.getByText("Commit B", { selector: ".outgoing-row span" }),
       { shiftKey: true },
     );
-    expect(screen.queryByRole("button", { name: "Show Diff" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "View diff" })).toBeNull();
     await screen.findByRole("button", { name: "B · Commit B" });
     const range = screen.getByRole("button", {
-      name: "Show Diff",
+      name: "View diff",
     }) as HTMLButtonElement;
     expect(range.disabled).toBe(false);
     fireEvent.click(range);

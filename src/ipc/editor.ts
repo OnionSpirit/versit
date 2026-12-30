@@ -10,6 +10,7 @@ export type EditorFile = {
   text: string;
   version: string;
   readOnly: string | null;
+  canStage?: boolean;
   bom: boolean;
   eol: string;
 };

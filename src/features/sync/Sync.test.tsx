@@ -518,3 +518,26 @@ it("retries a failed tracking comparison on Refresh even when both tips are unch
   expect(sync.preview).not.toHaveBeenCalled();
   expect(sync.change).not.toHaveBeenCalled();
 });
+
+it("uses the full workspace for local transfers and keeps confirmations modal", async () => {
+  const onBusy = vi.fn();
+  const { rerender } = render(<Sync {...props} inline onBusy={onBusy} />);
+  await ready();
+  expect(screen.getByRole("region", { name: "Push" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Minimize" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  expect(document.activeElement?.textContent).toContain("Push Commits");
+  await waitFor(() => expect(onBusy).toHaveBeenLastCalledWith(false));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Force Push" }));
+  vi.mocked(sync.preview).mockResolvedValue({ ...preview, force: true });
+  await inspect();
+  fireEvent.click(screen.getByRole("button", { name: "Push" }));
+  expect(
+    await screen.findByRole("dialog", { name: "Confirm Force Push" }),
+  ).toBeTruthy();
+  expect(sync.change).not.toHaveBeenCalled();
+  rerender(<Sync {...props} inline visible={false} onBusy={onBusy} />);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Push" })).toBeNull();
+});

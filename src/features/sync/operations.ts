@@ -15,6 +15,9 @@ export const operationLabels = {
   merge: "Merge",
   rebase: "Rebase",
   cherryPick: "Cherry Pick",
+  drop: "Drop",
+  revert: "Revert Branch Here",
+  reword: "Edit Message",
 };
 export type OperationKind = keyof typeof operationLabels;
 type Operation = {
@@ -79,7 +82,15 @@ export async function runOperation(
   let message = operationLabels[kind] + " completed.";
   let conflicts: string[] | undefined;
   try {
-    const result = ["stash", "merge", "rebase", "cherryPick"].includes(kind)
+    const result = [
+      "stash",
+      "merge",
+      "rebase",
+      "cherryPick",
+      "drop",
+      "revert",
+      "reword",
+    ].includes(kind)
       ? await task(op.id)
       : await runTransfer(
           op.id,

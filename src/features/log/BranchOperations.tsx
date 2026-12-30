@@ -2,36 +2,48 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowRightLeft,
   ChevronDown,
+  Star,
   Copy,
   GitMerge,
   GitPullRequestArrow,
   Plus,
 } from "lucide-react";
+import { shortcutKey } from "../../shared/shortcut";
 import { BranchLabel } from "../../shared/BranchLabel";
 import { useAttachedDropdown } from "../../shared/useAttachedDropdown";
 import type { Branch } from "../../ipc/history";
+import "./branch-actions.css";
 import type { IntegrationKind } from "../replay/Integration";
 
 export function BranchOperations({
   branch,
+  favorite,
+  toggleFavorite,
+  choose,
+  selected,
+  hint,
   disabled,
   locked,
-  known,
   switchBranch,
   create,
   integrate,
   copy,
 }: {
   branch: Branch;
+  favorite: boolean;
+  toggleFavorite: () => void;
+  choose?: () => void;
+  selected: boolean;
+  hint: string;
   disabled: boolean;
   locked: boolean;
-  known: boolean;
   switchBranch: () => void;
   create: () => void;
   integrate: (kind: IntegrationKind) => void;
   copy: () => void;
 }) {
-  const ref = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
   const [direction, setDirection] = useState<"up" | "down">();
@@ -57,14 +69,14 @@ export function BranchOperations({
       label: "Rebase onto this branch…",
       icon: GitPullRequestArrow,
       action: () => integrate("rebase"),
-      disabled: unavailable || known || branch.current,
+      disabled: unavailable || branch.current,
     },
     {
       id: "merge",
       label: "Merge from this branch…",
       icon: GitMerge,
       action: () => integrate("merge"),
-      disabled: unavailable || known || branch.current,
+      disabled: unavailable || branch.current,
     },
     {
       id: "copy",
@@ -74,7 +86,8 @@ export function BranchOperations({
       disabled: false,
     },
   ];
-  function show() {
+  function show(source: HTMLButtonElement) {
+    opener.current = source;
     const rect = ref.current!.getBoundingClientRect();
     setDirection(
       innerHeight - rect.bottom < 230 && rect.top > innerHeight - rect.bottom
@@ -83,7 +96,7 @@ export function BranchOperations({
     );
   }
   function close(focus = false) {
-    if (focus) ref.current?.focus({ preventScroll: true });
+    if (focus) opener.current?.focus({ preventScroll: true });
     setDirection(undefined);
   }
   function buttons() {
@@ -116,41 +129,109 @@ export function BranchOperations({
     };
   }, [open]);
   useAttachedDropdown(open, ref, panel, "left", direction);
+  const menuProps = {
+    "aria-haspopup": "menu" as const,
+    "aria-expanded": open,
+    "aria-controls": open ? id : undefined,
+    onClick: (e: React.MouseEvent<HTMLButtonElement>) =>
+      open ? close(true) : show(e.currentTarget),
+    onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+        e.preventDefault();
+        e.stopPropagation();
+        show(e.currentTarget);
+      }
+    },
+  };
+  const details = [
+    branch.readOnly && "Read only",
+    branch.upstream && "↑ " + branch.upstream.replace("refs/remotes/", ""),
+    branch.worktree && (branch.current ? "Here" : "Another worktree"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <>
+    <div
+      ref={ref}
+      className="branch-menu-row attached-trigger"
+      role="group"
+      aria-expanded={open}
+      data-selected={selected || undefined}
+      data-current={branch.current || undefined}
+      onKeyDown={(event) => {
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          shortcutKey(event.nativeEvent)?.toLowerCase() === "c"
+        ) {
+          event.preventDefault();
+          copy();
+        }
+      }}
+    >
       <button
         type="button"
-        ref={ref}
-        className="menu-row branch-menu-item attached-trigger"
-        disabled={disabled}
+        className={
+          "menu-row branch-name " +
+          (choose ? "branch-filter" : "branch-menu-item")
+        }
         aria-current={branch.current || undefined}
         aria-label={branch.name}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
         data-hint={
-          branch.current
-            ? "Current branch"
-            : branch.worktree
-              ? "Worktree · " + branch.worktree
-              : branch.refName
+          choose
+            ? hint
+            : branch.current
+              ? "Current branch"
+              : branch.worktree
+                ? "Worktree · " + branch.worktree
+                : branch.refName
         }
-        onClick={() => (open ? close(true) : show())}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-            event.preventDefault();
-            event.stopPropagation();
-            show();
-          }
+        {...(choose
+          ? {
+              "aria-pressed": selected,
+              onClick: () => {
+                close();
+                choose();
+              },
+            }
+          : { ...menuProps, disabled })}
+      >
+        <BranchLabel branch={branch} hint={branch.name}>
+          {details && (
+            <small
+              className="menu-text branch-upstream"
+              data-hint={branch.upstream ?? details}
+            >
+              {details}
+            </small>
+          )}
+        </BranchLabel>
+      </button>
+      <button
+        type="button"
+        className="branch-row-action"
+        aria-label={"Favorite branch " + branch.name}
+        data-hint="Favorite branch"
+        aria-pressed={favorite}
+        onClick={() => {
+          close();
+          toggleFavorite();
         }}
       >
-        <BranchLabel branch={branch} hint={branch.name} />
-        <small
-          className="menu-text branch-upstream"
-          data-hint={branch.upstream ?? undefined}
-        >
-          {branch.upstream?.replace("refs/remotes/", "")}
-        </small>
+        <Star
+          size={14}
+          fill={favorite ? "currentColor" : "none"}
+          aria-hidden="true"
+        />
+      </button>
+      <button
+        type="button"
+        className="branch-dropdown"
+        aria-label={"Actions for " + branch.name}
+        data-hint="Branch actions"
+        disabled={disabled}
+        {...menuProps}
+      >
         <ChevronDown size={14} aria-hidden="true" />
       </button>
       {open && (
@@ -169,7 +250,7 @@ export function BranchOperations({
             if (
               e.relatedTarget &&
               !e.currentTarget.contains(e.relatedTarget) &&
-              e.relatedTarget !== ref.current
+              !ref.current?.contains(e.relatedTarget)
             )
               close();
           }}
@@ -217,11 +298,6 @@ export function BranchOperations({
                   key={action}
                   data-action={action}
                   disabled={disabled || blocked}
-                  data-hint={
-                    known && (action === "merge" || action === "rebase")
-                      ? "Track this repository to change its history."
-                      : undefined
-                  }
                   onClick={() => {
                     close(true);
                     select();
@@ -235,6 +311,6 @@ export function BranchOperations({
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

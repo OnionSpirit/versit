@@ -13,6 +13,7 @@ mod editor;
 #[cfg_attr(windows, path = "editor_file_windows.rs")]
 mod editor_file;
 #[cfg_attr(windows, path = "external_editors_windows.rs")]
+#[cfg_attr(target_os = "macos", path = "external_editors_macos.rs")]
 mod external_editors;
 mod stash;
 use editor::*;
@@ -50,7 +51,7 @@ fn main() {
                 // A window can be mapped before WebKit has a focusable document.
                 let _ = view.window().set_focus();
                 let _ = view.set_focus();
-                #[cfg(unix)]
+                #[cfg(target_os = "linux")]
                 if view.label() != "main" {
                     let window = view.window();
                     let _ = view.run_on_main_thread(move || {
@@ -117,6 +118,8 @@ fn main() {
             preview_patch,
             apply_patch,
             open_conflict_window,
+            conflict_windows,
+            request_conflict_abort,
             preview_merge,
             change_merge,
             stage_conflict,

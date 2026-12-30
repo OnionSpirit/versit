@@ -1,5 +1,5 @@
 use crate::platform::{display_path, identity, private_file};
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use gtk::prelude::*;
 use serde::{Deserialize, Serialize};
 #[cfg(unix)]
@@ -11,7 +11,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 use tauri::{Manager, State};
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use tokio::sync::oneshot;
 use tokio::sync::{Mutex, Semaphore};
 use versit_git_cli::{GitError, Layer, Patch, Status};
@@ -953,14 +953,14 @@ pub async fn repository_choices(state: State<'_, Repositories>) -> Result<Choice
     Ok(Choices { recent, startup })
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) async fn pick_folder(
     window: &tauri::WebviewWindow,
     title: &'static str,
 ) -> Result<Option<PathBuf>> {
     crate::platform::pick(window, title, true, None).await
 }
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub(crate) async fn pick_folder(
     window: &tauri::WebviewWindow,
     title: &'static str,

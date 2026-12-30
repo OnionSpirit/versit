@@ -513,9 +513,9 @@ it("prevents changing repository while a stash operation is running", async () =
   );
 });
 
-it("opens a single-file stash entry with Show Diff", async () => {
+it("opens a single-file stash entry with View diff", async () => {
   render(<Stash projectId="project" root={root} refresh={async () => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Show Diff" }));
+  fireEvent.click(await screen.findByRole("button", { name: "View diff" }));
   expect(openCommitDiff).toHaveBeenLastCalledWith("project", [
     expect.objectContaining({
       repoId: root.repoId,

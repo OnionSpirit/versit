@@ -238,7 +238,7 @@ pub async fn detach_tab(
     // Give the compositor an activation parent while mapping the new window.
     // Once loaded it becomes independent, like any other repository window.
     let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()));
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     let builder = builder
         .transient_for(&window)
         .map_err(|error| error.to_string())?;
@@ -303,11 +303,21 @@ pub fn save_window_state(
     }
 }
 #[tauri::command]
-pub async fn focus_tab(app: tauri::AppHandle, id: String) -> Result<(), String> {
+pub async fn focus_tab(
+    app: tauri::AppHandle,
+    id: String,
+    branches: Option<bool>,
+) -> Result<(), String> {
     let target = app
         .get_webview_window(&format!("tab-{id}"))
         .ok_or("The tab has already been docked")?;
-    focus(&target)
+    focus(&target)?;
+    if branches == Some(true) {
+        target
+            .emit_to(target.label(), "open-branches", ())
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 #[tauri::command]
 pub async fn open_main_tab(window: WebviewWindow, tab: Tab) -> Result<(), String> {
@@ -400,7 +410,11 @@ pub fn handle(window: &tauri::Window, event: &WindowEvent) {
         return;
     }
     if let (Some(entry), Some(main)) = (entry, window.get_webview_window("main")) {
-        if matches!(entry.tab.kind.as_str(), "diff" | "conflict") {
+        if entry.tab.kind == "conflict" {
+            let _ = main.emit("conflict-windows-changed", ());
+            return;
+        }
+        if entry.tab.kind == "diff" {
             return;
         }
         let _ = main.emit("tab-returned", entry);

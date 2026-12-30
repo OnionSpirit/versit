@@ -1,11 +1,10 @@
 import { shortcutKey } from "../../shared/shortcut";
-import { BranchOperations } from "./BranchOperations";
-import { IntegrationDialog, type IntegrationKind } from "../replay/Integration";
-import { createPortal } from "react-dom";
-import { ErrorNotice, OperationNotice } from "../../shared/ErrorNotice";
+import { BranchList, useBranchActions } from "./BranchActions";
+import { ErrorNotice } from "../../shared/ErrorNotice";
 import { Tooltip } from "../../shared/Tooltip";
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -13,11 +12,10 @@ import {
 } from "react";
 import { useAttachedDropdown } from "../../shared/useAttachedDropdown";
 import {
+  ArrowUpRight,
   ChevronDown,
   Folders,
-  GitBranch,
   Search,
-  Star,
   X,
   EyeOff,
   Eye,
@@ -25,7 +23,6 @@ import {
 import { history, type Branch } from "../../ipc/history";
 import {
   repositories,
-  errorText,
   type Project,
   type Snapshot,
   type RepositoryMetadata,
@@ -36,65 +33,45 @@ import {
   SideSubmenuGroup,
 } from "../../shared/SideSubmenu";
 import { repositoryName } from "../../repositoryView";
-import {
-  inSubmenuRegion,
-  submenuPlacement,
-} from "../../shared/submenuGeometry";
-import { BranchSourceList } from "../../shared/BranchSourceList";
+import { inSubmenuRegion } from "../../shared/submenuGeometry";
 import "./log.css";
 import "./branch-menu.css";
-
-import {
-  useBranchPreferences,
-  writePreferences,
-  savedFor,
-  savedBranches,
-  readPreferences,
-} from "../../shared/branchPreferences";
 
 export function BranchMenu({
   project,
   update,
-  compact = false,
   disabled = false,
   onTracking,
+  onGoToRepository,
 }: {
   project: Project;
   update: (project: Project) => void;
-  compact?: boolean;
   disabled?: boolean;
+  onGoToRepository?: (repoId: string) => void;
   onTracking?: (
     repoIds: string[],
     tracked: boolean,
     restoreDetached: string[],
   ) => Promise<void>;
 }) {
-  const [integration, setIntegration] = useState<{
-    repoId: string;
-    kind: IntegrationKind;
-    target: string;
-  }>();
-  const rootForIntegration = project.roots.find(
-    (r) => r.repoId === integration?.repoId,
-  );
-  const preferences = useBranchPreferences();
-  const preferenceRoots = project.repositories ?? project.roots;
   const [repoSearch, setRepoSearch] = useState("");
+  const [untrackedExpanded, setUntrackedExpanded] = useState(false);
+  const untrackedContents = useId();
+  useEffect(() => {
+    setUntrackedExpanded(!!repoSearch.trim());
+  }, [repoSearch]);
   const [stopped, setStopped] = useState<
     Record<string, { repoId: string; path: string; isRoot: boolean }>
   >({});
   const [selected, setSelected] = useState(() => new Set<string>());
   const selectionAnchor = useRef<string | null>(null);
-  const trackingEnabled = !compact && !!project.repositories && !!onTracking;
+  const trackingEnabled = !!project.repositories && !!onTracking;
   async function trackRepository(
     entry: { repoId: string; path: string; isRoot: boolean },
     tracked: boolean,
   ) {
     if (!onTracking || flight.current || disabled || entry.isRoot) return;
-    flight.current = true;
-    setBusy(true);
-    setError("");
-    try {
+    await actions.run(async () => {
       const grouped = selected.has(entry.repoId);
       const changed = metadata.filter(
         (item) =>
@@ -124,12 +101,7 @@ export function BranchMenu({
         }
         return next;
       });
-    } catch (failure) {
-      setError(errorText(failure));
-    } finally {
-      flight.current = false;
-      setBusy(false);
-    }
+    });
   }
   const compareRepositories = (
     a: { path: string; isRoot: boolean },
@@ -161,7 +133,6 @@ export function BranchMenu({
       (entry) => !entry.tracked && !stopped[entry.repoId] && matchesRepo(entry),
     )
     .sort(compareRepositories);
-  const [notice, setNotice] = useState("");
   const [open, setOpen] = useState(false);
   const previousMetadata = useRef(project.repositories);
   useEffect(() => {
@@ -188,62 +159,13 @@ export function BranchMenu({
   }, [open, project.repositories, trackingEnabled]);
   const [branches, setBranches] = useState<Record<string, Branch[]>>({});
   const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
-  const [remote, setRemote] = useState<{
-    root: Snapshot;
-    branch: Branch;
-    known?: { branches: Branch[]; revision?: number };
-  } | null>(null);
-  const [localName, setLocalName] = useState("");
-  const [create, setCreate] = useState<{
-    root: Snapshot;
-    branch: Branch;
-    known: boolean;
-  } | null>(null);
-  const [createName, setCreateName] = useState("");
-  const createDialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (create) createDialog.current?.showModal();
-  }, [create]);
-  async function createBranch() {
-    if (!create || !createName.trim() || flight.current || disabled) return;
-    flight.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const change = create.known
-        ? history.changeKnownBranch.bind(null, project.repoId)
-        : history.changeBranch;
-      await change(
-        create.root.repoId,
-        create.root.generation,
-        create.root.head,
-        create.root.branch,
-        {
-          kind: "create",
-          name: createName.trim(),
-          oid: create.branch.oid,
-          switch: false,
-        },
-      );
-      await changed();
-      setCreate(null);
-    } catch (failure) {
-      setError(errorText(failure));
-    } finally {
-      flight.current = false;
-      setBusy(false);
-    }
-  }
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const submenu = useRef<ActiveMenu | null>(null);
-  const flight = useRef(false);
-  const [knownRefresh, setKnownRefresh] = useState(0);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const fingerprint = JSON.stringify([
-    knownRefresh,
+    refreshVersion,
     project.repoId,
     project.branchRevision,
     project.roots.map((root) => [root.repoId, root.head, root.branch]),
@@ -253,32 +175,21 @@ export function BranchMenu({
     if (dialog.current?.show) dialog.current.show();
     else dialog.current?.showModal();
   }, [open]);
-  useAttachedDropdown(open && !compact, trigger, dialog, "left");
-  useLayoutEffect(() => {
-    const button = trigger.current;
-    const popup = dialog.current;
-    if (!open || !compact || !button || !popup) return;
-    const position = () => {
-      const placement = submenuPlacement(
-        button.getBoundingClientRect(),
-        popup.getBoundingClientRect(),
-        window.innerWidth,
-        window.innerHeight,
-      );
-      popup.style.left = placement.left + "px";
-      popup.style.top = placement.top + "px";
-    };
-    position();
-    popup.focus({ preventScroll: true });
-    const observer = new ResizeObserver(position);
-    observer.observe(button);
-    observer.observe(popup);
-    window.addEventListener("resize", position);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", position);
-    };
-  }, [open, compact]);
+  useAttachedDropdown(open, trigger, dialog, "left");
+  const actions = useBranchActions({
+    roots: project.roots,
+    refs: branches,
+    project,
+    disabled,
+    loading,
+    refresh: async () => {
+      setRefreshVersion((value) => value + 1);
+      update(await repositories.refresh(project.repoId));
+    },
+    closeMenu: () => close(),
+    focusMenu: () => trigger.current?.focus(),
+  });
+  const { busy, flight } = actions;
   useEffect(() => {
     if (!open) return;
     function outside(event: PointerEvent) {
@@ -363,7 +274,7 @@ export function BranchMenu({
   }, [open, fingerprint]);
   function close(restoreFocus = true) {
     if (flight.current) return;
-    setRemote(null);
+    actions.reset();
     setStopped({});
     setSelected(new Set());
     selectionAnchor.current = null;
@@ -371,232 +282,28 @@ export function BranchMenu({
     setOpen(false);
     if (restoreFocus) trigger.current?.focus();
   }
-  function savePreferences(
-    root: Snapshot,
-    change: (previous: { favorites: string[]; recent: string[] }) => {
-      favorites: string[];
-      recent: string[];
-    },
-  ) {
-    const previous = { ...preferences, ...readPreferences() };
-    const next = {
-      ...previous,
-      ["repo:" + root.repoId]: change(
-        savedFor(previous, root, preferenceRoots),
-      ),
-    };
-    writePreferences(next);
-  }
-  async function copyName(name: string) {
-    try {
-      await navigator.clipboard.writeText(name);
-      setNotice("Branch name copied");
-    } catch {
-      setError("Could not copy the branch name.");
-    }
-  }
-  async function changed() {
-    setKnownRefresh((value) => value + 1);
-    update(await repositories.refresh(project.repoId));
-  }
-  async function switchBranch(
-    root: Snapshot,
-    branch: Branch,
-    known: boolean,
-    remoteName?: string,
-  ) {
-    if (flight.current) return;
-    // A branch action can disable or move the focused row to Recent.
-    // Keep keyboard focus in the popup while Git refreshes that list.
-    document.activeElement
-      ?.closest<HTMLElement>(".side-submenu")
-      ?.focus({ preventScroll: true });
-    flight.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const change = known
-        ? history.changeKnownBranch.bind(null, project.repoId)
-        : history.changeBranch;
-      await change(
-        root.repoId,
-        root.generation,
-        root.head,
-        root.branch,
-        remoteName === undefined
-          ? {
-              kind: "switch",
-              name: branch.name,
-              oid: branch.oid,
-            }
-          : {
-              kind: "checkoutRemote",
-              name: remoteName.trim(),
-              oid: branch.oid,
-              remoteRef: branch.refName,
-            },
-      );
-      const refName =
-        remoteName === undefined
-          ? branch.refName
-          : "refs/heads/" + remoteName.trim();
-      savePreferences(root, (previous) => ({
-        ...previous,
-        recent: [
-          refName,
-          ...previous.recent.filter((ref) => ref !== refName),
-        ].slice(0, 5),
-      }));
-      await changed();
-      setRemote(null);
-    } catch (e) {
-      setError(errorText(e));
-      try {
-        await changed();
-      } catch (refreshError) {
-        setError(errorText(e) + " " + errorText(refreshError));
-      }
-    } finally {
-      flight.current = false;
-      setBusy(false);
-    }
-  }
-  const remoteStale = remote?.known
-    ? remote.known.revision !== project.branchRevision ||
-      !project.repositories?.some(
-        (entry) =>
-          entry.repoId === remote.root.repoId &&
-          !entry.tracked &&
-          entry.available,
-      )
-    : remote &&
-      (!project.roots.some(
-        (root) =>
-          root.repoId === remote.root.repoId &&
-          root.generation === remote.root.generation,
-      ) ||
-        !branches[remote.root.repoId]?.some(
-          (branch) =>
-            branch.refName === remote.branch.refName &&
-            branch.oid === remote.branch.oid,
-        ));
-  const nameExists =
-    remote &&
-    (remote.known?.branches ?? branches[remote.root.repoId])?.some(
-      (branch) => branch.kind === "local" && branch.name === localName.trim(),
-    );
-  const remoteBlocked =
-    busy ||
-    disabled ||
-    loading ||
-    remoteStale ||
-    !localName.trim() ||
-    nameExists;
-  function branchContents(
-    root: Snapshot,
-    availableBranches: Branch[],
-    known: boolean,
-    branchSearch = "",
-  ) {
-    const query = branchSearch.trim().toLocaleLowerCase();
-    const list = availableBranches.filter(
+  function branchContents(root: Snapshot, refs: Branch[], search: string) {
+    const query = search.trim().toLocaleLowerCase();
+    const matches = refs.filter(
       (branch) =>
         branch.kind !== "tag" &&
-        (!query || branch.name.toLocaleLowerCase().includes(query)),
-    );
-    const saved = savedFor(preferences, root, preferenceRoots);
-    const renderBranch = (branch: Branch) => (
-      <div
-        key={branch.refName}
-        className="menu-row branch-menu-row"
-        onKeyDown={(event) => {
-          if (
-            (event.ctrlKey || event.metaKey) &&
-            !event.altKey &&
-            shortcutKey(event.nativeEvent)?.toLowerCase() === "c"
-          ) {
-            event.preventDefault();
-            void copyName(branch.name);
-          }
-        }}
-      >
-        <BranchOperations
-          branch={branch}
-          disabled={busy || disabled}
-          locked={!!root.operation && root.operation.kind !== "idle"}
-          known={known}
-          switchBranch={() => {
-            if (branch.kind === "remote") {
-              setRemote({
-                root,
-                branch,
-                known: known
-                  ? {
-                      branches: availableBranches,
-                      revision: project.branchRevision,
-                    }
-                  : undefined,
-              });
-              setLocalName(branch.name.slice(branch.name.indexOf("/") + 1));
-              setError("");
-            } else void switchBranch(root, branch, known);
-          }}
-          create={() => {
-            setCreate({ root, branch, known });
-            setCreateName("");
-            setError("");
-          }}
-          integrate={(kind) => {
-            close();
-            setIntegration({
-              repoId: root.repoId,
-              kind,
-              target: branch.refName,
-            });
-          }}
-          copy={() => void copyName(branch.name)}
-        />
-        <Tooltip inline label="Favorite branch">
-          <button
-            className="branch-row-action"
-            aria-label={"Favorite branch " + branch.name}
-            aria-pressed={saved.favorites.includes(branch.refName)}
-            onClick={() =>
-              savePreferences(root, (previous) => ({
-                ...previous,
-                favorites: previous.favorites.includes(branch.refName)
-                  ? previous.favorites.filter((ref) => ref !== branch.refName)
-                  : [...previous.favorites, branch.refName],
-              }))
-            }
-          >
-            <Star
-              size={14}
-              fill={
-                saved.favorites.includes(branch.refName)
-                  ? "currentColor"
-                  : "none"
-              }
-            />
-          </button>
-        </Tooltip>
-      </div>
+        branch.name.toLocaleLowerCase().includes(query),
     );
     return (
-      <>
-        <div className="branch-source-section">
-          <BranchSourceList
-            branches={list}
-            query={query}
-            saved={savedBranches(saved, list)}
-            prefer="recent"
-            renderBranch={renderBranch}
-          />
-        </div>
-      </>
+      <div className="branch-source-section">
+        <BranchList
+          root={root}
+          branches={matches}
+          query={query}
+          actions={actions}
+        />
+      </div>
     );
   }
-  const visibleIds = [...trackedEntries, ...knownEntries]
+  const visibleIds = [
+    ...trackedEntries,
+    ...(untrackedExpanded ? knownEntries : []),
+  ]
     .filter((entry) => !entry.isRoot)
     .map((entry) => entry.repoId);
   function selectRepository(repoId: string, range = false) {
@@ -634,6 +341,7 @@ export function BranchMenu({
     const action = known ? "Track" : "Stop tracking";
     const Icon = known ? EyeOff : Eye;
     const label = repositoryName(entry.path);
+    const hasTab = !known && available;
     const selectable = trackingEnabled && !entry.isRoot;
     const isSelected = selectable && selected.has(entry.repoId);
     return (
@@ -649,12 +357,15 @@ export function BranchMenu({
             : undefined
         }
         data-selected={isSelected || undefined}
+        data-openable={hasTab || undefined}
         onClickCapture={(event) => {
           if (
             selectable &&
             event.currentTarget.contains(event.target as Node) &&
             (event.ctrlKey || event.metaKey || event.shiftKey) &&
-            !(event.target as Element).closest(".start-tracking,.stop-tracking")
+            !(event.target as Element).closest(
+              ".start-tracking,.stop-tracking,.open-repository-tab",
+            )
           ) {
             event.preventDefault();
             event.stopPropagation();
@@ -700,7 +411,9 @@ export function BranchMenu({
             ? "menu-row repository-tracking-row" +
               (temporary ? " stopped-repository" : "") +
               (!available ? " unavailable-repository" : "")
-            : undefined
+            : hasTab
+              ? "menu-row repository-shortcut-row"
+              : undefined
         }
       >
         {trackingEnabled &&
@@ -720,56 +433,52 @@ export function BranchMenu({
               </button>
             </Tooltip>
           ))}
-        {!available ? (
+        {known || !available ? (
           <span
             className="menu-text"
             data-hint={entry.path}
             tabIndex={selectable ? 0 : undefined}
           >
-            {label} · Unavailable
+            {label}
+            {!available && " · Unavailable"}
           </span>
-        ) : compact && root ? (
-          branchContents(root, items, false)
         ) : (
           <SideSubmenu
             clickOnly
             className="branch-menu-root"
             label={entry.path}
             displayLabel={label}
+            trailingAction={
+              hasTab && (
+                <button
+                  type="button"
+                  className="open-repository-tab"
+                  aria-label={"Go to repository tab " + entry.path}
+                  data-hint="Go to repository tab"
+                  disabled={busy || disabled || !onGoToRepository}
+                  onClick={() => {
+                    if (flight.current || !onGoToRepository) return;
+                    close(false);
+                    onGoToRepository(entry.repoId);
+                  }}
+                >
+                  <ArrowUpRight size={17} aria-hidden="true" />
+                </button>
+              )
+            }
           >
             <BranchFilter>
-              {(query) =>
-                known ? (
-                  <KnownBranches
-                    projectId={project.repoId}
-                    repoId={entry.repoId}
-                    revision={project.branchRevision}
-                    refresh={knownRefresh}
-                  >
-                    {(snapshot, refs) =>
-                      branchContents(snapshot, refs, true, query)
-                    }
-                  </KnownBranches>
-                ) : (
-                  root && branchContents(root, items, false, query)
-                )
-              }
+              {(query) => root && branchContents(root, items, query)}
             </BranchFilter>
           </SideSubmenu>
         )}
       </div>
     );
   }
-  // The rail's continuous-corner mask clips fixed descendants in WebKit.
   const popup = open && (
     <dialog
       ref={dialog}
-      className={
-        compact
-          ? "branch-menu side-submenu repository-branches-menu"
-          : "branch-menu attached-dropdown"
-      }
-      tabIndex={compact ? -1 : undefined}
+      className="branch-menu attached-dropdown"
       aria-label="Repository branches"
       onCancel={(event) => {
         event.preventDefault();
@@ -788,163 +497,66 @@ export function BranchMenu({
         }
       }}
     >
-      {!compact && <span aria-hidden="true" className="attached-join" />}
-      {!compact && (
-        <div className="branch-menu-search">
-          <Search size={16} />
-          <input
-            autoFocus
-            aria-label="Search repositories"
-            placeholder="Filter repos…"
-            value={repoSearch}
-            onChange={(event) => setRepoSearch(event.target.value)}
-          />
-          <Tooltip inline label="Close branch menu">
-            <button
-              aria-label="Close branch menu"
-              disabled={busy}
-              onClick={() => close()}
-            >
-              <X size={16} />
-            </button>
-          </Tooltip>
-        </div>
-      )}
-      {error && !create && (
-        <ErrorNotice message={error} onDismiss={() => setError("")} />
-      )}
-      {loadError && <ErrorNotice message={loadError} />}
-      {notice && (
-        <OperationNotice message={notice} onDismiss={() => setNotice("")} />
-      )}
-      {loading && <p role="status">Loading branches…</p>}
-      {create && (
-        <dialog
-          ref={createDialog}
-          className="create-branch-tile"
-          aria-label="Create branch"
-          onCancel={(event) => {
-            event.preventDefault();
-            if (!busy) setCreate(null);
-          }}
-        >
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void createBranch();
-            }}
+      <span aria-hidden="true" className="attached-join" />
+      <div className="branch-menu-search">
+        <Search size={16} />
+        <input
+          autoFocus
+          aria-label="Search repositories"
+          placeholder="Filter repos…"
+          value={repoSearch}
+          onChange={(event) => setRepoSearch(event.target.value)}
+        />
+        <Tooltip inline label="Close branch menu">
+          <button
+            aria-label="Close branch menu"
+            disabled={busy}
+            onClick={() => close()}
           >
-            <label>
-              Branch name
-              <input
-                autoFocus
-                aria-label="Branch name"
-                maxLength={1024}
-                value={createName}
-                disabled={busy}
-                onChange={(event) => setCreateName(event.target.value)}
-              />
-            </label>
-            {error && (
-              <ErrorNotice message={error} onDismiss={() => setError("")} />
-            )}
-            <div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setCreate(null)}
-              >
-                Cancel
-              </button>
-              <button
-                className="primary"
-                disabled={busy || disabled || !createName.trim()}
-              >
-                Create
-              </button>
-            </div>
-          </form>
-        </dialog>
-      )}
-      {remote && (
-        <form
-          className="remote-checkout"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!remoteBlocked)
-              void switchBranch(
-                remote.root,
-                remote.branch,
-                !!remote.known,
-                localName,
-              );
-          }}
-        >
-          <p>
-            Create a local branch tracking {remote.branch.name} in{" "}
-            {remote.root.path} and switch to it.
-          </p>
-          <label>
-            Local branch name
-            <input
-              autoFocus
-              aria-label="Local branch name"
-              maxLength={1024}
-              value={localName}
-              disabled={busy}
-              onChange={(event) => setLocalName(event.target.value)}
-            />
-          </label>
-          <div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setRemote(null)}
-            >
-              Cancel
-            </button>
-            <button type="submit" disabled={!!remoteBlocked}>
-              Create and switch
-            </button>
-          </div>
-          {nameExists && (
-            <p role="alert">
-              A local branch with this name already exists. Choose another name.
-            </p>
-          )}
-          {remoteStale && !loading && (
-            <p role="alert">
-              The repository changed. Select the remote branch again.
-            </p>
-          )}
-        </form>
-      )}
-      <div className="branch-menu-roots">
+            <X size={16} />
+          </button>
+        </Tooltip>
+      </div>
+      {actions.feedback}
+      {loadError && <ErrorNotice message={loadError} />}
+      <div className="branch-menu-roots" aria-busy={loading}>
         <SideSubmenuGroup controller={submenu}>
           {!trackedEntries.length &&
             !(trackingEnabled && knownEntries.length) &&
             repoQuery && <p role="status">No matching repositories</p>}
-          {(compact || trackedEntries.length > 0) && (
+          {trackedEntries.length > 0 && (
             <div
               className={trackingEnabled ? "tracked-repositories" : undefined}
             >
               {trackingEnabled && <h3 className="tracked-heading">Tracked</h3>}
-              {compact
-                ? project.roots.map((root) => (
-                    <div key={root.repoId}>
-                      {branchContents(root, branches[root.repoId] ?? [], false)}
-                    </div>
-                  ))
-                : trackedEntries.map(renderEntry)}
+              {trackedEntries.map(renderEntry)}
             </div>
           )}
           {trackingEnabled && knownEntries.length > 0 && (
             <section className="known-repositories" aria-label="Untracked">
-              <h3>Untracked</h3>
-              {knownEntries.map(renderEntry)}
+              <div className="known-repositories-heading">
+                <h3>Untracked</h3>
+                <button
+                  type="button"
+                  className="list-chevron"
+                  aria-label={
+                    (untrackedExpanded ? "Collapse" : "Expand") + " Untracked"
+                  }
+                  aria-controls={untrackedContents}
+                  aria-expanded={untrackedExpanded}
+                  onClick={() => {
+                    submenu.current?.close();
+                    setUntrackedExpanded((value) => !value);
+                  }}
+                />
+              </div>
+              <div id={untrackedContents} hidden={!untrackedExpanded}>
+                {untrackedExpanded && knownEntries.map(renderEntry)}
+              </div>
             </section>
           )}
         </SideSubmenuGroup>
+        {loading && <p role="status">Loading branches…</p>}
       </div>
     </dialog>
   );
@@ -952,50 +564,26 @@ export function BranchMenu({
     <>
       <button
         ref={trigger}
-        className={
-          compact ? "open-branch" : "branch branch-picker attached-trigger"
-        }
-        data-hint={compact ? "Branch" : undefined}
+        className="branch branch-picker attached-trigger"
         disabled={disabled}
-        aria-label={compact ? "Branch" : "Repos"}
-        aria-description={
-          compact ? undefined : "Repository branches and tracking"
-        }
+        aria-label="Repos"
+        aria-description="Repository branches and tracking"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
           if (open) return close();
           setRepoSearch("");
-          setError("");
+          setUntrackedExpanded(false);
+          actions.reset();
           setOpen(true);
         }}
       >
-        {compact ? (
-          <GitBranch size={16} />
-        ) : (
-          <>
-            <Folders size={17} aria-hidden="true" />
-            <span>Repos</span>
-            <ChevronDown size={13} aria-hidden="true" />
-          </>
-        )}
+        <Folders size={17} aria-hidden="true" />
+        <span>Repos</span>
+        <ChevronDown size={13} aria-hidden="true" />
       </button>
-      {compact && popup ? createPortal(popup, document.body) : popup}
-      {integration &&
-        rootForIntegration &&
-        createPortal(
-          <IntegrationDialog
-            kind={integration.kind}
-            root={rootForIntegration}
-            initialTarget={integration.target}
-            refresh={changed}
-            close={() => {
-              setIntegration(undefined);
-              trigger.current?.focus();
-            }}
-          />,
-          document.body,
-        )}
+      {popup}
+      {actions.integration}
     </>
   );
 }
@@ -1019,53 +607,5 @@ function BranchFilter({
       </div>
       {children(query)}
     </>
-  );
-}
-
-// Mounted by the submenu only after explicit activation. Reading a known
-// checkout must not add it to the tracked project or create a tab.
-function KnownBranches({
-  projectId,
-  repoId,
-  revision,
-  refresh,
-  children,
-}: {
-  projectId: string;
-  repoId: string;
-  revision?: number;
-  refresh: number;
-  children: (root: Snapshot, branches: Branch[]) => ReactNode;
-}) {
-  const [result, setResult] = useState<
-    { root: Snapshot; branches: Branch[] } | string
-  >();
-  useEffect(() => {
-    let live = true;
-    // Keep the focused submenu and any open BranchTools dialog mounted
-    // while refreshing. Rust rejects actions carrying an older revision.
-    void history.knownBranches(projectId, repoId).then(
-      (value) => {
-        if (live) setResult(value);
-      },
-      (error) => {
-        if (live) setResult(errorText(error));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [projectId, repoId, revision, refresh]);
-  if (typeof result === "string")
-    return (
-      <>
-        <ErrorNotice message={result} />
-        <p>Branches unavailable.</p>
-      </>
-    );
-  return result ? (
-    children(result.root, result.branches)
-  ) : (
-    <p role="status">Loading branches…</p>
   );
 }
