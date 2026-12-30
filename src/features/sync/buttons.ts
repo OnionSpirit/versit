@@ -4,7 +4,7 @@ import {
   RefreshCw,
   Download,
   GitCommitHorizontal,
-} from "lucide-react";
+} from "@ui/icons";
 export const operationButtons = [
   ["push", ArrowUpRight],
   ["update", RefreshCw],

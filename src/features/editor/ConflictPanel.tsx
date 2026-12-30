@@ -1,5 +1,5 @@
 import { Tooltip } from "../../shared/Tooltip";
-import { useMemo, useState, type ReactNode } from "react";
+import { derived, viewState, type View } from "@ui/bindings";
 import type { Sides } from "../../ipc/editor";
 import type { MergeState } from "../../ipc/merge";
 import { SourcePreview } from "./SourcePreview";
@@ -21,13 +21,13 @@ export function ConflictPanel({
   text: string;
   disabled: boolean;
   accept: (block: Block, insert: string) => void;
-  result?: ReactNode;
+  result?: View;
   reveal?: (block: Block) => void;
 }) {
-  const found = useMemo(() => blocks(text), [text]);
-  const [selected, setSelected] = useState(0);
-  const [whole, setWhole] = useState(false);
-  const [replace, setReplace] = useState<"ours" | "theirs" | null>(null);
+  const found = derived(() => blocks(text), [text]);
+  const [selected, setSelected] = viewState(0);
+  const [whole, setWhole] = viewState(false);
+  const [replace, setReplace] = viewState<"ours" | "theirs" | null>(null);
   const index = Math.min(selected, found.length - 1);
   const current = found[index];
   const rebase = state?.kind === "rebase";

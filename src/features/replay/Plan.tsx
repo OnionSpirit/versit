@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
-import { useState } from "react";
+import { ArrowDown, ArrowUp, GripVertical } from "@ui/icons";
+import { viewState } from "@ui/bindings";
 import type { ReplayPreview, ReplayStep } from "../../ipc/replay";
 import { ScrollingLabel } from "../../shared/ScrollingLabel";
 
@@ -30,8 +30,8 @@ export function Plan({
   change: (steps: ReplayStep[]) => void;
   disabled: boolean;
 }) {
-  const [drag, setDrag] = useState<number>();
-  const [over, setOver] = useState<number>();
+  const [drag, setDrag] = viewState<number>();
+  const [over, setOver] = viewState<number>();
   const items = new Map(preview.commits.map((c) => [c.oid, c]));
   function move(from: number, to: number) {
     if (disabled || from === to || to < 0 || to >= steps.length) return;
@@ -81,6 +81,7 @@ export function Plan({
                   draggable={!disabled}
                   onDragStart={(e) => {
                     setDrag(i);
+                    if (!e.dataTransfer) return;
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData("text/plain", step.oid);
                   }}

@@ -1,14 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { stable, observe, afterLayout, viewRef, viewState } from "@ui/bindings";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { RefreshCw, GitMerge, ArrowLeft } from "lucide-react";
+import { RefreshCw, GitMerge, ArrowLeft } from "@ui/icons";
 import { Editor } from "../editor/Editor";
 import { editor, type EditorFile } from "../../ipc/editor";
 import { merge } from "../../ipc/merge";
@@ -49,34 +43,34 @@ export function ConflictWindow({
   repoId: string;
   fileId?: string;
 }) {
-  const [root, setRoot] = useState<Snapshot>();
-  const [file, setFile] = useState<EditorFile>();
-  const [active, setActive] = useState<string>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [confirmation, setConfirmation] = useState<{
+  const [root, setRoot] = viewState<Snapshot>();
+  const [file, setFile] = viewState<EditorFile>();
+  const [active, setActive] = viewState<string>();
+  const [error, setError] = viewState("");
+  const [busy, setBusy] = viewState(false);
+  const [confirmation, setConfirmation] = viewState<{
     root: Snapshot;
     command: Command;
   }>();
-  const [commits, setCommits] = useState<Details[]>([]);
-  const promptRef = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
+  const [commits, setCommits] = viewState<Details[]>([]);
+  const promptRef = viewRef<HTMLDialogElement>(null);
+  afterLayout(() => {
     if (confirmation) promptRef.current?.showModal();
   }, [confirmation]);
-  const live = useRef(true);
-  const flight = useRef(false);
-  const pending = useRef<Request | undefined>(undefined);
-  const requestAction = useRef<(action: Request) => void>(() => {});
-  const fileRef = useRef(file);
+  const live = viewRef(true);
+  const flight = viewRef(false);
+  const pending = viewRef<Request | undefined>(undefined);
+  const requestAction = viewRef<(action: Request) => void>(() => {});
+  const fileRef = viewRef(file);
   fileRef.current = file;
-  const refresh = useCallback(async () => {
+  const refresh = stable(async () => {
     const project = await repositories.refresh(projectId);
     const next = project.roots.find((item) => item.repoId === repoId);
     if (!next) throw new Error("This repository is no longer available.");
     if (live.current) setRoot(next);
     return next;
   }, [projectId, repoId]);
-  const open = useCallback(async (next: Snapshot, id?: string) => {
+  const open = stable(async (next: Snapshot, id?: string) => {
     if (flight.current || !live.current) return;
     const choice =
       conflicting(next).find((entry) => entry.id === id) ??
@@ -98,7 +92,7 @@ export function ConflictWindow({
       if (live.current) setBusy(false);
     }
   }, []);
-  useEffect(() => {
+  observe(() => {
     live.current = true;
     void refresh()
       .then((next) => open(next, fileId))
@@ -132,7 +126,7 @@ export function ConflictWindow({
       if (current) void editor.close({ repoId }, current).catch(() => {});
     };
   }, [refresh, open, fileId, projectId, repoId]);
-  useEffect(() => {
+  observe(() => {
     if (!root?.operation) return;
     let live = true;
     const oids = [

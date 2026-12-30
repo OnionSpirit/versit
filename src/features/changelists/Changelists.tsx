@@ -1,8 +1,9 @@
 import { Tooltip } from "../../shared/Tooltip";
-import { useState } from "react";
-import { ChevronRight, FileCode2, Plus, Settings2 } from "lucide-react";
+import { derived, viewState } from "@ui/bindings";
+import { ChevronRight, FileCode2, Plus, Settings2 } from "@ui/icons";
 import type { Entry, Snapshot } from "../../ipc/repository";
 import { useLists, type List } from "./model";
+import { workingGroups } from "../changes/treeEngine";
 import "./changelists.css";
 
 export type Selection =
@@ -58,13 +59,13 @@ export function Changelists({
   onUntrackedOpen,
 }: Props) {
   const [model, setModel] = useLists(root.path, root.files);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [editor, setEditor] = useState<{
+  const [open, setOpen] = viewState<Record<string, boolean>>({});
+  const [editor, setEditor] = viewState<{
     id: string | null;
     name: string;
   } | null>(null);
-  const [managing, setManaging] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const [managing, setManaging] = viewState<string | null>(null);
+  const [error, setError] = viewState("");
   function save() {
     const name = editor?.name.trim() ?? "";
     if (
@@ -156,21 +157,17 @@ export function Changelists({
       </div>
     );
   }
-  function group(list: List | null) {
+  const prepared = derived(
+    () => workingGroups(root.files, model, selections),
+    [root.files, model, selections],
+  );
+  function group(list: List | null, listIndex: number) {
     const untracked = !list;
-    const files = root.files.filter((f) =>
-      untracked
-        ? f.xy === "??"
-        : f.xy !== "??" && (model.paths[f.path] ?? model.active) === list.id,
-    );
-    const count = files.filter((f) => selections[f.id]).length;
-    const all =
-      files.length > 0 && files.every((f) => selections[f.id] === "all");
+    const state = prepared[listIndex];
+    const files = state.files.map((index) => root.files[index]);
+    const { count, all, eligible } = state;
     const isOpen = untracked ? untrackedOpen : (open[list.id] ?? true);
     const title = list?.name ?? "Untracked Files";
-    const eligible = files
-      .filter((f) => !f.xy.includes("U") && !["AA", "DD"].includes(f.xy))
-      .map((f) => f.id);
     return (
       <section key={list?.id ?? "untracked"}>
         <div className="group">
@@ -291,7 +288,7 @@ export function Changelists({
         </form>
       )}
       {model.lists.map(group)}
-      {group(null)}
+      {group(null, model.lists.length)}
     </div>
   );
 }

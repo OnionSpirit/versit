@@ -1,6 +1,6 @@
 import { ErrorNotice } from "../../shared/ErrorNotice";
-import { useEffect, useRef, useState } from "react";
-import { FolderOpen } from "lucide-react";
+import { observe, viewRef, viewState } from "@ui/bindings";
+import { FolderOpen } from "@ui/icons";
 import { creation, type Destination } from "../../ipc/create";
 import { cancelTransfer, runTransfer } from "../../ipc/transfer";
 import { errorText, type Choice } from "../../ipc/repository";
@@ -14,17 +14,17 @@ export function Create({
   close: () => void;
   created: (choice: Choice) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [mode, setMode] = useState(initial);
-  const [url, setUrl] = useState("");
-  const [destination, setDestination] = useState<Destination | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [trusted, setTrusted] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
-  const active = useRef<string | null>(null);
+  const dialog = viewRef<HTMLDialogElement>(null);
+  const [mode, setMode] = viewState(initial);
+  const [url, setUrl] = viewState("");
+  const [destination, setDestination] = viewState<Destination | null>(null);
+  const [error, setError] = viewState("");
+  const [busy, setBusy] = viewState(false);
+  const [trusted, setTrusted] = viewState(false);
+  const [progress, setProgress] = viewState<number | null>(null);
+  const active = viewRef<string | null>(null);
   const clone = mode === "clone";
-  useEffect(() => {
+  observe(() => {
     dialog.current?.showModal();
   }, []);
   async function choose() {

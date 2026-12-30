@@ -1,6 +1,6 @@
 import { ErrorNotice } from "../../shared/ErrorNotice";
 import { IslandResizers } from "../../shared/IslandResizers";
-import { useEffect, useRef, useState } from "react";
+import { observe, viewRef, viewState } from "@ui/bindings";
 import type { Selection } from "../../ipc/commit";
 import type { Project, Snapshot, Layer } from "../../ipc/repository";
 import { Changelists } from "../changelists/Changelists";
@@ -19,10 +19,10 @@ export function BatchCommit(props: Props) {
   return <Content key={props.root.repoId} {...props} />;
 }
 function Content({ project, root, selection, onSelection, disabled }: Props) {
-  const [choice, setChoice] = useState<{ id: string; layer?: Layer }>();
-  const [untrackedOpen, setUntrackedOpen] = useState(false);
-  const [error, setError] = useState("");
-  const reading = useRef(false);
+  const [choice, setChoice] = viewState<{ id: string; layer?: Layer }>();
+  const [untrackedOpen, setUntrackedOpen] = viewState(false);
+  const [error, setError] = viewState("");
+  const reading = viewRef(false);
   const file =
     root.files.find((item) => item.id === choice?.id) ??
     root.files.find((item) => item.xy !== "??");
@@ -34,7 +34,7 @@ function Content({ project, root, selection, onSelection, disabled }: Props) {
     layers.includes(choice.layer)
       ? choice.layer
       : layers[0];
-  useEffect(() => {
+  observe(() => {
     const visible = new Set(root.files.map((file) => file.id));
     const retained = Object.entries(selection).filter(([id]) =>
       visible.has(id),

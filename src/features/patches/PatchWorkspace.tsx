@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { observe, afterLayout, viewRef, viewState } from "@ui/bindings";
 import {
   Download,
   Eye,
@@ -10,7 +10,7 @@ import {
   Upload,
   X,
   ChevronDown,
-} from "lucide-react";
+} from "@ui/icons";
 import { errorText, type Project, type Snapshot } from "../../ipc/repository";
 import {
   patches,
@@ -47,34 +47,34 @@ export function PatchWorkspace({
   project: Project;
   refresh: () => Promise<void>;
 }) {
-  const [repoId, setRepoId] = useState(project.roots[0]?.repoId ?? "");
+  const [repoId, setRepoId] = viewState(project.roots[0]?.repoId ?? "");
   const root =
     project.roots.find((r) => r.repoId === repoId) ?? project.roots[0];
-  const [entries, setEntries] = useState<PatchEntry[]>([]);
-  const [id, setId] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [patch, setPatch] = useState("");
-  const [saved, setSaved] = useState("");
-  const [source, setSource] = useState<PatchSource>("workingTree");
-  const [reverse, setReverse] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
-  const [checked, setChecked] = useState<{
+  const [entries, setEntries] = viewState<PatchEntry[]>([]);
+  const [id, setId] = viewState<string | null>(null);
+  const [name, setName] = viewState("");
+  const [patch, setPatch] = viewState("");
+  const [saved, setSaved] = viewState("");
+  const [source, setSource] = viewState<PatchSource>("workingTree");
+  const [reverse, setReverse] = viewState(false);
+  const [showPreview, setShowPreview] = viewState(false);
+  const [checked, setChecked] = viewState<{
     scope: string;
     patch: string;
     reverse: boolean;
     preview: PatchPreview;
   } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const flight = useRef(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const input = useRef<HTMLInputElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = viewState(false);
+  const flight = viewRef(false);
+  const [error, setError] = viewState("");
+  const [notice, setNotice] = viewState("");
+  const [confirmation, setConfirmation] = viewState<Confirmation | null>(null);
+  const input = viewRef<HTMLInputElement>(null);
+  const dialog = viewRef<HTMLDialogElement>(null);
   const scope = root
     ? JSON.stringify([root.repoId, root.generation, root.head, root.branch])
     : "";
-  const current = useRef(scope);
+  const current = viewRef(scope);
   current.current = scope;
   const dirty = JSON.stringify([name, patch]) !== saved && !!(name || patch);
   const preview =
@@ -83,7 +83,7 @@ export function PatchWorkspace({
     checked.reverse === reverse
       ? checked.preview
       : null;
-  useEffect(() => {
+  observe(() => {
     let live = true;
     if (!root) return;
     void patches
@@ -98,7 +98,7 @@ export function PatchWorkspace({
       live = false;
     };
   }, [root?.repoId]);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (confirmation) dialog.current?.showModal();
     else dialog.current?.close();
   }, [confirmation]);
@@ -237,11 +237,7 @@ export function PatchWorkspace({
       className="patch-workspace"
       aria-label="Patch"
       onKeyDown={(e) => {
-        if (
-          (e.ctrlKey || e.metaKey) &&
-          !e.altKey &&
-          shortcutKey(e.nativeEvent) === "s"
-        ) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && shortcutKey(e) === "s") {
           e.preventDefault();
           if (!busy) void save();
         }
@@ -562,11 +558,11 @@ function RepositoryPicker({
   select: (id: string) => void;
   disabled: boolean;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null),
-    panel = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const trigger = viewRef<HTMLButtonElement>(null),
+    panel = viewRef<HTMLDivElement>(null);
+  const [open, setOpen] = viewState(false);
   useAttachedDropdown(open, trigger, panel, "left");
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (!open) return;
     panel.current?.showPopover?.();
     panel.current
@@ -613,8 +609,7 @@ function RepositoryPicker({
           aria-label="Patch repositories"
           className="patch-repository-menu attached-dropdown"
           onToggle={(e) => {
-            if ((e.nativeEvent as ToggleEvent).newState === "closed")
-              setOpen(false);
+            if (e.newState === "closed") setOpen(false);
           }}
           onKeyDown={(e) => {
             if (e.key === "Escape") {

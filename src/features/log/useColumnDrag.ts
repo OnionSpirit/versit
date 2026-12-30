@@ -1,5 +1,9 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import {
+  observe,
+  afterLayout,
+  viewRef,
+  type PointerEvent as ViewPointerEvent,
+} from "@ui/bindings";
 import type { LogColumn } from "./LogView";
 
 type Drag = {
@@ -20,10 +24,10 @@ export function useColumnDrag(
   names: readonly LogColumn[],
   reorder: (source: LogColumn, target: LogColumn) => void,
 ) {
-  const drag = useRef<Drag | null>(null);
-  const latest = useRef({ names, reorder });
-  const animations = useRef(new Map<HTMLElement, Animation>());
-  useLayoutEffect(() => {
+  const drag = viewRef<Drag | null>(null);
+  const latest = viewRef({ names, reorder });
+  const animations = viewRef(new Map<HTMLElement, Animation>());
+  afterLayout(() => {
     latest.current = { names, reorder };
     const current = drag.current;
     if (!current?.moved) return;
@@ -74,7 +78,7 @@ export function useColumnDrag(
     if (current.heading.hasPointerCapture?.(current.pointer))
       current.heading.releasePointerCapture?.(current.pointer);
   }
-  useEffect(
+  observe(
     () => () => {
       finish(false);
       for (const animation of animations.current.values()) animation.cancel();
@@ -83,7 +87,7 @@ export function useColumnDrag(
     [],
   );
 
-  function start(name: LogColumn, event: ReactPointerEvent<HTMLSpanElement>) {
+  function start(name: LogColumn, event: ViewPointerEvent<HTMLSpanElement>) {
     if (
       names.length < 2 ||
       event.button !== 0 ||
@@ -207,7 +211,7 @@ export function useColumnDrag(
       if (endEvent.pointerId === current.pointer) finish();
     }
     drag.current = current;
-    // Capture on the heading: React may move the source DOM node during reorder.
+    // Capture on the heading: the list may move the source DOM node during reorder.
     heading.setPointerCapture?.(event.pointerId);
     document.addEventListener("pointermove", move, { passive: false });
     document.addEventListener("pointerup", end);
@@ -218,7 +222,7 @@ export function useColumnDrag(
 
   return (name: LogColumn) => ({
     "data-column-name": name,
-    onPointerDown: (event: ReactPointerEvent<HTMLSpanElement>) =>
+    onPointerDown: (event: ViewPointerEvent<HTMLSpanElement>) =>
       start(name, event),
   });
 }

@@ -1,12 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  act,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, act } from "@ui-test";
 import { ChangesPreview, Workspace } from "./Workspace";
 import { repositories, type Snapshot, type Patch } from "../ipc/repository";
 afterEach(() => {

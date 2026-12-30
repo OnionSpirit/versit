@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { viewState, observe, viewRef, type View } from "@ui/bindings";
 import {
   ArrowRight,
   GitMerge,
@@ -6,7 +6,7 @@ import {
   ListOrdered,
   RefreshCw,
   X,
-} from "lucide-react";
+} from "@ui/icons";
 import { history, type Branch } from "../../ipc/history";
 import { type Snapshot, errorText } from "../../ipc/repository";
 import {
@@ -44,7 +44,7 @@ type Props = {
   refresh: () => Promise<void>;
   onBusy?: (busy: boolean) => void;
   resolve?: (fileId: string) => void;
-  selector?: ReactNode;
+  selector?: View;
 };
 export function Integration(props: Props) {
   const { root, kind } = props;
@@ -76,24 +76,24 @@ function ChooseBranches({
 }: Props) {
   const rebase = kind === "rebase";
   const title = rebase ? "Rebase" : "Merge";
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [local, setLocal] = useState("");
-  const [target, setTarget] = useState(initialTarget ?? "");
-  const [interactive, setInteractive] = useState(false);
-  const [preview, setPreview] = useState<ReplayPreview>();
-  const [steps, setSteps] = useState<ReplayStep[]>([]);
-  const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [revision, setRevision] = useState(0);
+  const [branches, setBranches] = viewState<Branch[]>([]);
+  const [local, setLocal] = viewState("");
+  const [target, setTarget] = viewState(initialTarget ?? "");
+  const [interactive, setInteractive] = viewState(false);
+  const [preview, setPreview] = viewState<ReplayPreview>();
+  const [steps, setSteps] = viewState<ReplayStep[]>([]);
+  const [error, setError] = viewState("");
+  const [pending, setPending] = viewState(false);
+  const [loading, setLoading] = viewState(true);
+  const [revision, setRevision] = viewState(0);
   const op = useOperation(root.repoId);
   const busy = pending || !!op?.running;
-  const flight = useRef(false);
-  useEffect(() => {
+  const flight = viewRef(false);
+  observe(() => {
     onBusy?.(busy);
     return () => onBusy?.(false);
   }, [busy, onBusy]);
-  useEffect(() => {
+  observe(() => {
     let live = true;
     setLoading(true);
     void history
@@ -161,8 +161,8 @@ function ChooseBranches({
   }
   // Menu actions already provide both refs. Only the read-only preview runs
   // automatically, once per snapshot. Apply uses the same token as the workspace.
-  const inspected = useRef(false);
-  useEffect(() => {
+  const inspected = viewRef(false);
+  observe(() => {
     if (!quickClose || inspected.current || busy || loading || !clean || !valid)
       return;
     inspected.current = true;
@@ -471,9 +471,9 @@ export function IntegrationDialog({
   close,
   ...props
 }: Props & { close: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  const ref = viewRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = viewState(false);
+  observe(() => {
     ref.current?.showModal();
   }, []);
   return (

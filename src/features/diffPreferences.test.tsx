@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@ui-test";
 import { readDiffDisplay, useDiffDisplay } from "./diffPreferences";
 import { FullDiffButton } from "./FullDiffButton";
 beforeEach(() => {

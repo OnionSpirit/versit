@@ -1,5 +1,5 @@
 import { Tooltip } from "../shared/Tooltip";
-import { Moon, Sun, Monitor } from "lucide-react";
+import { Moon, Sun, Monitor } from "@ui/icons";
 import { modes, type Mode } from "./theme";
 
 const options = {

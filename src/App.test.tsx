@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  render,
-  fireEvent,
-  screen,
-  act,
-} from "@testing-library/react";
+import { cleanup, render, fireEvent, screen, act } from "@ui-test";
 import { App } from "./App";
 import { WindowControls } from "./WindowControls";
 import { key } from "./theme/theme";

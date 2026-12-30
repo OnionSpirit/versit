@@ -1,4 +1,4 @@
-import { Columns3, Eye, EyeOff } from "lucide-react";
+import { Columns3, Eye, EyeOff } from "@ui/icons";
 import { LogVisibilityMenu } from "./LogVisibilityMenu";
 import "./log-view.css";
 

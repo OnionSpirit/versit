@@ -1,13 +1,13 @@
-import { useRef, useLayoutEffect, useState } from "react";
+import { viewRef, afterLayout, viewState } from "@ui/bindings";
 
-// A mounted tile owns its temporary React state. Only closing removes it.
+// A mounted tile owns its local state. Only closing removes it.
 export function useTiles<K extends string>() {
-  const [state, setState] = useState<{ mounted: K[]; active: K | null }>({
+  const [state, setState] = viewState<{ mounted: K[]; active: K | null }>({
     mounted: [],
     active: null,
   });
-  const trigger = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
+  const trigger = viewRef<HTMLElement | null>(null);
+  afterLayout(() => {
     // A refresh may have temporarily disabled the source before showModal.
     if (!state.active && trigger.current) {
       if (

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { external } from "@ui/bindings";
 import { history, type Branch } from "../../ipc/history";
 import { repositories, errorText, type Snapshot } from "../../ipc/repository";
 import { sync, type Remote } from "../../ipc/sync";
@@ -45,7 +45,7 @@ function publish(repoId: string, value?: Operation) {
 }
 export const operationFor = (repoId: string) => operations.get(repoId);
 export function useOperation(repoId: string) {
-  return useSyncExternalStore(subscribe, () => operationFor(repoId));
+  return external(subscribe, () => operationFor(repoId));
 }
 export function dismissOperation(repoId: string) {
   const op = operationFor(repoId);

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { external } from "@ui/bindings";
 import { commits, type Preview, type Selection } from "../../ipc/commit";
 import { history } from "../../ipc/history";
 import {
@@ -83,7 +83,7 @@ export function batchFor(id: string) {
   return reports.get(id);
 }
 export function useBatch(id: string) {
-  return useSyncExternalStore(subscribe, () => batchFor(id));
+  return external(subscribe, () => batchFor(id));
 }
 function publish(id: string, report?: Report) {
   if (report) reports.set(id, report);

@@ -2,6 +2,14 @@
 
 ## Quick start · [Русский](README.ru.md)
 
+Run the `leptos` branch from the project root.
+
+```sh
+cargo run --locked --release
+```
+
+For a fresh checkout, [clone and build the branch](#build-and-run-from-source). The downloads below contain the earlier `wasm-desktop` preview.
+
 **[Download Versit Desktop v0.1.0-wasm.1](https://github.com/OnionSpirit/versit/releases/tag/v0.1.0-wasm.1)** · Preview
 
 Pick your system and extract the archive. **Each download contains one executable.** The interface is built in. You can run it without Node.js, npm, pnpm, Rust or a local server.
@@ -16,7 +24,7 @@ On Windows, the [preview](#windows-x64-preview) supports browsing repositories, 
 
 ## Build and run from source
 
-Install Git, [rustup](https://rustup.rs/) and the platform build tools for [Linux](#linux-development-and-verification), [Windows](#windows-x64-preview) or [macOS](#macos-experimental). From the root of the `wasm-desktop` checkout or the extracted release source, run
+Install Git, [rustup](https://rustup.rs/) and the platform build tools for [Linux](#linux-development-and-verification), [Windows](#windows-x64-preview) or [macOS](#macos-experimental). From the root of the `leptos` checkout, run
 
 ```sh
 cargo run --locked --release
@@ -25,18 +33,18 @@ cargo run --locked --release
 To start with a fresh checkout, paste this into a terminal or PowerShell.
 
 ```sh
-git clone --branch v0.1.0-wasm.1 --depth 1 https://github.com/OnionSpirit/versit.git versit-wasm
-cd versit-wasm
+git clone --branch leptos --depth 1 https://github.com/OnionSpirit/versit.git versit-leptos
+cd versit-leptos
 cargo run --locked --release
 ```
 
 To build without launching, run `cargo build --locked --release`. Open `target/release/versit.exe` on Windows or `target/release/versit` on Linux and macOS. You can move the executable on its own.
 
-The Tauri shell embeds the [interface](docs/adr/011-embedded-wasm.md) from `embedded-ui/`. React handles the workspace, Rust and Leptos render diffs through WebAssembly, and the editor loads on demand. Only [rebuilding the interface](#updating-the-embedded-interface) requires frontend tools.
+The Tauri shell embeds the [interface](docs/adr/012-leptos.md) from `embedded-ui/`. Leptos and Rust/WASM render every window. TypeScript connects controls to application commands. CodeMirror loads on demand. Only [rebuilding the interface](#updating-the-embedded-interface) requires frontend tools.
 
 ## About Versit
 
-Versit is a desktop Git client for Linux with a [Windows x64 preview](#windows-x64-preview) built with Rust, Tokio, Tauri 2 and React. It supports working-copy changes, history, partial commits and Amend, branches, small file edits, stash, merge, rebase, cherry-pick, conflict resolution, text patches and remote synchronization. The [UI roadmap](VERSIT_UI_ROADMAP.md) is in progress. Its unchecked requirements describe planned work. Shared UI rules are recorded in the [design system](docs/ui-design-system.md).
+Versit is a desktop Git client for Linux with a [Windows x64 preview](#windows-x64-preview) built with Rust, Tokio, Tauri 2 and Leptos. It supports working-copy changes, history, partial commits and Amend, branches, small file edits, stash, merge, rebase, cherry-pick, conflict resolution, text patches and remote synchronization. The [UI roadmap](VERSIT_UI_ROADMAP.md) is in progress. Its unchecked requirements describe planned work. Shared UI rules are recorded in the [design system](docs/ui-design-system.md).
 
 ## Projects and navigation
 
@@ -98,7 +106,7 @@ Turn on **Interactive** before previewing a rebase to reorder commits by draggin
 
 In either Git Log, select commits from one repository and press **Cherry Pick** beside View diff. Confirm the local target branch. Versit applies the selection oldest first. Pick a merge commit separately and select its mainline parent.
 
-In **Branches** and the common **Git Log**, **Revert** creates a new commit on the current branch that undoes a single selected commit. For a merge commit, select the mainline parent. Start with a clean working copy.
+In **Branches** and the common **Git Log**, **Reset** runs `git revert` and creates a new commit on the current branch that undoes a single selected commit. For a merge commit, select the mainline parent. Start with a clean working copy.
 
 **Drop** removes one or more selected commits from the current branch’s history. Review the selection before confirming. Later commits may get new IDs. The range must be linear, contain at most 500 commits and exclude the root and merge commits. Git temporarily stashes unstaged edits to tracked files and restores them after rebasing. Save staged changes and untracked files first. If restoration conflicts, the backup remains in Stash.
 

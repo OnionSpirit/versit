@@ -58,3 +58,24 @@ it("connects a shared parent once while retaining each merge edge", () => {
   ]);
   expect(rows[3].after).toEqual([]);
 });
+
+it("reserves an introduced independent tip in the previous row's bottom", () => {
+  const rows = graph([
+    commit("first", []),
+    commit("independent", ["base"]),
+    commit("base", []),
+  ]);
+  expect(rows[0].after).toEqual(["independent"]);
+  expect(rows[1].before).toEqual(rows[0].after);
+  expect(rows[1].introduced).toBe(true);
+  expect(rows[1].edges).toEqual([{ from: 0, to: 0 }]);
+});
+
+it("recomputes a changed parent list even when the caller reuses the commit array", () => {
+  const commits = [commit("tip", ["base"]), commit("base", [])];
+  const initial = graph(commits);
+  commits[0].parents[0] = "different-parent";
+  const changed = graph(commits);
+  expect(initial[0].after).toEqual(["base"]);
+  expect(changed[0].after).toEqual(["different-parent", "base"]);
+});

@@ -1,12 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@ui-test";
 import { ConflictTabs } from "./ConflictTabs";
 import * as windows from "../../ipc/windows";
 import type { Project, Snapshot } from "../../ipc/repository";

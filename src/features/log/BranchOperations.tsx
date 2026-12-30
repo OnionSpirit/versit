@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import type * as UI from "@ui/bindings";
+import { uniqueId, afterLayout, viewRef, viewState } from "@ui/bindings";
 import {
   ArrowRightLeft,
   ChevronDown,
@@ -7,7 +8,7 @@ import {
   GitMerge,
   GitPullRequestArrow,
   Plus,
-} from "lucide-react";
+} from "@ui/icons";
 import { shortcutKey } from "../../shared/shortcut";
 import { BranchLabel } from "../../shared/BranchLabel";
 import { useAttachedDropdown } from "../../shared/useAttachedDropdown";
@@ -42,11 +43,11 @@ export function BranchOperations({
   integrate: (kind: IntegrationKind) => void;
   copy: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLButtonElement | null>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const id = useId();
-  const [direction, setDirection] = useState<"up" | "down">();
+  const ref = viewRef<HTMLDivElement>(null);
+  const opener = viewRef<HTMLButtonElement | null>(null);
+  const panel = viewRef<HTMLDivElement>(null);
+  const id = uniqueId();
+  const [direction, setDirection] = viewState<"up" | "down">();
   const open = !!direction;
   const unavailable = locked || !!branch.readOnly;
   const items = [
@@ -105,7 +106,7 @@ export function BranchOperations({
         [],
     );
   }
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (!open) return;
     const node = panel.current!;
     node.showPopover?.();
@@ -133,9 +134,9 @@ export function BranchOperations({
     "aria-haspopup": "menu" as const,
     "aria-expanded": open,
     "aria-controls": open ? id : undefined,
-    onClick: (e: React.MouseEvent<HTMLButtonElement>) =>
+    onClick: (e: UI.MouseEvent<HTMLButtonElement>) =>
       open ? close(true) : show(e.currentTarget),
-    onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    onKeyDown: (e: UI.KeyboardEvent<HTMLButtonElement>) => {
       if (e.key === "ArrowDown" || e.key === "ArrowRight") {
         e.preventDefault();
         e.stopPropagation();
@@ -162,7 +163,7 @@ export function BranchOperations({
         if (
           (event.ctrlKey || event.metaKey) &&
           !event.altKey &&
-          shortcutKey(event.nativeEvent)?.toLowerCase() === "c"
+          shortcutKey(event)?.toLowerCase() === "c"
         ) {
           event.preventDefault();
           copy();
@@ -249,8 +250,12 @@ export function BranchOperations({
           onBlur={(e) => {
             if (
               e.relatedTarget &&
-              !e.currentTarget.contains(e.relatedTarget) &&
-              !ref.current?.contains(e.relatedTarget)
+              !e.currentTarget.contains(
+                e.relatedTarget instanceof Node ? e.relatedTarget : null,
+              ) &&
+              !ref.current?.contains(
+                e.relatedTarget instanceof Node ? e.relatedTarget : null,
+              )
             )
               close();
           }}

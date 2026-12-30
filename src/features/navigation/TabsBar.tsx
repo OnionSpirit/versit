@@ -1,13 +1,14 @@
+import type * as UI from "@ui/bindings";
 import { RepositoryLabel } from "../../shared/ScrollingLabel";
 import { FooterTabShape } from "./FooterTabShape";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { observe, afterLayout, viewRef, viewState } from "@ui/bindings";
 import {
   ArrowLeftToLine,
   Check,
   ExternalLink,
   PanelsTopLeft,
   X,
-} from "lucide-react";
+} from "@ui/icons";
 import { isRepositoryTab } from "../../repositoryView";
 import { tabDock, undocked } from "./tabDock";
 import type { Tab } from "../../tabs";
@@ -17,7 +18,7 @@ import "../../shared/menu.css";
 import "./tabs-bar.css";
 
 type Props = {
-  leading?: React.ReactNode;
+  leading?: UI.View;
   tabs: Tab[];
   active: string;
   detached: string[];
@@ -45,25 +46,25 @@ export function TabsBar({
   onDetach,
   onReorder,
 }: Props) {
-  const [dock, setDock] = useState(undocked);
-  const [idleEnd, setIdleEnd] = useState<number | null>(null);
+  const [dock, setDock] = viewState(undocked);
+  const [idleEnd, setIdleEnd] = viewState<number | null>(null);
   const attached = tabs.filter((tab) => !detached.includes(tab.id));
   const selected = attached.findIndex((tab) => tab.id === active);
   const away = tabs.filter((tab) => detached.includes(tab.id));
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [visible, setVisible] = useState<string[]>([]);
-  const [scrolled, setScrolled] = useState(false);
-  const [overflow, setOverflow] = useState(false);
-  const [sliding, setSliding] = useState<string | null>(null);
-  const [offset, setOffset] = useState(0);
-  const scroll = useRef<HTMLDivElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = viewState(false);
+  const [visible, setVisible] = viewState<string[]>([]);
+  const [scrolled, setScrolled] = viewState(false);
+  const [overflow, setOverflow] = viewState(false);
+  const [sliding, setSliding] = viewState<string | null>(null);
+  const [offset, setOffset] = viewState(0);
+  const scroll = viewRef<HTMLDivElement>(null);
+  const menu = viewRef<HTMLDivElement>(null);
+  const trigger = viewRef<HTMLButtonElement>(null);
   useAttachedDropdown(menuOpen && overflow, trigger, menu, "right", "up");
   function containsMenuTarget(node: Node) {
     return menu.current?.contains(node) || trigger.current?.contains(node);
   }
-  const drag = useRef<{
+  const drag = viewRef<{
     id: string;
     pointer: number;
     x: number;
@@ -71,14 +72,14 @@ export function TabsBar({
     left: number;
     moved: boolean;
   } | null>(null);
-  const suppressClick = useRef(false);
-  const menuDrag = useRef<{
+  const suppressClick = viewRef(false);
+  const menuDrag = viewRef<{
     id: string;
     pointer: number;
     y: number;
     moved: boolean;
   } | null>(null);
-  const slots = useRef(new Map<string, number>());
+  const slots = viewRef(new Map<string, number>());
   const tabKey = tabs.map((tab) => tab.id).join("|");
   function measureDock() {
     const bar = scroll.current?.parentElement;
@@ -96,7 +97,7 @@ export function TabsBar({
       prev.left === next.left && prev.right === next.right ? prev : next,
     );
   }
-  useLayoutEffect(() => {
+  afterLayout(() => {
     measureDock();
     const viewport = scroll.current;
     if (!viewport?.getAnimations) return;
@@ -146,7 +147,7 @@ export function TabsBar({
     setOverflow(overflowing);
     if (!overflowing) setMenuOpen(false);
   }
-  useLayoutEffect(() => {
+  afterLayout(() => {
     measure();
     const observer =
       typeof ResizeObserver === "undefined"
@@ -164,7 +165,7 @@ export function TabsBar({
       window.removeEventListener("resize", measure);
     };
   }, [tabKey, detached.join("|")]);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const target = Array.from(
       scroll.current?.querySelectorAll<HTMLElement>(".project-tab") ?? [],
     ).find((node) => node.dataset.tabId === active);
@@ -172,7 +173,7 @@ export function TabsBar({
       target?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     measure();
   }, [active, tabKey, sliding]);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const current = drag.current,
       viewport = scroll.current;
     if (!current?.moved || !viewport) return;
@@ -209,7 +210,7 @@ export function TabsBar({
       slideOffset(node, viewport, current.left + current.latestX - current.x),
     );
   }, [tabKey]);
-  useEffect(() => {
+  observe(() => {
     const viewport = scroll.current;
     function wheel(event: WheelEvent) {
       if (
@@ -228,7 +229,7 @@ export function TabsBar({
     viewport?.addEventListener("wheel", wheel, { passive: false });
     return () => viewport?.removeEventListener("wheel", wheel);
   }, []);
-  useEffect(() => {
+  observe(() => {
     if (!menuOpen) return;
     menu.current
       ?.querySelector<HTMLButtonElement>("button:not([data-scroll-jump])")
@@ -261,7 +262,7 @@ export function TabsBar({
     ids.splice(newIndex, 0, source);
     onReorder(ids);
   }
-  function finishDrag(event: React.PointerEvent) {
+  function finishDrag(event: UI.PointerEvent) {
     const current = drag.current;
     if (!current || event.pointerId !== current.pointer) return;
     suppressClick.current = current.moved;
@@ -282,7 +283,7 @@ export function TabsBar({
     );
     return clamped - (tab.left - offset);
   }
-  function slide(event: React.PointerEvent<HTMLDivElement>) {
+  function slide(event: UI.PointerEvent<HTMLDivElement>) {
     const current = drag.current,
       viewport = scroll.current;
     if (!current || !viewport || event.pointerId !== current.pointer) return;
@@ -319,7 +320,7 @@ export function TabsBar({
     setOffset(slideOffset(self, viewport, current.left + delta));
     measure();
   }
-  function slideMenu(event: React.PointerEvent<HTMLDivElement>) {
+  function slideMenu(event: UI.PointerEvent<HTMLDivElement>) {
     const from = menuDrag.current;
     if (
       !from ||
@@ -350,7 +351,7 @@ export function TabsBar({
   }
   function slideProps(tab: Tab) {
     return {
-      onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => {
+      onPointerDown: (event: UI.PointerEvent<HTMLDivElement>) => {
         suppressClick.current = false;
         const button = (event.target as Element).closest("button.activate-tab");
         if (busy || event.button !== 0 || !button) return;

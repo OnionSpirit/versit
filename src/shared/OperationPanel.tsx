@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import { afterLayout, viewRef, type View } from "@ui/bindings";
+import type { LucideIcon } from "@ui/icons";
 import { repositoryName } from "../repositoryView";
 import "./overlay.css";
 import "./operation-panel.css";
@@ -18,11 +18,11 @@ export function OperationPanel({
   heading: { icon: LucideIcon; label: string; path: string };
   className: string;
   visible: boolean;
-  children: ReactNode;
-  tools?: ReactNode;
+  children: View;
+  tools?: View;
 }) {
-  const ref = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
+  const ref = viewRef<HTMLHeadingElement>(null);
+  afterLayout(() => {
     if (visible && !document.querySelector("dialog[open]"))
       ref.current?.focus({ preventScroll: true });
   }, [visible]);

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { viewState } from "@ui/bindings";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@ui-test";
 import { Changelists, type Selection } from "./Changelists";
 import { storageKey } from "./model";
 const root = {
@@ -28,8 +28,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 function Harness() {
-  const [selected, setSelected] = useState<Record<string, Selection>>({});
-  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = viewState<Record<string, Selection>>({});
+  const [open, setOpen] = viewState(false);
   return (
     <Changelists
       root={root}

@@ -3,13 +3,13 @@ import { BranchList, useBranchActions } from "./BranchActions";
 import { ErrorNotice } from "../../shared/ErrorNotice";
 import { Tooltip } from "../../shared/Tooltip";
 import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+  observe,
+  uniqueId,
+  afterLayout,
+  viewRef,
+  viewState,
+  type View,
+} from "@ui/bindings";
 import { useAttachedDropdown } from "../../shared/useAttachedDropdown";
 import {
   ArrowUpRight,
@@ -19,7 +19,7 @@ import {
   X,
   EyeOff,
   Eye,
-} from "lucide-react";
+} from "@ui/icons";
 import { history, type Branch } from "../../ipc/history";
 import {
   repositories,
@@ -54,17 +54,17 @@ export function BranchMenu({
     restoreDetached: string[],
   ) => Promise<void>;
 }) {
-  const [repoSearch, setRepoSearch] = useState("");
-  const [untrackedExpanded, setUntrackedExpanded] = useState(false);
-  const untrackedContents = useId();
-  useEffect(() => {
+  const [repoSearch, setRepoSearch] = viewState("");
+  const [untrackedExpanded, setUntrackedExpanded] = viewState(false);
+  const untrackedContents = uniqueId();
+  observe(() => {
     setUntrackedExpanded(!!repoSearch.trim());
   }, [repoSearch]);
-  const [stopped, setStopped] = useState<
+  const [stopped, setStopped] = viewState<
     Record<string, { repoId: string; path: string; isRoot: boolean }>
   >({});
-  const [selected, setSelected] = useState(() => new Set<string>());
-  const selectionAnchor = useRef<string | null>(null);
+  const [selected, setSelected] = viewState(() => new Set<string>());
+  const selectionAnchor = viewRef<string | null>(null);
   const trackingEnabled = !!project.repositories && !!onTracking;
   async function trackRepository(
     entry: { repoId: string; path: string; isRoot: boolean },
@@ -133,9 +133,9 @@ export function BranchMenu({
       (entry) => !entry.tracked && !stopped[entry.repoId] && matchesRepo(entry),
     )
     .sort(compareRepositories);
-  const [open, setOpen] = useState(false);
-  const previousMetadata = useRef(project.repositories);
-  useEffect(() => {
+  const [open, setOpen] = viewState(false);
+  const previousMetadata = viewRef(project.repositories);
+  observe(() => {
     const previous = previousMetadata.current;
     previousMetadata.current = project.repositories;
     if (!open || !trackingEnabled || !previous || !project.repositories) return;
@@ -157,20 +157,20 @@ export function BranchMenu({
       return changed ? next : entries;
     });
   }, [open, project.repositories, trackingEnabled]);
-  const [branches, setBranches] = useState<Record<string, Branch[]>>({});
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const submenu = useRef<ActiveMenu | null>(null);
-  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [branches, setBranches] = viewState<Record<string, Branch[]>>({});
+  const [loading, setLoading] = viewState(false);
+  const [loadError, setLoadError] = viewState("");
+  const dialog = viewRef<HTMLDialogElement>(null);
+  const trigger = viewRef<HTMLButtonElement>(null);
+  const submenu = viewRef<ActiveMenu | null>(null);
+  const [refreshVersion, setRefreshVersion] = viewState(0);
   const fingerprint = JSON.stringify([
     refreshVersion,
     project.repoId,
     project.branchRevision,
     project.roots.map((root) => [root.repoId, root.head, root.branch]),
   ]);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (!open) return;
     if (dialog.current?.show) dialog.current.show();
     else dialog.current?.showModal();
@@ -190,7 +190,7 @@ export function BranchMenu({
     focusMenu: () => trigger.current?.focus(),
   });
   const { busy, flight } = actions;
-  useEffect(() => {
+  observe(() => {
     if (!open) return;
     function outside(event: PointerEvent) {
       if (
@@ -244,7 +244,7 @@ export function BranchMenu({
       document.removeEventListener("keydown", escape);
     };
   }, [open]);
-  useEffect(() => {
+  observe(() => {
     if (!open) return;
     let live = true;
     setLoading(true);
@@ -385,7 +385,7 @@ export function BranchMenu({
             !(event.target as Element).closest(
               "input,textarea,select,[contenteditable=true]",
             ) &&
-            shortcutKey(event.nativeEvent)?.toLowerCase() === "a"
+            shortcutKey(event)?.toLowerCase() === "a"
           ) {
             event.preventDefault();
             event.stopPropagation();
@@ -588,12 +588,8 @@ export function BranchMenu({
   );
 }
 
-function BranchFilter({
-  children,
-}: {
-  children: (query: string) => ReactNode;
-}) {
-  const [query, setQuery] = useState("");
+function BranchFilter({ children }: { children: (query: string) => View }) {
+  const [query, setQuery] = viewState("");
   return (
     <>
       <div className="branch-menu-search">

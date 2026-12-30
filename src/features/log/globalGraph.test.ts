@@ -318,3 +318,46 @@ it("stops as soon as the first tied stream exhausts a partial page", () => {
   expect(result.rows.map((row) => row.repoId)).toEqual(["c", "a"]);
   expect(result.more).toEqual(["a"]);
 });
+
+it("keeps commit object identity without passing display data into the lane engine", () => {
+  const original = commit("tip", 30, ["base"]);
+  original.subject = "A message with <script> and Unicode 🦀";
+  original.refs = ["refs/heads/feature/one"];
+  const inputs = [
+    { repoId: "repo", commits: [original, commit("base", 20)], hasMore: false },
+  ];
+  const result = globalGraph(inputs);
+  expect(result.rows[0].commit).toBe(original);
+  expect(result.rows[0].key).toBe(JSON.stringify(["repo", "tip"]));
+  expect(result.rows[1].graph.before).toBe(result.rows[0].graph.after);
+});
+
+it("preserves JavaScript code point hashing and UTF-16 palette order for Unicode repository IDs", () => {
+  const ids = ["é", "e", "🦀", "🚀", "\ue000", "\u{10000}", "A", "a"];
+  expect([...repositoryColors(ids)]).toEqual([
+    ["A", "var(--blue)"],
+    ["a", "var(--teal)"],
+    ["e", "var(--green)"],
+    ["é", "var(--yellow)"],
+    ["𐀀", "var(--mauve)"],
+    ["🚀", "var(--red)"],
+    ["🦀", "var(--sky)"],
+    ["\ue000", "var(--lavender)"],
+  ]);
+});
+
+it("keeps returned geometry tied to its original topology after a source array changes", () => {
+  const histories = Array.from({ length: 6 }, (_, index) => ({
+    repoId: String(index),
+    hasMore: false,
+    commits: [commit("tip", 100 - index, ["base"]), commit("base", 10 - index)],
+  }));
+  const initial = globalGraph(histories);
+  histories[0].commits[0].parents[0] = "different-parent";
+  const changed = globalGraph(histories);
+  expect(initial.rows[0].graph.after[0]).toBe(JSON.stringify(["0", "base"]));
+  expect(changed.rows[0].graph.after[0]).toBe(
+    JSON.stringify(["0", "different-parent"]),
+  );
+  expect(changed.rows[0].commit).toBe(histories[0].commits[0]);
+});

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@ui-test";
 import { measureEdges, observeScrollEdges } from "../../shared/scrollEdges";
 import { ChangesTree } from "./ChangesTree";
 import type { ChangeGroup } from "./model";

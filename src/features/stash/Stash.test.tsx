@@ -1,12 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, act, fireEvent, render, screen, waitFor } from "@ui-test";
 import { Stash, GlobalStash } from "./Stash";
 import { stash } from "../../ipc/stash";
 import { dismissOperation } from "../sync/operations";

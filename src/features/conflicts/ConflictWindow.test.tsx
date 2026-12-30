@@ -1,11 +1,6 @@
+import type * as UI from "@ui/bindings";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@ui-test";
 import { ConflictWindow } from "./ConflictWindow";
 import { editor } from "../../ipc/editor";
 import { repositories, type Snapshot } from "../../ipc/repository";
@@ -38,7 +33,7 @@ vi.mock("../editor/Editor", () => ({
     close: () => void;
     workspace: {
       resolver: {
-        sidebar: React.ReactNode;
+        sidebar: UI.View;
         resolved: () => void;
         onBusy?: (busy: boolean) => void;
       };

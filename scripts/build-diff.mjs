@@ -4,6 +4,9 @@ import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 
+import { prepareViews } from "./views.mjs";
+
+prepareViews();
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dir = join(root, "crates", "diff-wasm");
 // Keep absolute developer paths out of the committed module and Vite hashes.

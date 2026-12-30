@@ -1,3 +1,4 @@
+import { patchRead } from "./patchTransport";
 import type { MergeState } from "./merge";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 export type Choice = {
@@ -86,5 +87,5 @@ export const repositories = {
     fileId: string,
     layer: Layer,
     full = false,
-  ) => invoke<Patch>("read_diff", { repoId, generation, fileId, layer, full }),
+  ) => patchRead("read_diff", { repoId, generation, fileId, layer, full }),
 };

@@ -5,8 +5,8 @@ import {
   render as renderView,
   screen,
   waitFor,
-} from "@testing-library/react";
-import type { ReactElement } from "react";
+} from "@ui-test";
+import type { ViewElement } from "@ui/bindings";
 import { GlobalSync } from "./GlobalSync";
 import { history } from "../../ipc/history";
 import { repositories } from "../../ipc/repository";
@@ -53,8 +53,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 let currentView: ReturnType<typeof renderView>;
-let currentElement: ReactElement;
-function render(element: ReactElement) {
+let currentElement: ViewElement;
+function render(element: ViewElement) {
   currentElement = element;
   currentView = renderView(element);
   return currentView;

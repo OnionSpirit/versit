@@ -1,15 +1,15 @@
 import { commitRowHeight } from "../../theme/metrics";
 import {
   Fragment,
-  memo,
-  useLayoutEffect,
-  useRef,
-  useState,
+  reuse,
+  afterLayout,
+  viewRef,
+  viewState,
   type CSSProperties,
   type HTMLAttributes,
-  type ReactNode,
+  type View,
   type RefObject,
-} from "react";
+} from "@ui/bindings";
 import { ScrollingLabel } from "../../shared/ScrollingLabel";
 import type { Commit } from "../../ipc/history";
 import type { LogColumn } from "./LogView";
@@ -35,18 +35,18 @@ export function LogColumns({
   lanes: number;
   columns: ColumnPreference;
   list: RefObject<HTMLDivElement | null>;
-  footer?: ReactNode;
+  footer?: View;
 }) {
-  const box = useRef<HTMLDivElement>(null);
+  const box = viewRef<HTMLDivElement>(null);
   const { visible: names, preference } = columns;
-  const [{ width, inset, gutter, titles }, setBounds] = useState({
+  const [{ width, inset, gutter, titles }, setBounds] = viewState({
     width: 0,
     inset: 0,
     gutter: 0,
     titles: new Map<LogColumn, number>(),
   });
-  const [sizesByView, setSizesByView] = useState(() => preference.current);
-  useLayoutEffect(() => {
+  const [sizesByView, setSizesByView] = viewState(() => preference.current);
+  afterLayout(() => {
     const rows = box.current!;
     const scroller = rows.parentElement!;
     const container = scroller.parentElement!;
@@ -148,9 +148,9 @@ function ColumnHeading({
   update: (values?: number[]) => void;
 }) {
   const propsFor = useColumnDrag(names, reorder);
-  const heading = useRef<HTMLDivElement>(null);
-  const pendingFocus = useRef<LogColumn | null>(null);
-  useLayoutEffect(() => {
+  const heading = viewRef<HTMLDivElement>(null);
+  const pendingFocus = viewRef<LogColumn | null>(null);
+  afterLayout(() => {
     if (!pendingFocus.current) return;
     const label =
       heading.current?.querySelectorAll<HTMLElement>(".log-column-name")[
@@ -160,7 +160,7 @@ function ColumnHeading({
     label?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     pendingFocus.current = null;
   }, [names]);
-  const drag = useRef<{ pointer: number; x: number; layout: Layout } | null>(
+  const drag = viewRef<{ pointer: number; x: number; layout: Layout } | null>(
     null,
   );
   const { widths, limits } = layout;
@@ -193,7 +193,7 @@ function ColumnHeading({
                 event.altKey ||
                 event.ctrlKey ||
                 event.metaKey ||
-                event.nativeEvent.isComposing
+                event.isComposing
               )
                 return;
               const delta =
@@ -284,7 +284,7 @@ function ColumnHeading({
   );
 }
 
-export const CommitLabels = memo(function CommitLabels({
+export const CommitLabels = reuse(function CommitLabels({
   commit,
   visible,
   showRefs = true,

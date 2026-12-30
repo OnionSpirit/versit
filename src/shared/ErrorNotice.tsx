@@ -1,17 +1,17 @@
-import { CircleAlert, CircleCheck, Loader, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Loader, X } from "@ui/icons";
 import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
+  observe,
+  afterLayout,
+  viewRef,
+  viewState,
+  type View,
+  portal,
+} from "@ui/bindings";
 import "./error-notice.css";
 
 const resultDuration = 6000;
 
-type NoticeProps = { message: ReactNode; onDismiss?: () => void };
+type NoticeProps = { message: View; onDismiss?: () => void };
 
 export function ErrorNotice(props: NoticeProps & { message: string }) {
   return <Notice key={props.message} {...props} kind="error" />;
@@ -43,17 +43,17 @@ function Notice({
   kind,
 }: NoticeProps & { kind: "error" | "progress" | "result" }) {
   const error = kind === "error";
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const remaining = useRef(resultDuration);
-  const dismissCallback = useRef(onDismiss);
+  const [hovered, setHovered] = viewState(false);
+  const [focused, setFocused] = viewState(false);
+  const remaining = viewRef(resultDuration);
+  const dismissCallback = viewRef(onDismiss);
   dismissCallback.current = onDismiss;
-  const ring = useRef<SVGCircleElement>(null);
+  const ring = viewRef<SVGCircleElement>(null);
   const Icon = error ? CircleAlert : kind === "progress" ? Loader : CircleCheck;
-  const marker = useRef<HTMLTemplateElement>(null);
-  const [target, setTarget] = useState<HTMLElement>();
-  const [dismissed, setDismissed] = useState(false);
-  useLayoutEffect(() => {
+  const marker = viewRef<HTMLTemplateElement>(null);
+  const [target, setTarget] = viewState<HTMLElement>();
+  const [dismissed, setDismissed] = viewState(false);
+  afterLayout(() => {
     const node = marker.current;
     if (!node) return;
     if (dismissed) return;
@@ -102,7 +102,7 @@ function Notice({
     };
   }, [dismissed]);
   const paused = hovered || focused || !target;
-  useEffect(() => {
+  observe(() => {
     if (kind !== "result" || dismissed || paused) return;
     const started = performance.now();
     const circle = ring.current;
@@ -137,7 +137,7 @@ function Notice({
       <template ref={marker} />
       {target &&
         !dismissed &&
-        createPortal(
+        portal(
           <div
             role={error ? "alert" : "status"}
             className={error ? "error-island" : "operation-notice"}
@@ -146,7 +146,13 @@ function Notice({
             onPointerLeave={() => setHovered(false)}
             onFocusCapture={() => setFocused(true)}
             onBlurCapture={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget))
+              if (
+                !event.currentTarget.contains(
+                  event.relatedTarget instanceof Node
+                    ? event.relatedTarget
+                    : null,
+                )
+              )
                 setFocused(false);
             }}
           >

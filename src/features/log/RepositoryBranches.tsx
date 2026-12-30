@@ -1,5 +1,5 @@
 import { RepositoryLabel, ScrollingLabel } from "../../shared/ScrollingLabel";
-import { useId, type ReactNode } from "react";
+import { uniqueId, type View } from "@ui/bindings";
 import type { Branch } from "../../ipc/history";
 import type { Snapshot } from "../../ipc/repository";
 import { repositoryName } from "../../repositoryView";
@@ -30,16 +30,16 @@ export function RepositoryBranches({
   included?: boolean;
   viewedBranch?: string;
   choose: () => void;
-  actions?: ReactNode;
-  search?: ReactNode;
+  actions?: View;
+  search?: View;
   disclosure?: { expanded: boolean; toggle: () => void };
   branches: Branch[];
   controller: BranchActions;
   query: string;
   selection: BranchSelection;
-  children?: ReactNode;
+  children?: View;
 }) {
-  const contentsId = useId();
+  const contentsId = uniqueId();
   const name = repositoryName(root.path);
   return (
     <section

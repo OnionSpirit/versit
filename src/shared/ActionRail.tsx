@@ -1,11 +1,11 @@
-import type { ReactNode } from "react";
+import type { View } from "@ui/bindings";
 import "./action-rail.css";
 
 type Props = {
   className: string;
   label: string;
   group?: boolean;
-  children: ReactNode;
+  children: View;
 };
 
 // Nested islands belong to the same navigation landmark.

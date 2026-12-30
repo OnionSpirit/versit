@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef } from "react";
-import { GitFork } from "lucide-react";
+import { afterLayout, viewRef } from "@ui/bindings";
+import { GitFork } from "@ui/icons";
 
 export function AppBrand() {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  const ref = viewRef<HTMLDivElement>(null);
+  afterLayout(() => {
     const brand = ref.current,
       header = brand?.parentElement;
     if (!brand || !header) return;

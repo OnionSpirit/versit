@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { observe, viewRef } from "@ui/bindings";
 import { basicSetup } from "codemirror";
 import { EditorState } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
@@ -15,9 +15,9 @@ export function SourcePreview({
   path: string;
   label: string;
 }) {
-  const host = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView | null>(null);
-  useEffect(() => {
+  const host = viewRef<HTMLDivElement>(null);
+  const view = viewRef<EditorView | null>(null);
+  observe(() => {
     const instance = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -64,7 +64,7 @@ export function SourcePreview({
       className="conflict-source-buffer"
       onKeyDownCapture={(event) => {
         const instance = view.current;
-        const shortcut = physicalShortcut(event.nativeEvent);
+        const shortcut = physicalShortcut(event);
         if (!instance || !shortcut) return;
         event.stopPropagation();
         const scope =

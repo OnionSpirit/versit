@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@ui-test";
 import { operationFor } from "../sync/operations";
 import { OverlayTile } from "../../shared/OverlayTile";
 import { CommitPanel } from "./CommitPanel";
@@ -46,18 +40,19 @@ afterEach(() => {
   forgetState("test");
   vi.restoreAllMocks();
 });
-const view = (
+const panelProps = (
   selection: Parameters<typeof CommitPanel>[0]["selection"] = { one: "all" },
-) => (
-  <CommitPanel
-    root={root}
-    selection={selection}
-    tabId="test"
-    onBusy={() => {}}
-    onSuccess={() => {}}
-    disabled={false}
-    openHistory={() => {}}
-  />
+) => ({
+  root,
+  selection,
+  tabId: "test",
+  onBusy: () => {},
+  onSuccess: () => {},
+  disabled: false,
+  openHistory: () => {},
+});
+const view = (selection?: Parameters<typeof CommitPanel>[0]["selection"]) => (
+  <CommitPanel {...panelProps(selection)} />
 );
 it("restores normal draft around amend and allows message-only amend", async () => {
   render(view({}));
@@ -162,7 +157,7 @@ it("focuses the local message on open and restore without losing its draft", asy
       close={vi.fn()}
       minimize={vi.fn()}
     >
-      <CommitPanel {...view().props} local />
+      <CommitPanel {...panelProps()} local />
     </OverlayTile>
   );
   const { rerender } = render(tile(true));
@@ -194,7 +189,7 @@ it("keeps local drafts private and finishes after the tile closes", async () => 
   );
   const refreshLocal = vi.fn().mockResolvedValue(undefined);
   const panel = render(
-    <CommitPanel {...view().props} local refreshLocal={refreshLocal} />,
+    <CommitPanel {...panelProps()} local refreshLocal={refreshLocal} />,
   );
   fireEvent.change(screen.getByLabelText("Commit message"), {
     target: { value: "local message" },
@@ -224,7 +219,7 @@ it("keeps local drafts private and finishes after the tile closes", async () => 
 });
 
 it("does not restore closed local messages from the tab cache", async () => {
-  const local = <CommitPanel {...view().props} local />;
+  const local = <CommitPanel {...panelProps()} local />;
   const first = render(local);
   fireEvent.change(screen.getByLabelText("Commit message"), {
     target: { value: "only this tile" },
@@ -245,7 +240,7 @@ it("discards a preview that arrives after minimizing the local tile", async () =
       }),
   );
   const content = (disabled: boolean) => (
-    <CommitPanel {...view().props} local disabled={disabled} />
+    <CommitPanel {...panelProps()} local disabled={disabled} />
   );
   const panel = render(content(false));
   fireEvent.change(screen.getByLabelText("Commit message"), {

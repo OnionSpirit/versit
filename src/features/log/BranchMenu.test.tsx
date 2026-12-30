@@ -1,12 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@ui-test";
 import { BranchMenu } from "./BranchMenu";
 import { history, type Branch } from "../../ipc/history";
 import { repositories } from "../../ipc/repository";

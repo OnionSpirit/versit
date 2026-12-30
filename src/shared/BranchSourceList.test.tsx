@@ -1,11 +1,5 @@
 import { vi, afterEach, expect, it } from "vitest";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@ui-test";
 import { BranchSourceList } from "./BranchSourceList";
 import type { Branch } from "../ipc/history";
 afterEach(() => {

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, FolderGit2, FolderOpen, X } from "lucide-react";
+import { observe, afterLayout, viewRef, viewState } from "@ui/bindings";
+import { Check, ChevronDown, FolderGit2, FolderOpen, X } from "@ui/icons";
 import type { Choice } from "../../ipc/repository";
 import { useAttachedDropdown } from "../../shared/useAttachedDropdown";
 import "./navigation.css";
@@ -27,13 +27,13 @@ export function ProjectMenu({
   onOpen,
   closeProject,
 }: Props) {
-  const [open, setOpen] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const focusedItem = useRef<string | null>(null);
+  const [open, setOpen] = viewState(false);
+  const container = viewRef<HTMLDivElement>(null);
+  const trigger = viewRef<HTMLButtonElement>(null);
+  const menu = viewRef<HTMLDivElement>(null);
+  const focusedItem = viewRef<string | null>(null);
   useAttachedDropdown(open, trigger, menu, "left");
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (!open || menu.current?.contains(document.activeElement)) return;
     const entries = Array.from(
       menu.current?.querySelectorAll<HTMLButtonElement>(
@@ -49,7 +49,7 @@ export function ProjectMenu({
     setOpen(false);
     trigger.current?.focus();
   }
-  useEffect(() => {
+  observe(() => {
     if (!open) return;
     function outside(event: PointerEvent) {
       if (!container.current?.contains(event.target as Node)) setOpen(false);

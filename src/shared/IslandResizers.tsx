@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { afterLayout, viewRef, viewState } from "@ui/bindings";
 import "./island-resizers.css";
 
 const axes = {
@@ -70,10 +70,10 @@ function reset(grid: HTMLElement) {
 
 /** Place directly inside a grid of islands. Handles occupy only its gaps. */
 export function IslandResizers() {
-  const marker = useRef<HTMLDivElement>(null);
-  const pointer = useRef({ x: 0, y: 0 });
-  const [boundaries, setBoundaries] = useState<Boundary[]>([]);
-  useLayoutEffect(() => {
+  const marker = viewRef<HTMLDivElement>(null);
+  const pointer = viewRef({ x: 0, y: 0 });
+  const [boundaries, setBoundaries] = viewState<Boundary[]>([]);
+  afterLayout(() => {
     const grid = marker.current?.parentElement;
     if (!grid) return;
     let layout = getComputedStyle(grid).getPropertyValue("--island-layout");

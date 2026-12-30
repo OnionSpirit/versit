@@ -29,7 +29,7 @@ def test_window(profile):
     def graph_time(second):
         # Interleave two real histories around the merge, independent of how
         # quickly this machine creates the fixtures or orders repository IDs.
-        if viewport:
+        if viewport or os.environ.get("VERSIT_FIXED_GRAPH"):
             stamp = f"2026-01-15T12:00:{second:02d}+00:00"
             git_env.update(GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
 
@@ -106,6 +106,17 @@ pending.replace(pending.with_suffix('.path'))
         f'[Desktop Entry]\nType=Application\nName=Versit Test Editor\nExec=/usr/bin/python3 "{editor_probe}" %f\nCategories=TextEditor;\n')
     settings = Path(profile) / "dev.versit.desktop"
     settings.mkdir()
+    if os.environ.get("VERSIT_FIXED_GRAPH"):
+        # In a fresh profile Versit creates opaque IDs from the PID and clock.
+        # Seed the same repository identities for repeatable graph colors.
+        metadata = [{"path": list(os.fsencode(root)), "repositories": [
+            {"repoId": "fixture-" + str(i), "path": str(path),
+             "isRoot": i == 0, "tracked": True, "available": True}
+            for i, path in enumerate((root, nested))
+        ]}]
+        (settings / "project-metadata-v1.json").write_text(json.dumps(metadata))
+        env.update(GIT_AUTHOR_DATE="2026-01-16T12:00:00+00:00",
+                   GIT_COMMITTER_DATE="2026-01-16T12:00:00+00:00")
     (settings / "recent-v1.json").write_text(json.dumps([str(other)]))
     source.write_text(content(128))
     git("add", "src/cache.rs")
@@ -121,6 +132,10 @@ pending.replace(pending.with_suffix('.path'))
     session = None
 
     def request(method, path, body=None, timeout=20):
+        if path.endswith("/screenshot") and os.environ.get("VERSIT_FIXED_GRAPH"):
+            # A DOM assertion may resolve before WebKit has composited that
+            # frame. Let the short press/expand transitions finish as well.
+            time.sleep(.25)
         data = json.dumps(body).encode() if body is not None else None
         req = Request(f"http://127.0.0.1:{port}{path}", data,
                       {"Content-Type": "application/json"}, method=method)
@@ -1408,7 +1423,7 @@ pending.replace(pending.with_suffix('.path'))
                 const buttons=[...actions.querySelectorAll('.tree-action-buttons button')];
                 const width=actions.clientWidth, icon=el=>getComputedStyle(el.querySelector('svg')).display;
                 const label=el=>getComputedStyle(el.querySelector('span')).display;
-                return buttons.map(b=>b.getAttribute('aria-label')).join()==='View diff,Cherry Pick,Drop,Revert Branch Here,Edit Message' &&
+                return buttons.map(b=>b.getAttribute('aria-label')).join()==='View diff,Cherry Pick,Drop,Reset,Edit Message' &&
                     buttons.every(b=>b.getBoundingClientRect().width>0 &&
                         b.getBoundingClientRect().right<=actions.getBoundingClientRect().right+1 &&
                         icon(b)!=='none' && (width<420 ? label(b)==='none' : label(b)!=='none'))""")

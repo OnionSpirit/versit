@@ -1,13 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { useState } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@ui-test";
+import { viewState } from "@ui/bindings";
 import { repositories, type Snapshot } from "../ipc/repository";
 import { RepositoryPanel } from "./RepositoryPanel";
 
@@ -34,7 +27,7 @@ vi.mock("./sync/Sync", () => ({
     visible: boolean;
     inline: boolean;
   }) {
-    const [branch, setBranch] = useState("main");
+    const [branch, setBranch] = viewState("main");
     return mode === "remotes" ? (
       <section aria-label="Remotes">{root.repoId}</section>
     ) : (
@@ -63,7 +56,7 @@ vi.mock("./Workspace", () => ({
     paused: boolean;
     onBusy: (busy: boolean) => void;
   }) {
-    const [message, setMessage] = useState("");
+    const [message, setMessage] = viewState("");
     return (
       <>
         <input

@@ -9,8 +9,8 @@ import {
   operationFor,
   useOperation,
 } from "../sync/operations";
-import { useEffect, useRef, useState } from "react";
-import { GitCommitHorizontal, ExternalLink } from "lucide-react";
+import { observe, viewRef, viewState } from "@ui/bindings";
+import { GitCommitHorizontal, ExternalLink } from "@ui/icons";
 import {
   commits,
   type Selection,
@@ -61,30 +61,30 @@ function Panel({
   );
   const operation = useOperation(root.repoId);
   const [target, setTarget] =
-    useState<Awaited<ReturnType<typeof commitTarget>>>();
-  const [amend, setAmend] = useState(false);
-  const [info, setInfo] = useState<Info | null>(null);
-  const infoKey = useRef("");
-  const [ready, setReady] = useState(!!local);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const commitId = useRef<string | undefined>(undefined);
+    viewState<Awaited<ReturnType<typeof commitTarget>>>();
+  const [amend, setAmend] = viewState(false);
+  const [info, setInfo] = viewState<Info | null>(null);
+  const infoKey = viewRef("");
+  const [ready, setReady] = viewState(!!local);
+  const [error, setError] = viewState("");
+  const [success, setSuccess] = viewState("");
+  const commitId = viewRef<string | undefined>(undefined);
   function dismissCommitResult() {
     if (commitId.current && operationFor(root.repoId)?.id === commitId.current)
       dismissOperation(root.repoId);
   }
-  const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [previewHead, setPreviewHead] = useState<string | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const live = useRef(true);
-  const flight = useRef(false);
-  const edited = useRef(false);
-  const saving = useRef<Promise<void>>(Promise.resolve());
-  const previewEpoch = useRef(0);
-  const latest = useRef(root);
+  const [busy, setBusy] = viewState(false);
+  const [preview, setPreview] = viewState<Preview | null>(null);
+  const [previewHead, setPreviewHead] = viewState<string | null>(null);
+  const dialog = viewRef<HTMLDialogElement>(null);
+  const live = viewRef(true);
+  const flight = viewRef(false);
+  const edited = viewRef(false);
+  const saving = viewRef<Promise<void>>(Promise.resolve());
+  const previewEpoch = viewRef(0);
+  const latest = viewRef(root);
   latest.current = root;
-  useEffect(() => {
+  observe(() => {
     live.current = true;
     if (!local)
       void commits
@@ -103,7 +103,7 @@ function Panel({
       onBusy(false);
     };
   }, []);
-  useEffect(() => {
+  observe(() => {
     let current = true;
     const key = JSON.stringify([root.repoId, root.branch, root.head]);
     if (infoKey.current !== key) setInfo(null);
@@ -120,7 +120,7 @@ function Panel({
       current = false;
     };
   }, [root.repoId, root.head, root.branch, root.generation]);
-  useEffect(() => {
+  observe(() => {
     if (!busy && amend && draft.head !== root.head) {
       setAmend(false);
       setPreview(null);
@@ -130,7 +130,7 @@ function Panel({
       setError("HEAD changed. Review the commit contents again.");
     }
   }, [root.head, amend, draft.head, busy]);
-  useEffect(() => {
+  observe(() => {
     if (local || !ready || !edited.current) return;
     saving.current = saving.current
       .catch(() => {})
@@ -139,10 +139,10 @@ function Panel({
         if (live.current) setError(errorText(e));
       });
   }, [draft, ready]);
-  useEffect(() => {
+  observe(() => {
     if (preview) dialog.current?.showModal();
   }, [preview]);
-  useEffect(() => {
+  observe(() => {
     if (local && disabled) {
       previewEpoch.current++;
       if (preview) {

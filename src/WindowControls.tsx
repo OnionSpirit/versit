@@ -1,14 +1,14 @@
 import { flushTab } from "./tabs";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Minus, Square, Copy, X, PanelTopOpen } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Minus, Square, Copy, X, PanelTopOpen } from "@ui/icons";
+import { observe, viewState } from "@ui/bindings";
 import { Settings } from "./theme/Settings";
 
 export function WindowControls({ detached = false }: { detached?: boolean }) {
-  const [max, setMax] = useState(false);
+  const [max, setMax] = viewState(false);
   const win = isTauri() ? getCurrentWindow() : null;
-  useEffect(() => {
+  observe(() => {
     if (!isTauri()) return;
     const current = getCurrentWindow();
     const sync = () => void current.isMaximized().then(setMax);

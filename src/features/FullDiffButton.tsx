@@ -1,4 +1,4 @@
-import { FileText, FileDiff } from "lucide-react";
+import { FileText, FileDiff } from "@ui/icons";
 import { HeaderAction } from "../shared/HeaderActionLayout";
 import { Tooltip } from "../shared/Tooltip";
 

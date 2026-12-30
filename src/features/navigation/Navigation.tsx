@@ -1,6 +1,6 @@
 import { ErrorNotice } from "../../shared/ErrorNotice";
 import { Tooltip } from "../../shared/Tooltip";
-import { useEffect, useRef } from "react";
+import { observe, viewRef } from "@ui/bindings";
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,7 +11,7 @@ import {
   Plus,
   X,
   ShieldOff,
-} from "lucide-react";
+} from "@ui/icons";
 import { ProjectBranches } from "../log/GlobalLog";
 import type { Choice, Project } from "../../ipc/repository";
 import "./navigation.css";
@@ -176,8 +176,8 @@ export function NavigationContent({
 }
 
 export function Navigation({ mode, ...props }: NavigationProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const previous = useRef<HTMLElement | null>(null);
+  const dialog = viewRef<HTMLDialogElement>(null);
+  const previous = viewRef<HTMLElement | null>(null);
   function close() {
     if (props.busy) return;
     dialog.current?.close?.();
@@ -186,7 +186,7 @@ export function Navigation({ mode, ...props }: NavigationProps) {
       if (!document.querySelector("dialog[open]")) previous.current?.focus();
     });
   }
-  useEffect(() => {
+  observe(() => {
     if (mode !== "tile") return;
     previous.current = document.activeElement as HTMLElement | null;
     const popup = dialog.current;

@@ -1,5 +1,6 @@
+import { commitPatchRead, patchRead } from "./patchTransport";
 import { invoke } from "@tauri-apps/api/core";
-import type { Patch, Snapshot } from "./repository";
+import type { Snapshot } from "./repository";
 export type Branch = {
   name: string;
   refName: string;
@@ -96,7 +97,7 @@ export const history = {
     tipOid: string,
     fileId: string,
   ) =>
-    invoke<Patch>("known_branch_diff", {
+    patchRead("known_branch_diff", {
       projectId,
       repoId,
       generation,
@@ -135,5 +136,5 @@ export const history = {
     parent: string | null,
     fileId: string,
     full = false,
-  ) => invoke<Patch>("commit_diff", { repoId, oid, parent, fileId, full }),
+  ) => commitPatchRead({ repoId, oid, parent, fileId, full }),
 };

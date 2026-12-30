@@ -1,7 +1,7 @@
 import { BranchOption } from "../../shared/BranchLabel";
 import { ErrorNotice } from "../../shared/ErrorNotice";
-import { GitBranchPlus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { GitBranchPlus } from "@ui/icons";
+import { observe, viewRef, viewState } from "@ui/bindings";
 import {
   history,
   type Branch,
@@ -28,24 +28,24 @@ export function BranchTools({
   changed,
   knownProjectId,
 }: Props) {
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const flight = useRef(false);
-  const [error, setError] = useState("");
-  const [name, setName] = useState("");
-  const [mode, setMode] = useState("create");
-  const [branch, setBranch] = useState("");
-  const [upstream, setUpstream] = useState("");
-  const [switchNew, setSwitchNew] = useState(true);
-  const [base, setBase] = useState("");
-  const [tip, setTip] = useState("");
-  const [comparison, setComparison] = useState<
+  const [open, setOpen] = viewState(false);
+  const [busy, setBusy] = viewState(false);
+  const flight = viewRef(false);
+  const [error, setError] = viewState("");
+  const [name, setName] = viewState("");
+  const [mode, setMode] = viewState("create");
+  const [branch, setBranch] = viewState("");
+  const [upstream, setUpstream] = viewState("");
+  const [switchNew, setSwitchNew] = viewState(true);
+  const [base, setBase] = viewState("");
+  const [tip, setTip] = viewState("");
+  const [comparison, setComparison] = viewState<
     (Comparison & { baseName: string; tipName: string }) | null
   >(null);
-  const [files, setFiles] = useState<ChangedFile[]>([]);
-  const [file, setFile] = useState<ChangedFile>();
-  const [patch, setPatch] = useState<Patch | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [files, setFiles] = viewState<ChangedFile[]>([]);
+  const [file, setFile] = viewState<ChangedFile>();
+  const [patch, setPatch] = viewState<Patch | null>(null);
+  const dialog = viewRef<HTMLDialogElement>(null);
   const local = branches.filter((b) => b.kind === "local");
   const refs = branches.filter((b) => b.kind !== "tag");
   const selected = local.find((b) => b.refName === branch);
@@ -55,8 +55,8 @@ export function BranchTools({
     root.branch,
     branches,
   ]);
-  const previous = useRef(stateKey);
-  useEffect(() => {
+  const previous = viewRef(stateKey);
+  observe(() => {
     if (previous.current !== stateKey && !flight.current) {
       setBranch("");
       setUpstream("");
@@ -77,14 +77,14 @@ export function BranchTools({
     (selected.readOnly ||
       (mode === "delete" && selected.current) ||
       (!!selected.worktree && !selected.current));
-  useEffect(() => {
+  observe(() => {
     if (open) dialog.current?.showModal();
   }, [open]);
-  useEffect(() => {
+  observe(() => {
     setOpen(false);
     setComparison(null);
   }, [root.repoId]);
-  useEffect(() => {
+  observe(() => {
     let live = true;
     setPatch(null);
     if (file && comparison)

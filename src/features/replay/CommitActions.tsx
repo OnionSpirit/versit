@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { Cherry, CircleMinus, PencilLine, Undo2, X } from "lucide-react";
+import { observe, viewRef, viewState, portal } from "@ui/bindings";
+import { Cherry, CircleMinus, PencilLine, Undo2, X } from "@ui/icons";
 import { history, type Branch } from "../../ipc/history";
 import {
   replay,
@@ -55,7 +54,7 @@ type Action = (typeof actions)[number];
 
 export function CommitActions(props: Props) {
   const { root, revisions } = props;
-  const [active, setActive] = useState<Action>();
+  const [active, setActive] = viewState<Action>();
   const op = useOperation(root.repoId);
   function unavailable(kind: Action["kind"]) {
     if (revisions.some((r) => r.repoId !== root.repoId))
@@ -82,7 +81,9 @@ export function CommitActions(props: Props) {
             (action.kind !== "revert" && action.kind !== "reword"),
         )
         .map((action) => {
-          const { kind, label, className, icon: Icon } = action;
+          const { kind, className, icon: Icon } = action;
+          // Keep the Git operation explicit in the confirmation dialog.
+          const label = kind === "revert" ? "Reset" : action.label;
           const reason = unavailable(kind);
           return (
             <button
@@ -101,7 +102,7 @@ export function CommitActions(props: Props) {
         })}
       {active &&
         !unavailable(active.kind) &&
-        createPortal(
+        portal(
           <CommitDialog
             {...props}
             action={active}
@@ -123,27 +124,29 @@ function CommitDialog({
   const pick = kind === "cherryPick";
   const drop = kind === "drop";
   const reword = kind === "reword";
-  const [message, setMessage] = useState("");
-  const messageEdited = useRef(false);
-  const ref = useRef<HTMLDialogElement>(null);
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [branch, setBranch] = useState(pick ? "" : "refs/heads/" + root.branch);
-  const [error, setError] = useState("");
-  const [preview, setPreview] = useState<ReplayPreview>();
-  const [reading, setReading] = useState(false);
-  const flight = useRef(false);
-  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = viewState("");
+  const messageEdited = viewRef(false);
+  const ref = viewRef<HTMLDialogElement>(null);
+  const [branches, setBranches] = viewState<Branch[]>([]);
+  const [branch, setBranch] = viewState(
+    pick ? "" : "refs/heads/" + root.branch,
+  );
+  const [error, setError] = viewState("");
+  const [preview, setPreview] = viewState<ReplayPreview>();
+  const [reading, setReading] = viewState(false);
+  const flight = viewRef(false);
+  const [saving, setSaving] = viewState(false);
   const op = useOperation(root.repoId);
   const selected = branches.find((b) => b.refName === branch);
   const [first] = revisions;
   const parents = first.commit.parents;
-  const [mainline, setMainline] = useState(
+  const [mainline, setMainline] = viewState(
     Math.max(1, parents.indexOf(first.parent ?? "") + 1),
   );
   // The log is topological, newest first. Apply ancestors before their children.
   const commits = revisions.map((r) => r.commit.oid).reverse();
   const key = JSON.stringify(commits);
-  useEffect(() => {
+  observe(() => {
     ref.current?.showModal();
     if (!pick) return;
     let live = true;
@@ -161,7 +164,7 @@ function CommitDialog({
       live = false;
     };
   }, [root.repoId]);
-  useEffect(() => {
+  observe(() => {
     setPreview(undefined);
     if (!branch) return;
     let live = true;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { viewState } from "@ui/bindings";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   act,
@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
   within,
-} from "@testing-library/react";
+} from "@ui-test";
 import { Integration, IntegrationDialog } from "./Integration";
 import { merge } from "../../ipc/merge";
 import { CommitActions } from "./CommitActions";
@@ -299,7 +299,7 @@ it("cancels the reviewed sequence without starting Git", async () => {
 });
 it("keeps the original squash group message across an intervening fixup", () => {
   function Fixture() {
-    const [steps, setSteps] = useState<ReplayStep[]>(
+    const [steps, setSteps] = viewState<ReplayStep[]>(
       commits.map((c) => ({ oid: c.oid, action: "pick" })),
     );
     return (
@@ -599,9 +599,7 @@ it("previews a multi-commit drop on the current branch and requires explicit con
   render(
     <CommitActions root={root} revisions={revisions()} refresh={refresh} />,
   );
-  expect(
-    screen.queryByRole("button", { name: "Revert Branch Here" }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Edit Message" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Drop" }));
   const dialog = within(screen.getByRole("dialog", { name: "Drop" }));
@@ -630,7 +628,7 @@ it("reverts exactly one commit on the checked-out branch, respecting the chosen 
   render(
     <CommitActions root={root} revisions={[revision]} refresh={vi.fn()} />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Revert Branch Here" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reset" }));
   const dialog = within(
     screen.getByRole("dialog", { name: "Revert Branch Here" }),
   );
@@ -691,12 +689,7 @@ it("edits one commit message through a verified replay without changing descenda
   render(
     <CommitActions root={root} revisions={[revision]} refresh={refresh} />,
   );
-  for (const name of [
-    "Cherry Pick",
-    "Drop",
-    "Revert Branch Here",
-    "Edit Message",
-  ])
+  for (const name of ["Cherry Pick", "Drop", "Reset", "Edit Message"])
     expect(
       screen.getByRole("button", { name }).querySelector("svg"),
     ).toBeTruthy();

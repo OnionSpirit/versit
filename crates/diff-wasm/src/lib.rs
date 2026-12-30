@@ -1,8 +1,15 @@
 //! Parse once in WASM. A mounted page owns only the rows visible near the viewport.
 #![cfg(any(test, target_arch = "wasm32"))]
+pub mod graph;
+mod lanes;
+pub mod tree;
 
+#[cfg(target_arch = "wasm32")]
+mod icons;
 #[cfg(test)]
 mod tests;
+#[cfg(target_arch = "wasm32")]
+mod ui;
 #[cfg(target_arch = "wasm32")]
 mod view;
 

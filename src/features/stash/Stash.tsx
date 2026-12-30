@@ -8,8 +8,8 @@ import {
   runOperation,
   useOperation,
 } from "../sync/operations";
-import { useEffect, useRef, useState } from "react";
-import { Archive, ArchiveRestore, RefreshCw, Trash2 } from "lucide-react";
+import { observe, viewRef, viewState } from "@ui/bindings";
+import { Archive, ArchiveRestore, RefreshCw, Trash2 } from "@ui/icons";
 import {
   stash,
   type StashEntry,
@@ -38,8 +38,8 @@ export function GlobalStash({
   roots: Snapshot[];
   refresh: () => Promise<void>;
 }) {
-  const [selected, setSelected] = useState(roots[0]?.repoId ?? "");
-  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = viewState(roots[0]?.repoId ?? "");
+  const [busy, setBusy] = viewState(false);
   const root = roots.find((item) => item.repoId === selected) ?? roots[0];
   return (
     <section className="global-stash" aria-label="Common Stash">
@@ -77,18 +77,18 @@ export function GlobalStash({
 }
 
 export function Stash({ root, projectId, refresh, onBusy, tabId }: Props) {
-  const flight = useRef(false);
-  const [entries, setEntries] = useState<StashEntry[]>([]);
-  const [entry, setEntry] = useState<StashEntry | null>(null);
-  const [patch, setPatch] = useState<StashDiff | null>(null);
+  const flight = viewRef(false);
+  const [entries, setEntries] = viewState<StashEntry[]>([]);
+  const [entry, setEntry] = viewState<StashEntry | null>(null);
+  const [patch, setPatch] = viewState<StashDiff | null>(null);
   const [message, setMessage] = useTabState(tabId ?? null, "stashMessage", "");
   const [include, setInclude] = useTabState(
     tabId ?? null,
     "stashInclude",
     false,
   );
-  const [pending, setBusy] = useState(true);
-  const [listScope, setListScope] = useState("");
+  const [pending, setBusy] = viewState(true);
+  const [listScope, setListScope] = viewState("");
   const scope = JSON.stringify([
     root.repoId,
     root.generation,
@@ -101,14 +101,14 @@ export function Stash({ root, projectId, refresh, onBusy, tabId }: Props) {
   const writing = !!outcome?.running;
   // The component that started this write may already have unmounted.
   const completedWrite = writing ? undefined : outcome?.id;
-  const [error, setError] = useState("");
+  const [error, setError] = viewState("");
   const notice = outcome?.message;
   const conflicts = outcome?.conflicts ?? [];
-  const [confirm, setConfirm] = useState<
+  const [confirm, setConfirm] = viewState<
     (StashEntry & { kind: "drop" | "pop" }) | null
   >(null);
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
+  const [revision, setRevision] = viewState(0);
+  observe(() => {
     onBusy?.(busy || !!confirm);
   }, [busy, confirm, onBusy]);
 
@@ -119,7 +119,7 @@ export function Stash({ root, projectId, refresh, onBusy, tabId }: Props) {
     !root.head ||
     root.files.some((f) => f.xy.includes("U") || ["AA", "DD"].includes(f.xy));
 
-  useEffect(() => {
+  observe(() => {
     let active = true;
     setBusy(true);
     setConfirm(null);
@@ -147,7 +147,7 @@ export function Stash({ root, projectId, refresh, onBusy, tabId }: Props) {
       active = false;
     };
   }, [scope, revision, writing, completedWrite]);
-  useEffect(() => {
+  observe(() => {
     let active = true;
     setPatch(null);
     if (entry)

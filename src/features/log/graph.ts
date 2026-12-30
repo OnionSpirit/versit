@@ -1,5 +1,10 @@
 import type { Commit } from "../../ipc/history";
-export type Edge = { from: number; to: number; boundary?: boolean };
+import { buildLocalGraph } from "../../../generated/diff/diff.js";
+export type Edge = {
+  readonly from: number;
+  readonly to: number;
+  readonly boundary?: boolean;
+};
 export type GraphRow = {
   lane: number;
   introduced: boolean;
@@ -7,41 +12,64 @@ export type GraphRow = {
   after: string[];
   edges: Edge[];
 };
+// Encode OID references as integers. Rust owns topology and lane placement;
+// commit display data and the OID strings remain in the frontend.
+export function encodeGraphCommits(
+  commits: Commit[],
+  data: number[],
+  names: string[],
+  repos?: number[],
+  repository = 0,
+) {
+  const ids = new Map<string, number>();
+  function intern(oid: string) {
+    let id = ids.get(oid);
+    if (id === undefined) {
+      id = names.length;
+      names.push(oid);
+      ids.set(oid, id);
+      repos?.push(repository);
+    }
+    return id;
+  }
+  data.push(commits.length);
+  for (const c of commits) {
+    data.push(intern(c.oid), c.parents.length);
+    for (const parent of c.parents) data.push(intern(parent));
+  }
+}
+// Recompute from the current input on every call, including in-place changes.
 export function graph(commits: Commit[], filtered = false): GraphRow[] {
-  const visible = filtered ? new Set(commits.map((c) => c.oid)) : null;
-  let lanes: string[] = [];
-  return commits.map((commit) => {
-    let lane = lanes.indexOf(commit.oid);
-    const introduced = lane < 0;
-    if (lane < 0) {
-      lane = lanes.length;
-      lanes.push(commit.oid);
+  const input: number[] = [],
+    names: string[] = [];
+  encodeGraphCommits(commits, input, names);
+  const data = buildLocalGraph(Uint32Array.from(input), filtered);
+  let at = 0;
+  const count = data[at++];
+  const rows: GraphRow[] = new Array(count);
+  let previous: string[] | undefined;
+  function restore() {
+    const length = data[at++];
+    if (length === 0xffffffff) return previous!;
+    const out = new Array<string>(length);
+    for (let i = 0; i < length; i++) out[i] = names[data[at++]];
+    return out;
+  }
+  for (let r = 0; r < count; r++) {
+    const lane = data[at++],
+      introduced = !!data[at++],
+      before = restore(),
+      after = restore();
+    previous = after;
+    const count = data[at++],
+      edges: Edge[] = new Array(count);
+    for (let e = 0; e < count; e++) {
+      const from = data[at++],
+        to = data[at++],
+        boundary = !!data[at++];
+      edges[e] = boundary ? { from, to, boundary } : { from, to };
     }
-    const before = [...lanes];
-    const after = lanes.filter((_, i) => i !== lane);
-    let at = lane;
-    const present = new Set(after);
-    const parents = commit.parents.filter(
-      (parent) => visible === null || visible.has(parent),
-    );
-    for (const parent of parents) {
-      if (!present.has(parent)) {
-        after.splice(at, 0, parent);
-        present.add(parent);
-        at++;
-      }
-    }
-    const positions = new Map(after.map((oid, index) => [oid, index]));
-    const edges: Edge[] = [];
-    before.forEach((oid, i) => {
-      if (i !== lane) edges.push({ from: i, to: positions.get(oid)! });
-    });
-    parents.forEach((oid) =>
-      edges.push({ from: lane, to: positions.get(oid)! }),
-    );
-    if (filtered && parents.length < commit.parents.length)
-      edges.push({ from: lane, to: lane, boundary: true });
-    lanes = after;
-    return { lane, introduced, before, after, edges };
-  });
+    rows[r] = { lane, introduced, before, after, edges };
+  }
+  return rows;
 }

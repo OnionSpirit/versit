@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { uniqueId } from "@ui/bindings";
 import type { Dock } from "./tabDock";
 
 import { roundedDivider } from "../../shared/roundedDivider";
@@ -15,7 +15,7 @@ export function FooterTabShape({
   selected: number;
   last: boolean;
 }) {
-  const gradient = useId();
+  const gradient = uniqueId();
   const radius = Math.min(readRadius("medium"), 41.5 / 2);
   const left = roundedDivider(0, 41.5, radius, index <= selected ? 1 : -1);
   const right = roundedDivider(220, 41.5, radius, index < selected ? 1 : -1);

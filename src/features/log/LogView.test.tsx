@@ -1,12 +1,6 @@
-import { useState } from "react";
+import { viewState } from "@ui/bindings";
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@ui-test";
 import { LogView, type LogColumn } from "./LogView";
 
 afterEach(cleanup);
@@ -19,7 +13,7 @@ const columns: readonly LogColumn[] = [
 ];
 
 function Example() {
-  const [visible, setVisible] = useState<readonly LogColumn[]>(columns);
+  const [visible, setVisible] = viewState<readonly LogColumn[]>(columns);
   return (
     <LogView
       columns={columns}

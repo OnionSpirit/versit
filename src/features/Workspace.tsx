@@ -8,7 +8,7 @@ import { useDiffDisplay } from "./diffPreferences";
 import { FullDiffButton } from "./FullDiffButton";
 import { useTabState } from "../tabs";
 import { Tooltip } from "../shared/Tooltip";
-import { useEffect, useRef, useState, lazy, Suspense } from "react";
+import { observe, viewRef, viewState, deferred, Pending } from "@ui/bindings";
 import {
   RefreshCw,
   ExternalLink,
@@ -18,7 +18,7 @@ import {
   FileClock,
   FilePenLine,
   FileSearch,
-} from "lucide-react";
+} from "@ui/icons";
 import {
   repositories,
   errorText,
@@ -35,7 +35,7 @@ import { PatchViewer } from "./PatchViewer";
 
 import { editor, type EditorFile } from "../ipc/editor";
 
-const Editor = lazy(() =>
+const Editor = deferred(() =>
   import("./editor/Editor").then((m) => ({ default: m.Editor })),
 );
 const conflict = (f: Entry) =>
@@ -79,12 +79,12 @@ export function ChangesPreview({
     repo.branch,
     file.xy,
   ]);
-  const [result, setResult] = useState<{
+  const [result, setResult] = viewState<{
     identity: string;
     generation: string;
     data: Patch;
   } | null>(null);
-  useEffect(() => {
+  observe(() => {
     let current = true;
     reading.current = true;
     const timer = setTimeout(() => {
@@ -265,20 +265,20 @@ export function Workspace({
     "commitRoot",
     project.roots[0].repoId,
   );
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  const [busy, setBusy] = viewState(false);
+  observe(() => {
     onBusy?.(busy);
     return () => onBusy?.(false);
   }, [busy, onBusy]);
-  const [working, setWorking] = useState<{
+  const [working, setWorking] = viewState<{
     root: Snapshot;
     file: EditorFile;
   } | null>(null);
-  const [toolError, setToolError] = useState("");
-  const [opening, setOpening] = useState(false);
-  const alive = useRef(true);
-  const session = useRef<{ root: Snapshot; file: EditorFile } | null>(null);
-  useEffect(() => {
+  const [toolError, setToolError] = viewState("");
+  const [opening, setOpening] = viewState(false);
+  const alive = viewRef(true);
+  const session = viewRef<{ root: Snapshot; file: EditorFile } | null>(null);
+  observe(() => {
     alive.current = true;
     return () => {
       alive.current = false;
@@ -322,15 +322,15 @@ export function Workspace({
     setOpening(false);
     void refresh();
   }
-  const busyRef = useRef(false);
+  const busyRef = viewRef(false);
   const commitRoot =
     project.roots.find((r) => r.repoId === target) ?? project.roots[0];
-  const reading = useRef(false);
-  const [failure, setFailure] = useState("");
-  const [loading, setLoading] = useState(false);
-  const inFlight = useRef(false);
+  const reading = viewRef(false);
+  const [failure, setFailure] = viewState("");
+  const [loading, setLoading] = viewState(false);
+  const inFlight = viewRef(false);
   const { roots } = project;
-  useEffect(() => {
+  observe(() => {
     // Drop vanished paths, especially untracked files that may later be
     // recreated under the same name.
     setSelections((previous) => {
@@ -371,7 +371,7 @@ export function Workspace({
     options.includes(choice.layer)
       ? choice.layer
       : options[0];
-  useEffect(() => {
+  observe(() => {
     if (
       choice?.id !== file?.id ||
       choice?.layer !== layer ||
@@ -395,7 +395,7 @@ export function Workspace({
     }
   };
   const pending = commitRoot.operation && commitRoot.operation.kind !== "idle";
-  useEffect(() => {
+  observe(() => {
     if (paused || working || opening) return;
     const timer = setInterval(() => {
       if (!document.hidden && !inFlight.current && !reading.current)
@@ -418,14 +418,14 @@ export function Workspace({
   return (
     <>
       {working && (
-        <Suspense fallback={<p role="status">Opening editor…</p>}>
+        <Pending fallback={<p role="status">Opening editor…</p>}>
           <Editor
             root={working.root}
             file={working.file}
             close={() => void finishEdit()}
             saved={() => void refresh()}
           />
-        </Suspense>
+        </Pending>
       )}
       {!local && (
         <ActionRail className="changes-rail" label="Change tools">

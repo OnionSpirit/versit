@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
+import { observe, viewRef, viewState, type View } from "@ui/bindings";
+import { RefreshCw } from "@ui/icons";
 import { ErrorNotice } from "../../shared/ErrorNotice";
 import { RepositoryLabel } from "../../shared/ScrollingLabel";
 import { repositoryName } from "../../repositoryView";
@@ -38,14 +38,14 @@ export function Interrupted({
   refresh: () => Promise<void>;
   onBusy?: (busy: boolean) => void;
   resolve: (id: string) => void | Promise<void>;
-  selector?: ReactNode;
+  selector?: View;
 }) {
-  const [action, confirm] = useState<Action>();
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [action, confirm] = viewState<Action>();
+  const [message, setMessage] = viewState("");
+  const [error, setError] = viewState("");
   const op = useOperation(root.repoId);
-  const [pending, setPending] = useState(false);
-  const flight = useRef(false);
+  const [pending, setPending] = viewState(false);
+  const flight = viewRef(false);
   const busy = pending || !!op?.running;
   const kind =
     state.kind === "rebase" ||
@@ -57,7 +57,7 @@ export function Interrupted({
         : "merge";
   const isMerge = state.kind === "merge";
   const label = kind === "cherryPick" ? "cherry-pick" : kind;
-  useEffect(() => {
+  observe(() => {
     onBusy?.(busy);
     return () => onBusy?.(false);
   }, [onBusy, busy]);

@@ -1,20 +1,20 @@
 import {
-  memo,
-  useLayoutEffect,
-  useRef,
-  useState,
+  reuse,
+  afterLayout,
+  viewRef,
+  viewState,
   type CSSProperties,
-  type ReactNode,
-} from "react";
+  type View,
+} from "@ui/bindings";
 import { RepositoryBranchBadge } from "./BranchLabel";
 import "./scrolling-label.css";
 
-export function ScrollingLabel({ children }: { children: ReactNode }) {
-  const viewport = useRef<HTMLSpanElement>(null);
-  const line = useRef<HTMLSpanElement>(null);
-  const [travel, setTravel] = useState(0);
-  const [active, setActive] = useState(false);
-  useLayoutEffect(() => {
+export function ScrollingLabel({ children }: { children: View }) {
+  const viewport = viewRef<HTMLSpanElement>(null);
+  const line = viewRef<HTMLSpanElement>(null);
+  const [travel, setTravel] = viewState(0);
+  const [active, setActive] = viewState(false);
+  afterLayout(() => {
     const clip = viewport.current!;
     const owner = clip.parentElement!;
     setActive(owner.matches(":hover, :focus-visible"));
@@ -32,7 +32,7 @@ export function ScrollingLabel({ children }: { children: ReactNode }) {
       owner.removeEventListener("focusout", leave);
     };
   }, []);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const clip = viewport.current!;
     const track = line.current!;
     function measure() {
@@ -105,7 +105,7 @@ function updateEdges(clip: HTMLSpanElement, travel: number) {
   );
 }
 
-export const RepositoryLabel = memo(function RepositoryLabel({
+export const RepositoryLabel = reuse(function RepositoryLabel({
   name,
   branch,
   tab = false,

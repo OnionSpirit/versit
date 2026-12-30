@@ -1,12 +1,6 @@
+import type * as UI from "@ui/bindings";
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  act,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, act } from "@ui-test";
 import { Outgoing } from "./Outgoing";
 import { history, type Commit, type Details } from "../../ipc/history";
 import { openCommitDiff } from "../changes/DiffWindow";
@@ -178,7 +172,7 @@ it("shows empty and bounded outgoing states explicitly", async () => {
 
 it("keeps controls supplied by the layout mounted across preview changes", async () => {
   vi.spyOn(history, "details").mockResolvedValue({ message: "", files: [] });
-  const layout = (graph: React.ReactNode, tree: React.ReactNode) => (
+  const layout = (graph: UI.View, tree: UI.View) => (
     <div>
       <input aria-label="Upstream" defaultValue="main" />
       {graph}

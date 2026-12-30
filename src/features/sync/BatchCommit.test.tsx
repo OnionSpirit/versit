@@ -1,11 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@ui-test";
 import { BatchCommit } from "./BatchCommit";
 import { repositories, type Snapshot } from "../../ipc/repository";
 import { commits } from "../../ipc/commit";

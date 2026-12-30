@@ -1,27 +1,35 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import {
+  observe,
+  uniqueId,
+  afterLayout,
+  viewRef,
+  viewState,
+  portal,
+  native,
+} from "@ui/bindings";
 import { commitRowHeight, readMetric } from "../../theme/metrics";
 import type { GraphRow } from "./graph";
-import { graphWidth, graphX } from "./graphMetrics";
+import { graphInset, graphLaneWidth, graphX } from "./graphMetrics";
 import "./graph-cell.css";
-const colors = ["--blue", "--mauve", "--green", "--peach", "--teal", "--red"];
-// Both ends meet the vertical lanes tangentially, even across row boundaries.
-function edgePath(from: number, to: number) {
-  const x = graphX(from);
-  const end = graphX(to);
-  const middle = commitRowHeight / 2;
-  const control = middle * 1.5;
-  return from === to
-    ? `M ${x} ${middle} V ${commitRowHeight}`
-    : `M ${x} ${middle} C ${x} ${control} ${end} ${control} ${end} ${commitRowHeight}`;
-}
+
+const GraphLanes = native<{
+  row: GraphRow;
+  lanes: number;
+  color?: (lane: number) => string;
+  fixedSpacing: boolean;
+  interactive: boolean;
+  rowHeight: number;
+  inset: number;
+  laneWidth: number;
+  children?: unknown;
+}>("$lanes");
 
 export function GraphCell({
   row,
   lanes,
   repository,
   fixedSpacing = false,
-  color = (lane) => "var(" + colors[lane % colors.length] + ")",
+  color,
 }: {
   row: GraphRow;
   lanes: number;
@@ -29,50 +37,28 @@ export function GraphCell({
   fixedSpacing?: boolean;
   color?: (lane: number) => string;
 }) {
+  const fill =
+    color?.(row.lane) ??
+    "var(" +
+      ["--blue", "--mauve", "--green", "--peach", "--teal", "--red"][
+        row.lane % 6
+      ] +
+      ")";
   return (
-    <svg
-      width={
-        fixedSpacing ? graphWidth(lanes) : Math.min(420, graphWidth(lanes))
-      }
-      height={commitRowHeight}
-      viewBox={`0 0 ${graphWidth(lanes)} ${commitRowHeight}`}
-      preserveAspectRatio="none"
-      aria-hidden="true"
+    <GraphLanes
+      row={row}
+      lanes={lanes}
+      color={color}
+      fixedSpacing={fixedSpacing}
+      interactive={repository !== undefined}
+      rowHeight={commitRowHeight}
+      inset={graphInset}
+      laneWidth={graphLaneWidth}
     >
-      {row.edges.map((edge, j) => (
-        <path
-          key={j}
-          d={edgePath(edge.from, edge.to)}
-          stroke={color(edge.from)}
-          strokeDasharray={edge.boundary ? "2 3" : undefined}
-          fill="none"
-        />
-      ))}
-      {row.before.map(
-        (_, j) =>
-          !(row.introduced && j === row.lane) && (
-            <path
-              key={"b" + j}
-              d={`M ${graphX(j)} 0 L ${graphX(j)} ${commitRowHeight / 2}`}
-              stroke={color(j)}
-            />
-          ),
+      {repository !== undefined && (
+        <RepositoryDot row={row} repository={repository} fill={fill} />
       )}
-      {repository === undefined ? (
-        <circle
-          cx={graphX(row.lane)}
-          cy={commitRowHeight / 2}
-          r={4}
-          fill={color(row.lane)}
-        />
-      ) : (
-        <RepositoryDot
-          row={row}
-          repository={repository}
-          fill={color(row.lane)}
-        />
-      )}
-    </svg>
+    </GraphLanes>
   );
 }
 
@@ -85,15 +71,15 @@ function RepositoryDot({
   repository: string;
   fill: string;
 }) {
-  const source = useRef<SVGCircleElement>(null);
-  const popup = useRef<HTMLSpanElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pending = useRef<AbortController | null>(null);
-  const [revealed, setRevealed] = useState<{
+  const source = viewRef<SVGCircleElement>(null);
+  const popup = viewRef<HTMLSpanElement>(null);
+  const timer = viewRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = viewRef<AbortController | null>(null);
+  const [revealed, setRevealed] = viewState<{
     row: GraphRow;
     repository: string;
   } | null>(null);
-  const id = useId();
+  const id = uniqueId();
   const open = revealed?.row === row && revealed.repository === repository;
   const cancel = () => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -105,9 +91,9 @@ function RepositoryDot({
     cancel();
     setRevealed(null);
   };
-  useEffect(() => cancel, [row, repository]);
+  observe(() => cancel, [row, repository]);
 
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const circle = source.current;
     const panel = popup.current;
     if (!open || !circle || !panel) return;
@@ -211,7 +197,7 @@ function RepositoryDot({
         }}
       />
       {open &&
-        createPortal(
+        portal(
           <span
             id={id}
             ref={popup}
@@ -222,7 +208,20 @@ function RepositoryDot({
             onPointerLeave={(event) => {
               if (event.relatedTarget !== source.current) close();
             }}
-            onClick={close}
+            onClick={(event) => {
+              // This popover is outside the scroll viewport. Forward the
+              // original modifiers to the row that owns the graph point.
+              source.current?.dispatchEvent(
+                new MouseEvent("click", {
+                  bubbles: true,
+                  ctrlKey: event.ctrlKey,
+                  shiftKey: event.shiftKey,
+                  metaKey: event.metaKey,
+                  altKey: event.altKey,
+                }),
+              );
+              close();
+            }}
           >
             <span className="hint-panel">
               <span className="graph-repository-dot" aria-hidden="true" />

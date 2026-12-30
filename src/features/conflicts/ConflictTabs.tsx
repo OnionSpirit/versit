@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { observe, viewRef, viewState } from "@ui/bindings";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { CircleAlert, ExternalLink, Undo2 } from "lucide-react";
+import { CircleAlert, ExternalLink, Undo2 } from "@ui/icons";
 import {
   conflictWindows,
   openConflictWindow,
@@ -19,12 +19,12 @@ export function ConflictTabs({
 }: {
   projects: Record<string, Project>;
 }) {
-  const [windows, setWindows] = useState<Tab[]>([]);
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
+  const [windows, setWindows] = viewState<Tab[]>([]);
+  const [open, setOpen] = viewState(false);
+  const [busy, setBusy] = viewState(false);
+  const [error, setError] = viewState("");
+  const trigger = viewRef<HTMLButtonElement>(null);
+  const menu = viewRef<HTMLDivElement>(null);
   const entries = windows
     .map((tab) => ({
       tab,
@@ -37,10 +37,10 @@ export function ConflictTabs({
         !root || (root.operation?.kind !== "idle" && !!root.operation),
     );
   useAttachedDropdown(open && entries.length > 0, trigger, menu, "left", "up");
-  useEffect(() => {
+  observe(() => {
     if (!entries.length) setOpen(false);
   }, [entries.length]);
-  useEffect(() => {
+  observe(() => {
     if (!isTauri()) return;
     let live = true;
     let request = 0;
@@ -60,7 +60,7 @@ export function ConflictTabs({
       void changed.then((stop) => stop());
     };
   }, []);
-  useEffect(() => {
+  observe(() => {
     if (!open) return;
     menu.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
     function outside(event: PointerEvent) {

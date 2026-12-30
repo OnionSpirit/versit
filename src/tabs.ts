@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { afterLayout, viewState } from "@ui/bindings";
 import { isTauri, invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -30,12 +30,12 @@ export function flushTab() {
   return latest;
 }
 export function useTabState<T>(tabId: string | null, key: string, initial: T) {
-  const [value, setValue] = useState<T>(() => {
+  const [value, setValue] = viewState<T>(() => {
     if (tabId === null) return initial;
     const state = takeState(tabId);
     return Object.hasOwn(state, key) ? (state[key] as T) : initial;
   });
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (tabId === null) return;
     const state = { ...takeState(tabId), [key]: value };
     cache.set(tabId, state);

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Search, Check, GitBranch, Cloud, LockKeyhole } from "lucide-react";
+import { viewState } from "@ui/bindings";
+import { Search, Check, GitBranch, Cloud, LockKeyhole } from "@ui/icons";
 import type { Branch } from "../../ipc/history";
 import type { Snapshot } from "../../ipc/repository";
 import { BranchSourceList } from "../../shared/BranchSourceList";
@@ -35,7 +35,7 @@ export function BranchPicker({
   localOnly?: boolean;
   disabled?: boolean;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = viewState("");
   const q = query.trim().toLowerCase();
   const preferences = useBranchPreferences();
   const list = branches.filter(

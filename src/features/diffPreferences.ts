@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { observe, viewState } from "@ui/bindings";
 
 export type DiffDisplay = { split: boolean; full: boolean };
 const key = "versit.diff-display.v1";
@@ -16,8 +16,8 @@ export function readDiffDisplay(fallback = defaults): DiffDisplay {
   }
 }
 export function useDiffDisplay(initial?: DiffDisplay) {
-  const [display, setDisplay] = useState(() => readDiffDisplay(initial));
-  useEffect(() => {
+  const [display, setDisplay] = viewState(() => readDiffDisplay(initial));
+  observe(() => {
     const refresh = () => setDisplay(readDiffDisplay());
     const storage = (event: StorageEvent) => {
       if (event.key === key || event.key === null) refresh();

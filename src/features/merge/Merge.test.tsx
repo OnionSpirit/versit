@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@ui-test";
 import { Integration as Merge } from "../replay/Integration";
 import { history } from "../../ipc/history";
 import { merge, type MergeState } from "../../ipc/merge";

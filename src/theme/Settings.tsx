@@ -1,6 +1,5 @@
-import { Settings as Gear, Palette } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { Settings as Gear, Palette } from "@ui/icons";
+import { afterLayout, viewState, portal } from "@ui/bindings";
 import { OverlayTile } from "../shared/OverlayTile";
 import { useTiles } from "../shared/useTiles";
 import { ThemeSwitch } from "./ThemeSwitch";
@@ -10,9 +9,9 @@ import "./settings.css";
 export function Settings() {
   const tiles = useTiles<"settings">();
   // Keep the window in sync even when the tile is closed.
-  const [mode, setMode] = useState(readMode);
-  useLayoutEffect(() => followTheme(mode), [mode]);
-  useLayoutEffect(() => {
+  const [mode, setMode] = viewState(readMode);
+  afterLayout(() => followTheme(mode), [mode]);
+  afterLayout(() => {
     const sync = (event: StorageEvent) => {
       if (event.key === key || event.key === null) setMode(readMode());
     };
@@ -33,7 +32,7 @@ export function Settings() {
         <Gear size={18} aria-hidden="true" />
       </button>
       {tiles.mounted.includes("settings") &&
-        createPortal(
+        portal(
           <OverlayTile
             title="Settings"
             className="settings-tile"

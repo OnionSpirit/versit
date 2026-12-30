@@ -4,10 +4,10 @@ import { ErrorNotice } from "./shared/ErrorNotice";
 import { AppBrand } from "./shared/AppBrand";
 import { useTiles } from "./shared/useTiles";
 import { GlobalSync } from "./features/sync/GlobalSync";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { stable, observe, viewRef, viewState } from "@ui/bindings";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ShieldQuestion } from "lucide-react";
+import { ShieldQuestion } from "@ui/icons";
 import { Create } from "./features/create/Create";
 import { Navigation } from "./features/navigation/Navigation";
 import { ProjectMenu } from "./features/navigation/ProjectMenu";
@@ -46,9 +46,9 @@ function Trust({
   choice: Choice;
   decide: (trust: boolean, remember?: boolean) => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [remember, setRemember] = useState(false);
-  useEffect(() => {
+  const ref = viewRef<HTMLDialogElement>(null);
+  const [remember, setRemember] = viewState(false);
+  observe(() => {
     ref.current?.showModal();
   }, []);
   return (
@@ -118,8 +118,8 @@ function OpenLocation({
   choice: Choice;
   decide: (location: "current" | "new" | null) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  const dialog = viewRef<HTMLDialogElement>(null);
+  observe(() => {
     dialog.current?.showModal();
   }, []);
   return (
@@ -153,18 +153,18 @@ const projectTab = (project: Project): Tab => ({
 });
 
 export function App() {
-  const [demo, setDemo] = useState(
+  const [demo, setDemo] = viewState(
     () => import.meta.env.MODE === "demo" && !isTauri(),
   );
-  const [recent, setRecent] = useState<Choice[]>([]);
-  const [creating, setCreating] = useState<"init" | "clone" | null>(null);
-  const [pending, setPending] = useState<Choice | null>(null);
-  const [destination, setDestination] = useState<Choice | null>(null);
-  const [repositoryTarget, setRepositoryTarget] = useState<{
+  const [recent, setRecent] = viewState<Choice[]>([]);
+  const [creating, setCreating] = viewState<"init" | "clone" | null>(null);
+  const [pending, setPending] = viewState<Choice | null>(null);
+  const [destination, setDestination] = viewState<Choice | null>(null);
+  const [repositoryTarget, setRepositoryTarget] = viewState<{
     id: string;
     request: number;
   }>();
-  const [branchTarget, setBranchTarget] = useState<{
+  const [branchTarget, setBranchTarget] = viewState<{
     projectId: string;
     repoId: string;
     branch: string;
@@ -172,17 +172,17 @@ export function App() {
   }>();
   const navigation = useTiles<"navigation">();
   const navigationOpen = navigation.active === "navigation";
-  const [retained, setRetained] = useState<string[]>([]);
-  const retain = useCallback((id: string, keep: boolean) => {
+  const [retained, setRetained] = viewState<string[]>([]);
+  const retain = stable((id: string, keep: boolean) => {
     setRetained((old) =>
       keep ? [...old, id] : old.filter((item) => item !== id),
     );
   }, []);
-  const [projects, setProjects] = useState<Record<string, Project>>({});
+  const [projects, setProjects] = viewState<Record<string, Project>>({});
   // Auto-open once per conflicting revision, including operations restored at startup.
   // Staging a file must not steal focus or reopen a window the user just closed.
-  const conflicts = useRef(new Map<string, string>());
-  useEffect(() => {
+  const conflicts = viewRef(new Map<string, string>());
+  observe(() => {
     if (!isTauri()) return;
     const active = new Map<string, string>();
     for (const project of Object.values(projects)) {
@@ -199,14 +199,14 @@ export function App() {
     }
     conflicts.current = active;
   }, [projects]);
-  const [tabs, setTabs] = useState<Tab[]>([]);
-  const [areas, setAreas] = useState<
+  const [tabs, setTabs] = viewState<Tab[]>([]);
+  const [areas, setAreas] = viewState<
     Record<string, "changes" | "stash" | "log" | "sync" | "patch">
   >({});
-  const [active, setActive] = useState("");
-  const [out, setOut] = useState<string[]>([]);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
+  const [active, setActive] = viewState("");
+  const [out, setOut] = viewState<string[]>([]);
+  const [busy, setBusy] = viewState(true);
+  const [error, setError] = viewState("");
   const tab = tabs.find((t) => t.id === active && !out.includes(t.id));
   const project = tab && projects[tab.projectId];
   const projectTabs = tabs.filter((item) => item.kind === "project");
@@ -217,13 +217,13 @@ export function App() {
   const area = areas[headerProject?.repoId ?? ""] ?? "changes";
   const repo = headerProject?.roots[0];
   const fail = (e: unknown) => setError(errorText(e));
-  const lastActive = useRef<Record<string, string>>({});
-  const revisions = useRef<Record<string, number>>({});
-  const closingProjects = useRef(new Set<string>());
-  const stoppedDetached = useRef(new Set<string>());
-  const actions = useRef({ open, returned, incoming, goToRepository });
+  const lastActive = viewRef<Record<string, string>>({});
+  const revisions = viewRef<Record<string, number>>({});
+  const closingProjects = viewRef(new Set<string>());
+  const stoppedDetached = viewRef(new Set<string>());
+  const actions = viewRef({ open, returned, incoming, goToRepository });
   actions.current = { open, returned, incoming, goToRepository };
-  useEffect(() => {
+  observe(() => {
     void repositories
       .list()
       .then(async ({ recent, startup }) => {
@@ -254,13 +254,13 @@ export function App() {
         (listener) => void listener.then((dispose) => dispose()),
       );
   }, []);
-  useEffect(() => {
+  observe(() => {
     if (tab) lastActive.current[tab.projectId] = tab.id;
     document
       .querySelector(".project-tab.active")
       ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [active]);
-  useEffect(() => {
+  observe(() => {
     for (const item of Object.values(projects)) {
       if (
         !closingProjects.current.has(item.repoId) &&

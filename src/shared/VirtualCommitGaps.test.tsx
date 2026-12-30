@@ -1,5 +1,5 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { useRef } from "react";
+import { act, cleanup, render, screen } from "@ui-test";
+import { viewRef } from "@ui/bindings";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   VirtualCommitGaps,
@@ -75,7 +75,7 @@ it("updates the rendered window when the viewport grows without scrolling", () =
     },
   );
   function List() {
-    const ref = useRef<HTMLDivElement>(null);
+    const ref = viewRef<HTMLDivElement>(null);
     const window = useVirtualCommitWindow(ref, 3000, 34000, 8);
     return (
       <div

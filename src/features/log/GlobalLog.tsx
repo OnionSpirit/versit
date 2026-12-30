@@ -9,7 +9,7 @@ import {
 import { ErrorNotice } from "../../shared/ErrorNotice";
 import { repositoryName } from "../../repositoryView";
 import { IslandResizers } from "../../shared/IslandResizers";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { observe, derived, viewRef, viewState } from "@ui/bindings";
 import { history, type Branch, type LogPage } from "../../ipc/history";
 import { errorText, type Project, type Snapshot } from "../../ipc/repository";
 import { RepositoryBranches } from "./RepositoryBranches";
@@ -47,28 +47,28 @@ export function GlobalLog({
   target,
 }: Props & { target?: BranchTarget }) {
   const columns = useLogColumns();
-  const [focusRevision, setFocusRevision] = useState(0);
-  const [focusRepo, setFocusRepo] = useState(target?.repoId);
+  const [focusRevision, setFocusRevision] = viewState(0);
+  const [focusRepo, setFocusRepo] = viewState(target?.repoId);
   const { roots } = project;
-  const colors = useMemo(
+  const colors = derived(
     () => repositoryColors(roots.map((root) => root.repoId)),
     [roots],
   );
-  const [hidden, setHidden] = useState<string[]>(() =>
+  const [hidden, setHidden] = viewState<string[]>(() =>
     target && roots.some((r) => r.repoId === target.repoId)
       ? roots.filter((r) => r.repoId !== target.repoId).map((r) => r.repoId)
       : [],
   );
-  const [filters, setFilters] = useState<Record<string, string>>(
+  const [filters, setFilters] = viewState<Record<string, string>>(
     target ? { [target.repoId]: target.branch } : {},
   );
-  const [query, setQuery] = useState(emptyFilters);
-  const [applied, setApplied] = useState(emptyFilters);
-  useEffect(() => {
+  const [query, setQuery] = viewState(emptyFilters);
+  const [applied, setApplied] = viewState(emptyFilters);
+  observe(() => {
     const timer = setTimeout(() => setApplied(query), 180);
     return () => clearTimeout(timer);
   }, [query]);
-  const [reload, setReload] = useState(0);
+  const [reload, setReload] = viewState(0);
   const revision = JSON.stringify([
     roots.map((root) => [root.repoId, root.head]),
     project.branchRevision,
@@ -156,13 +156,13 @@ function Timeline({
   sources: Source[];
   focusRepo?: string;
 }) {
-  const [pages, setPages] = useState<Record<string, LogPage>>({});
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
-  const [selected, setSelected] = useState<CommitSelection | null>(null);
-  const [top, setTop] = useState(0);
-  const list = useRef<HTMLDivElement>(null);
-  const [parents, setParents] = useState<Record<string, string>>({});
+  const [pages, setPages] = viewState<Record<string, LogPage>>({});
+  const [busy, setBusy] = viewState(true);
+  const [error, setError] = viewState("");
+  const [selected, setSelected] = viewState<CommitSelection | null>(null);
+  const [top, setTop] = viewState(0);
+  const list = viewRef<HTMLDivElement>(null);
+  const [parents, setParents] = viewState<Record<string, string>>({});
   async function load(batch: Source[], live: () => boolean) {
     setBusy(true);
     setError("");
@@ -212,8 +212,8 @@ function Timeline({
       if (live()) setBusy(false);
     }
   }
-  const mounted = useRef(true);
-  useEffect(() => {
+  const mounted = viewRef(true);
+  observe(() => {
     let live = true;
     mounted.current = true;
     void load(sources, () => live);
@@ -222,7 +222,7 @@ function Timeline({
       mounted.current = false;
     };
   }, []);
-  const { rows, lanes, more } = useMemo(
+  const { rows, lanes, more } = derived(
     () =>
       globalGraph(
         sources.flatMap(({ root }) =>
@@ -238,7 +238,7 @@ function Timeline({
     keys: first ? [first.key] : [],
     anchor: first?.key ?? "",
   };
-  useEffect(() => {
+  observe(() => {
     if (!selected && first && focusRepo && list.current)
       list.current.scrollTop = Math.max(
         0,
@@ -376,21 +376,21 @@ export function ProjectBranches({
   filters?: Record<string, string>;
   onChoose: (repoId: string, branch: string) => void;
 }) {
-  const [refs, setRefs] = useState<Record<string, Branch[]>>({});
+  const [refs, setRefs] = viewState<Record<string, Branch[]>>({});
   const controller = useBranchActions({
     roots,
     refs,
     refresh: onBranchesChanged ?? (async () => {}),
   });
-  const [error, setError] = useState("");
-  const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [error, setError] = viewState("");
+  const [query, setQuery] = viewState("");
+  const [expanded, setExpanded] = viewState<Record<string, boolean>>({});
   // Searching temporarily reveals matches without replacing the user's layout.
-  const [searchExpanded, setSearchExpanded] = useState<Record<string, boolean>>(
-    {},
-  );
+  const [searchExpanded, setSearchExpanded] = viewState<
+    Record<string, boolean>
+  >({});
   const search = query.trim().toLowerCase();
-  useEffect(() => {
+  observe(() => {
     let live = true;
     setError("");
     setRefs({});

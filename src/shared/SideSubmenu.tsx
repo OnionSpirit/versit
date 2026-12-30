@@ -1,14 +1,14 @@
 import { readMetric } from "../theme/metrics";
-import { createPortal } from "react-dom";
 import {
-  createContext,
-  useContext,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { useId } from "react";
+  portal,
+  defineContext,
+  readContext,
+  afterLayout,
+  viewRef,
+  viewState,
+  type View,
+  uniqueId,
+} from "@ui/bindings";
 import type { Point, Rect } from "./submenuGeometry";
 import "./menu.css";
 
@@ -19,17 +19,17 @@ export type ActiveMenu = {
   contains: (node: Node | null) => boolean;
   hasModal: () => boolean;
 };
-const SubmenuContext = createContext<{ current: ActiveMenu | null } | null>(
+const SubmenuContext = defineContext<{ current: ActiveMenu | null } | null>(
   null,
 );
 export function SideSubmenuGroup({
   children,
   controller,
 }: {
-  children: ReactNode;
+  children: View;
   controller?: { current: ActiveMenu | null };
 }) {
-  const active = useRef<ActiveMenu | null>(null);
+  const active = viewRef<ActiveMenu | null>(null);
   return (
     <SubmenuContext.Provider value={controller ?? active}>
       {children}
@@ -50,25 +50,25 @@ export function SideSubmenu({
   label: string;
   summary?: string;
   displayLabel?: string;
-  trailingAction?: ReactNode;
+  trailingAction?: View;
   clickOnly?: boolean;
   className?: string;
-  children: ReactNode;
+  children: View;
 }) {
-  const group = useContext(SubmenuContext);
-  const menuId = useId();
-  const geometry = useRef<
+  const group = readContext(SubmenuContext);
+  const menuId = uniqueId();
+  const geometry = viewRef<
     { source: Rect; menu: Rect; rowHeight: number } | undefined
   >(undefined);
-  const reposition = useRef<(() => void) | null>(null);
-  const focusFrame = useRef<number | undefined>(undefined);
-  const id = useRef(Symbol());
-  const [open, setOpen] = useState(false);
-  const portalHost = useRef<HTMLElement | null>(null);
-  const source = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const childrenGroup = useRef<ActiveMenu | null>(null);
-  const pointer = useRef(false);
+  const reposition = viewRef<(() => void) | null>(null);
+  const focusFrame = viewRef<number | undefined>(undefined);
+  const id = viewRef(Symbol());
+  const [open, setOpen] = viewState(false);
+  const portalHost = viewRef<HTMLElement | null>(null);
+  const source = viewRef<HTMLButtonElement>(null);
+  const menu = viewRef<HTMLDivElement>(null);
+  const childrenGroup = viewRef<ActiveMenu | null>(null);
+  const pointer = viewRef(false);
   function close() {
     if (group?.current?.id === id.current) group.current = null;
     geometry.current = undefined;
@@ -77,10 +77,10 @@ export function SideSubmenu({
     setOpen(false);
   }
   // Filtering can move a row without resizing either rectangle.
-  useLayoutEffect(() => {
+  afterLayout(() => {
     reposition.current?.();
   });
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (!open) return;
     function position() {
       if (!source.current || !menu.current) return;
@@ -219,7 +219,13 @@ export function SideSubmenu({
         aria-haspopup="true"
         aria-expanded={open}
         onBlur={(event) => {
-          if (open && !pointer.current && !contains(event.relatedTarget))
+          if (
+            open &&
+            !pointer.current &&
+            !contains(
+              event.relatedTarget instanceof Node ? event.relatedTarget : null,
+            )
+          )
             close();
         }}
         onPointerEnter={clickOnly ? undefined : () => show(true)}
@@ -255,7 +261,7 @@ export function SideSubmenu({
       {trailingAction}
       {open &&
         portalHost.current &&
-        createPortal(
+        portal(
           <div
             ref={menu}
             id={menuId}
@@ -264,7 +270,15 @@ export function SideSubmenu({
             tabIndex={-1}
             aria-label={label}
             onBlur={(event) => {
-              if (!pointer.current && !contains(event.relatedTarget)) close();
+              if (
+                !pointer.current &&
+                !contains(
+                  event.relatedTarget instanceof Node
+                    ? event.relatedTarget
+                    : null,
+                )
+              )
+                close();
             }}
             onKeyDown={(event) => {
               pointer.current = false;

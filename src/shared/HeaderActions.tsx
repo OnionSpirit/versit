@@ -1,10 +1,4 @@
-import {
-  Archive,
-  ArrowLeftRight,
-  FileDiff,
-  Files,
-  History,
-} from "lucide-react";
+import { Archive, ArrowLeftRight, FileDiff, Files, History } from "@ui/icons";
 import { HeaderAction } from "./HeaderActionLayout";
 
 const actions = [

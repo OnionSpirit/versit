@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { Eye, EyeOff, RefreshCw } from "lucide-react";
+import { afterLayout, viewRef, viewState } from "@ui/bindings";
+import { Eye, EyeOff, RefreshCw } from "@ui/icons";
 import type { Snapshot } from "../../ipc/repository";
 import { repositoryName } from "../../repositoryView";
 import { Tooltip } from "../../shared/Tooltip";
@@ -20,12 +20,12 @@ export function LogRepositorySelector({
   onChange,
   onRefresh,
 }: Props) {
-  const space = useRef<HTMLDivElement>(null);
-  const items = useRef<HTMLDivElement>(null);
-  const [overflow, setOverflow] = useState(false);
-  const restore = useRef<string | null>(null);
+  const space = viewRef<HTMLDivElement>(null);
+  const items = viewRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = viewState(false);
+  const restore = viewRef<string | null>(null);
 
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const area = space.current!;
     const row = items.current!;
     const measure = () => {
@@ -56,7 +56,7 @@ export function LogRepositorySelector({
     };
   }, []);
 
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const id = restore.current;
     if (id === null) return;
     restore.current = null;

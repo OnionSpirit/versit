@@ -6,13 +6,13 @@ import {
 import { ErrorNotice } from "../../shared/ErrorNotice";
 import { IslandResizers } from "../../shared/IslandResizers";
 import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+  observe,
+  afterLayout,
+  derived,
+  viewRef,
+  viewState,
+  type View,
+} from "@ui/bindings";
 import { history, type Commit } from "../../ipc/history";
 import { errorText, type Snapshot } from "../../ipc/repository";
 import { ChangesTree } from "../changes/ChangesTree";
@@ -35,7 +35,7 @@ type Props = {
   truncated: boolean;
   direction?: "outgoing" | "incoming";
   placeholder?: string;
-  render?: (graph: ReactNode, tree: ReactNode) => ReactNode;
+  render?: (graph: View, tree: View) => View;
 };
 export function Outgoing({
   projectId,
@@ -58,26 +58,26 @@ export function Outgoing({
     keys: commits[0] ? [commits[0].oid] : [],
     anchor: commits[0]?.oid ?? "",
   };
-  const [picked, setPicked] = useState<{
+  const [picked, setPicked] = viewState<{
     scope: string;
     value: CommitSelection;
   }>({ scope, value: initial });
   const selection = picked.scope === scope ? picked.value : initial;
-  const [parentState, setParents] = useState<{
+  const [parentState, setParents] = viewState<{
     scope: string;
     value: Record<string, string>;
   }>({ scope, value: {} });
   const parents = parentState.scope === scope ? parentState.value : {};
-  const [loaded, setLoaded] = useState<{
+  const [loaded, setLoaded] = viewState<{
     key: string;
     contexts: CommitContext[];
   }>();
-  const [failure, setFailure] = useState<{ key: string; message: string }>();
-  const [retry, setRetry] = useState(0);
-  const [top, setTop] = useState(0);
-  const [pendingFocus, setPendingFocus] = useState("");
-  const list = useRef<HTMLDivElement>(null);
-  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const [failure, setFailure] = viewState<{ key: string; message: string }>();
+  const [retry, setRetry] = viewState(0);
+  const [top, setTop] = viewState(0);
+  const [pendingFocus, setPendingFocus] = viewState("");
+  const list = viewRef<HTMLDivElement>(null);
+  const buttons = viewRef(new Map<string, HTMLButtonElement>());
   const selectedIds = new Set(selection.keys);
   const selected = commits.filter((commit) => selectedIds.has(commit.oid));
   const contextKey = JSON.stringify([
@@ -88,11 +88,11 @@ export function Outgoing({
     ]),
   ]);
   const error = failure?.key === contextKey ? failure.message : "";
-  useEffect(() => {
+  observe(() => {
     setTop(0);
     if (list.current) list.current.scrollTop = 0;
   }, [scope]);
-  useEffect(() => {
+  observe(() => {
     if (placeholder) return;
     let live = true;
     setFailure(undefined);
@@ -135,7 +135,7 @@ export function Outgoing({
       live = false;
     };
   }, [contextKey, retry]);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (!pendingFocus) return;
     const button = buttons.current.get(pendingFocus);
     if (button) {
@@ -143,7 +143,7 @@ export function Outgoing({
       setPendingFocus("");
     }
   }, [pendingFocus, top]);
-  const rows = useMemo(() => graph(commits), [commits]);
+  const rows = derived(() => graph(commits), [commits]);
   const lanes = rows.reduce(
     (count, row) => Math.max(count, row.before.length, row.after.length),
     1,

@@ -1,7 +1,7 @@
 import { CommitActions } from "../replay/CommitActions";
 import type { Snapshot } from "../../ipc/repository";
-import { useEffect, useState, type ReactNode } from "react";
-import { GitBranch, GitCommitHorizontal, Tag } from "lucide-react";
+import { observe, viewState, type View } from "@ui/bindings";
+import { GitBranch, GitCommitHorizontal, Tag } from "@ui/icons";
 import {
   history,
   type Branch,
@@ -30,7 +30,7 @@ type Props = {
   openHistory: (repoId: string, path: string) => void;
   onParent: (parent: string) => void;
   onGoToParent?: (parent: string) => void;
-  pin?: ReactNode;
+  pin?: View;
   comparedTo?: string;
   fileId?: string;
   path?: string;
@@ -38,8 +38,8 @@ type Props = {
 };
 
 function Membership({ repoId, commit }: Revision) {
-  const [refs, setRefs] = useState<Branch[] | null>();
-  useEffect(() => {
+  const [refs, setRefs] = viewState<Branch[] | null>();
+  observe(() => {
     let live = true;
     void history.containing(repoId, commit.oid).then(
       (value) => {
@@ -100,12 +100,12 @@ export function CommitChanges({
   const key = JSON.stringify(
     revisions.map((r) => [r.repoId, r.commit.oid, r.parent]),
   );
-  const [loaded, setLoaded] = useState<{
+  const [loaded, setLoaded] = viewState<{
     key: string;
     entries: (Details | null)[];
   }>();
-  const [error, setError] = useState("");
-  useEffect(() => {
+  const [error, setError] = viewState("");
+  observe(() => {
     let live = true;
     setError("");
     async function read() {

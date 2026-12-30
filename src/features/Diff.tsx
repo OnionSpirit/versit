@@ -1,6 +1,6 @@
 import { Tooltip } from "../shared/Tooltip";
 import { useDiffDisplay } from "./diffPreferences";
-import { Columns2, Rows2, FileCode2 } from "lucide-react";
+import { Columns2, Rows2, FileCode2 } from "@ui/icons";
 import { stats, type Change } from "./sample";
 function code(line: string) {
   return line

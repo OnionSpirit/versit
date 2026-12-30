@@ -1,4 +1,4 @@
-import { repositoryName } from "../../repositoryView";
+import { change_groups, select_commit } from "../../../generated/diff/diff.js";
 import type { ChangedFile, Commit } from "../../ipc/history";
 export type CommitContext = {
   sourceLabel?: string;
@@ -21,51 +21,44 @@ export type ChangeFile = ChangedFile & {
 };
 export type ChangeGroup = { key: string; label: string; files: ChangeFile[] };
 export function changeGroups(contexts: CommitContext[]): ChangeGroup[] {
-  const multipleRepos = new Set(contexts.map((item) => item.repoId)).size > 1;
-  const groups = contexts.map((context) => ({
-    key: `${context.repoId}/${context.oid}/${context.parent ?? ""}`,
-    label:
-      (multipleRepos ? repositoryName(context.repository) + " · " : "") +
-      [context.sourceLabel, context.oid.slice(0, 8), context.subject]
-        .filter(Boolean)
-        .join(" · "),
-    files: context.files.map((file) => ({
-      ...file,
-      key: JSON.stringify([
-        context.repoId,
-        context.oid,
-        context.parent,
-        file.id,
-      ]),
-      sourceLabel: context.sourceLabel,
-      commit: context.commit,
-      repoId: context.repoId,
-      repository: context.repository,
-      oid: context.oid,
-      parent: context.parent,
-    })),
+  // Rust returns source indices, so commit metadata and file identity stay in
+  // the existing store instead of being copied into every serialized row.
+  const groups = JSON.parse(
+    change_groups(
+      JSON.stringify(
+        contexts.map((context) => ({
+          repoId: context.repoId,
+          repository: context.repository,
+          oid: context.oid,
+          parent: context.parent,
+          subject: context.subject,
+          sourceLabel: context.sourceLabel,
+          files: context.files.map(({ id, path, oldPath }) => [
+            id,
+            path,
+            oldPath,
+          ]),
+        })),
+      ),
+    ),
+  ) as { key: string; label: string; files: [number, number, string][] }[];
+  return groups.map((group) => ({
+    key: group.key,
+    label: group.label,
+    files: group.files.map(([contextIndex, fileIndex, key]) => {
+      const context = contexts[contextIndex];
+      return {
+        ...context.files[fileIndex],
+        key,
+        sourceLabel: context.sourceLabel,
+        commit: context.commit,
+        repoId: context.repoId,
+        repository: context.repository,
+        oid: context.oid,
+        parent: context.parent,
+      };
+    }),
   }));
-  const seen = new Map<string, number>();
-  let conflict = false;
-  groups.forEach((group, index) => {
-    for (const file of group.files) {
-      for (const path of [file.path, file.oldPath]) {
-        if (!path) continue;
-        const key = JSON.stringify([file.repoId, path]);
-        if (seen.has(key) && seen.get(key) !== index) conflict = true;
-        seen.set(key, index);
-      }
-    }
-  });
-  return conflict
-    ? groups
-    : [
-        {
-          key: "combined",
-          label: "Changes",
-          files: groups.flatMap((group) => group.files),
-        },
-      ];
 }
 export type CommitSelection = { keys: string[]; anchor: string };
 export function selectCommit(
@@ -75,21 +68,13 @@ export function selectCommit(
   toggle: boolean,
   range: boolean,
 ): CommitSelection {
-  const from = order.indexOf(previous.anchor),
-    to = order.indexOf(key);
-  if (range && from >= 0 && to >= 0) {
-    const keys = order.slice(Math.min(from, to), Math.max(from, to) + 1);
-    return {
-      keys: toggle ? [...new Set([...previous.keys, ...keys])] : keys,
-      anchor: previous.anchor,
-    };
-  }
-  return {
-    keys: toggle
-      ? previous.keys.includes(key)
-        ? previous.keys.filter((item) => item !== key)
-        : [...previous.keys, key]
-      : [key],
-    anchor: key,
-  };
+  return JSON.parse(
+    select_commit(
+      JSON.stringify(previous),
+      key,
+      JSON.stringify(order),
+      toggle,
+      range,
+    ),
+  ) as CommitSelection;
 }

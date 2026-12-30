@@ -1,5 +1,5 @@
-import { Check, GitBranch } from "lucide-react";
-import type { ReactNode } from "react";
+import { Check, GitBranch } from "@ui/icons";
+import type { View } from "@ui/bindings";
 import type { Branch } from "../ipc/history";
 import "./branch-label.css";
 
@@ -37,7 +37,7 @@ export function BranchLabel({
 }: {
   branch: Branch;
   hint?: string;
-  children?: ReactNode;
+  children?: View;
 }) {
   const Icon = branch.current ? Check : GitBranch;
   return (

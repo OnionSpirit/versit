@@ -1,6 +1,6 @@
 use crate::{repository::Repositories, windows::authorized};
 use tauri::{State, WebviewWindow};
-use versit_git_cli::{Branch, Details, GitError, LogPage, LogQuery, Patch};
+use versit_git_cli::{Branch, Details, GitError, LogPage, LogQuery};
 type Result<T> = std::result::Result<T, GitError>;
 
 pub(crate) async fn check(window: &WebviewWindow, repos: &Repositories, id: &str) -> Result<()> {
@@ -86,9 +86,9 @@ pub async fn commit_diff(
     parent: Option<String>,
     file_id: String,
     full: Option<bool>,
-) -> Result<Patch> {
+) -> Result<tauri::ipc::Response> {
     check(&window, &repos, &repo_id).await?;
-    repos
+    let patch = repos
         .with_root(&repo_id, |path| async move {
             versit_git_cli::commit_diff_with_context(
                 &path,
@@ -99,7 +99,8 @@ pub async fn commit_diff(
             )
             .await
         })
-        .await
+        .await?;
+    crate::patch_transport::response(patch, None)
 }
 
 #[tauri::command]

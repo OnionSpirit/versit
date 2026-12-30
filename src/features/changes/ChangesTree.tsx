@@ -1,100 +1,94 @@
-import { repositoryName } from "../../repositoryView";
 import { Tooltip } from "../../shared/Tooltip";
-import { useState, type ReactNode } from "react";
+import { derived, viewState, type View } from "@ui/bindings";
 import {
   GitCompare,
   FileClock,
   FileCode2,
   Folder,
   ChevronDown,
-} from "lucide-react";
+} from "@ui/icons";
 import type { ChangeFile, ChangeGroup } from "./model";
+import { changeTree, type ChangeTree } from "./treeEngine";
 import "./changes-tree.css";
 
-type FolderNode = { folders: Map<string, FolderNode>; files: ChangeFile[] };
-function folders(files: ChangeFile[]): FolderNode {
-  const tree: FolderNode = { folders: new Map(), files: [] };
-  for (const file of files) {
-    let node = tree;
-    for (const part of file.path.split("/").slice(0, -1)) {
-      if (!node.folders.has(part))
-        node.folders.set(part, { folders: new Map(), files: [] });
-      node = node.folders.get(part)!;
-    }
-    node.files.push(file);
-  }
-  return tree;
-}
 function FileNodes({
-  node,
+  tree,
+  index,
+  files,
   active,
   onSelect,
   onOpen,
   onHistory,
 }: {
-  node: FolderNode;
+  tree: ChangeTree;
+  index: number;
+  files: ChangeFile[];
   active?: string;
   onSelect?: (file: ChangeFile) => void;
   onOpen?: (file: ChangeFile) => void;
   onHistory?: (file: ChangeFile) => void;
 }) {
+  const node = tree.nodes[index];
   return (
     <>
-      {[...node.folders]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([name, child]) => (
-          <details className="changes-directory" key={name} open>
-            <summary>
-              <ChevronDown size={13} />
-              <Folder size={14} />
-              <span>{name}</span>
-            </summary>
-            <FileNodes
-              node={child}
-              active={active}
-              onSelect={onSelect}
-              onOpen={onOpen}
-              onHistory={onHistory}
-            />
-          </details>
-        ))}
-      {node.files.map((file) => (
-        <div
-          className="changes-file"
-          key={file.key}
-          data-status={file.status[0]}
-        >
-          <button
-            aria-pressed={file.key === active}
-            data-hint={
-              file.oldPath ? `${file.oldPath} → ${file.path}` : file.path
-            }
-            onClick={() => onSelect?.(file)}
-            onDoubleClick={() => onOpen?.(file)}
-            onKeyDown={(event) => {
-              if (onOpen && event.key === "Enter") {
-                event.preventDefault();
-                if (!event.repeat) onOpen(file);
-              }
-            }}
-          >
-            <FileCode2 size={14} />
-            <span>{file.path.split("/").at(-1)}</span>
-            {file.sourceLabel && <small>{file.sourceLabel}</small>}
-            <small>{file.status}</small>
-          </button>
-          {onHistory && (
-            <Tooltip inline label="File history">
-              <button
-                aria-label={`History ${file.path}`}
-                onClick={() => onHistory(file)}
-              >
-                <FileClock size={14} />
-              </button>
-            </Tooltip>
-          )}
-        </div>
+      {node.folders.map(({ name, node: child }) => (
+        <details className="changes-directory" key={name} open>
+          <summary>
+            <ChevronDown size={13} />
+            <Folder size={14} />
+            <span>{name}</span>
+          </summary>
+          <FileNodes
+            tree={tree}
+            index={child}
+            files={files}
+            active={active}
+            onSelect={onSelect}
+            onOpen={onOpen}
+            onHistory={onHistory}
+          />
+        </details>
       ))}
+      {node.files.map((fileIndex) => {
+        const file = files[fileIndex];
+        return (
+          <div
+            className="changes-file"
+            key={file.key}
+            data-status={file.status[0]}
+          >
+            <button
+              aria-pressed={file.key === active}
+              data-hint={
+                file.oldPath ? `${file.oldPath} → ${file.path}` : file.path
+              }
+              onClick={() => onSelect?.(file)}
+              onDoubleClick={() => onOpen?.(file)}
+              onKeyDown={(event) => {
+                if (onOpen && event.key === "Enter") {
+                  event.preventDefault();
+                  if (!event.repeat) onOpen(file);
+                }
+              }}
+            >
+              <FileCode2 size={14} />
+              <span>{tree.names[fileIndex]}</span>
+              {file.sourceLabel && <small>{file.sourceLabel}</small>}
+              <small>{file.status}</small>
+            </button>
+            {onHistory && (
+              <Tooltip inline label="File history">
+                <button
+                  aria-label={`History ${file.path}`}
+                  onClick={() => onHistory(file)}
+                >
+                  <FileClock size={14} />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -115,24 +109,20 @@ export function ChangesTree({
   onOpen?: (file: ChangeFile) => void;
   onHistory?: (file: ChangeFile) => void;
   onGroupSelect?: (file: ChangeFile) => void;
-  footer?: ReactNode;
-  companion?: ReactNode;
+  footer?: View;
+  companion?: View;
   showDiff?: (files: ChangeFile[]) => void;
 }) {
-  const [picked, setPicked] = useState<string>();
-  const [selectedGroup, setSelectedGroup] = useState("");
+  const [picked, setPicked] = viewState<string>();
+  const [selectedGroup, setSelectedGroup] = viewState("");
   const group =
     (!onGroupSelect
       ? groups.find((item) => item.key === selectedGroup)
       : undefined) ??
     groups.find((item) => item.files.some((file) => file.key === active)) ??
     groups[0];
-  const repositories = new Map<string, ChangeFile[]>();
-  for (const file of group?.files ?? []) {
-    const existing = repositories.get(file.repoId);
-    if (existing) existing.push(file);
-    else repositories.set(file.repoId, [file]);
-  }
+  const files = group?.files;
+  const tree = derived(() => changeTree(files ?? []), [files]);
   return (
     <section
       className={"changes-tree" + (showDiff || footer ? " with-actions" : "")}
@@ -162,15 +152,15 @@ export function ChangesTree({
             </div>
           )}
           {!group?.files.length && <p>No changed files</p>}
-          {[...repositories].map(([repoId, files]) => (
+          {tree.repositories.map(({ repoId, name, repository, root }) => (
             <div key={repoId} className="changes-repository">
-              {repositories.size > 1 && (
-                <strong data-hint={files[0].repository}>
-                  {repositoryName(files[0].repository)}
-                </strong>
+              {tree.repositories.length > 1 && (
+                <strong data-hint={repository}>{name}</strong>
               )}
               <FileNodes
-                node={folders(files)}
+                tree={tree}
+                index={root}
+                files={files ?? []}
                 active={active ?? picked}
                 onOpen={onOpen}
                 onSelect={(file) => {

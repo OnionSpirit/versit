@@ -1,5 +1,5 @@
 import { readMetric } from "../theme/metrics";
-import { useLayoutEffect, type RefObject } from "react";
+import { afterLayout, type RefObject } from "@ui/bindings";
 
 // Keep the panel's border directly under the join. If the preferred edge
 // would leave the window, try the other edge before using two shoulders.
@@ -10,7 +10,7 @@ export function useAttachedDropdown(
   align: "left" | "right",
   direction: "down" | "up" = "down",
 ) {
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const button = trigger.current;
     const popup = panel.current;
     if (!open || !button || !popup) return;

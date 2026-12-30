@@ -1233,13 +1233,14 @@ pub async fn known_branch_diff(
     repo_id: String,
     generation: String,
     request: KnownDiffRequest,
-) -> Result<versit_git_cli::Patch> {
+) -> Result<tauri::ipc::Response> {
     if window.label() != "main" {
         return Err(stale());
     }
     let _guard = state.updates.lock().await;
     let root = checked_known_root(&state, &project_id, &repo_id, &generation).await?;
-    known_diff(&root, request).await
+    let patch = known_diff(&root, request).await?;
+    crate::patch_transport::response(patch, None)
 }
 
 async fn known_diff(root: &Root, request: KnownDiffRequest) -> Result<versit_git_cli::Patch> {
@@ -1676,7 +1677,7 @@ pub async fn read_diff(
     file_id: String,
     layer: Layer,
     full: Option<bool>,
-) -> Result<WorkingPatch> {
+) -> Result<tauri::ipc::Response> {
     let owner = state.project_for_root(&repo_id).await?;
     if !crate::windows::authorized(&window, &owner) {
         return Err(stale());
@@ -1744,7 +1745,7 @@ pub async fn read_diff(
     {
         return Err(stale());
     }
-    Ok(result)
+    crate::patch_transport::response(result.patch, Some(&result.fingerprint))
 }
 #[tauri::command]
 pub async fn close_repository(state: State<'_, Repositories>, repo_id: String) -> Result<()> {

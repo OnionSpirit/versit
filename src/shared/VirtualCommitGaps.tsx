@@ -1,9 +1,9 @@
 import {
-  useLayoutEffect,
-  useState,
+  afterLayout,
+  viewState,
   type CSSProperties,
   type RefObject,
-} from "react";
+} from "@ui/bindings";
 import { commitRowHeight as rowHeight } from "../theme/metrics";
 import "./virtual-commit-gaps.css";
 
@@ -33,8 +33,8 @@ export function useVirtualCommitWindow(
   overscan: number,
   minimum = 0,
 ) {
-  const [viewportHeight, setViewportHeight] = useState(1000);
-  useLayoutEffect(() => {
+  const [viewportHeight, setViewportHeight] = viewState(1000);
+  afterLayout(() => {
     const element = list.current;
     if (!element) return;
     const measure = () => {
@@ -52,7 +52,7 @@ export function useVirtualCommitWindow(
   };
 }
 
-// Native scrolling can expose a virtual gap before React paints its rows.
+// Native scrolling can expose a virtual gap before Leptos paints its rows.
 // Keep the fallback in those gaps, so loaded rows remain fully readable.
 export function VirtualCommitGaps({
   count,

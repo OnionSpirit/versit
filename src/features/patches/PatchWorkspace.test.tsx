@@ -1,12 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@ui-test";
 import { PatchWorkspace } from "./PatchWorkspace";
 import { patches } from "../../ipc/patches";
 import type { Project } from "../../ipc/repository";

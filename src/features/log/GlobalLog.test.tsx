@@ -1,12 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@ui-test";
 import { GlobalLog, ProjectBranches } from "./GlobalLog";
 import { history } from "../../ipc/history";
 import { openCommitDiff } from "../changes/DiffWindow";

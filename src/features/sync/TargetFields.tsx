@@ -1,6 +1,6 @@
 import { BranchOption } from "../../shared/BranchLabel";
-import { useId } from "react";
-import { ArrowLeft, ArrowRight, GitBranch } from "lucide-react";
+import { uniqueId } from "@ui/bindings";
+import { ArrowLeft, ArrowRight, GitBranch } from "@ui/icons";
 import type { Branch } from "../../ipc/history";
 import type { Snapshot } from "../../ipc/repository";
 import { defaultTarget } from "./operations";
@@ -71,7 +71,7 @@ export function TargetFields({
   disabled,
 }: TargetProps) {
   const { source, remote, branch } = route;
-  const list = useId();
+  const list = uniqueId();
   const prefix = "refs/remotes/" + remote + "/";
   const locals = refs.filter((ref) => ref.kind === "local" && !ref.readOnly);
   const local = source ?? root.branch;

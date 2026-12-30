@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { viewState } from "@ui/bindings";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@ui-test";
 import { LogFilters } from "./LogFilters";
 afterEach(cleanup);
 const empty = { search: "", author: "", path: "", since: "", until: "" };
@@ -115,7 +115,7 @@ it.each(["Since", "Until"] as const)(
 );
 it("clears dates and returns from calendar on Escape without closing filters", () => {
   function View() {
-    const [query, setQuery] = useState({ ...empty, until: "2025-01-03" });
+    const [query, setQuery] = viewState({ ...empty, until: "2025-01-03" });
     return (
       <LogFilters
         query={query}

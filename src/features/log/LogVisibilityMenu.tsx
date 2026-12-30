@@ -1,11 +1,11 @@
 import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import type { LucideIcon } from "lucide-react";
+  uniqueId,
+  afterLayout,
+  viewRef,
+  viewState,
+  type View,
+} from "@ui/bindings";
+import type { LucideIcon } from "@ui/icons";
 import { useAttachedDropdown } from "../../shared/useAttachedDropdown";
 
 export function LogVisibilityMenu({
@@ -21,13 +21,13 @@ export function LogVisibilityMenu({
   menuLabel: string;
   icon: LucideIcon;
   onOpen?: () => void;
-  children: ReactNode;
+  children: View;
 }) {
-  const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const focusLast = useRef(false);
-  const [open, setOpen] = useState(false);
+  const id = uniqueId();
+  const trigger = viewRef<HTMLButtonElement>(null);
+  const panel = viewRef<HTMLDivElement>(null);
+  const focusLast = viewRef(false);
+  const [open, setOpen] = viewState(false);
   const repos = variant === "repositories";
   function show(last = false) {
     focusLast.current = last;
@@ -47,7 +47,7 @@ export function LogVisibilityMenu({
     setOpen(false);
   }
 
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (!open) return;
     panel.current?.showPopover?.();
     const list = items();
@@ -110,13 +110,16 @@ export function LogVisibilityMenu({
               : "log-view-popup attached-dropdown"
           }
           onToggle={(event) => {
-            if ((event.nativeEvent as ToggleEvent).newState === "closed")
-              setOpen(false);
+            if (event.newState === "closed") setOpen(false);
           }}
           onBlur={(event) => {
             if (
               event.relatedTarget &&
-              !event.currentTarget.contains(event.relatedTarget) &&
+              !event.currentTarget.contains(
+                event.relatedTarget instanceof Node
+                  ? event.relatedTarget
+                  : null,
+              ) &&
               event.relatedTarget !== trigger.current
             )
               close();

@@ -1,12 +1,12 @@
-import { Clock, Star, Monitor, Cloud } from "lucide-react";
+import { Clock, Star, Monitor, Cloud } from "@ui/icons";
 import {
-  useId,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+  uniqueId,
+  observe,
+  afterLayout,
+  viewRef,
+  viewState,
+  type View,
+} from "@ui/bindings";
 import { roundedDivider } from "./roundedDivider";
 import { readRadius } from "../theme/metrics";
 import type { Branch } from "../ipc/history";
@@ -28,9 +28,9 @@ export function BranchSourceList({
   prefer?: Kind;
   localOnly?: boolean;
   saved?: { recent: Branch[]; favorites: Branch[] };
-  renderBranch: (branch: Branch) => ReactNode;
+  renderBranch: (branch: Branch) => View;
 }) {
-  const [selection, setSelection] = useState<{ query: string; kind: Kind }>({
+  const [selection, setSelection] = viewState<{ query: string; kind: Kind }>({
     query,
     kind: prefer,
   });
@@ -77,15 +77,15 @@ function BranchSourceSwitch({
   groups: Record<Kind, Branch[]>;
   select: (kind: Kind) => void;
 }) {
-  const id = useId().replaceAll(":", "");
+  const id = uniqueId().replaceAll(":", "");
 
-  const pill = useRef<HTMLDivElement>(null);
-  const [geometry, setGeometry] = useState(() => ({
+  const pill = viewRef<HTMLDivElement>(null);
+  const [geometry, setGeometry] = viewState(() => ({
     width: 224,
     height: 32,
     radius: readRadius("medium"),
   }));
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const node = pill.current;
     if (!node) return;
     const measure = () => {
@@ -110,9 +110,9 @@ function BranchSourceSwitch({
     observer?.observe(node);
     return () => observer?.disconnect();
   }, []);
-  const [hovered, setHovered] = useState<Kind | null>(null);
-  const [revealed, setRevealed] = useState<Kind | null>(null);
-  useEffect(() => {
+  const [hovered, setHovered] = viewState<Kind | null>(null);
+  const [revealed, setRevealed] = viewState<Kind | null>(null);
+  observe(() => {
     if (!hovered) return;
     const timer = setTimeout(() => setRevealed(hovered), 700);
     return () => clearTimeout(timer);
@@ -254,9 +254,9 @@ function BranchSourceSwitch({
 }
 
 function useExpansion(revealed: Kind | null) {
-  const [progress, setProgress] = useState(() => kinds.map(() => 0));
-  const current = useRef(progress);
-  useLayoutEffect(() => {
+  const [progress, setProgress] = viewState(() => kinds.map(() => 0));
+  const current = viewRef(progress);
+  afterLayout(() => {
     const from = current.current;
     const to = kinds.map((kind) => Number(kind === revealed));
     if (from.every((n, i) => n === to[i])) return;

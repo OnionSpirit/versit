@@ -1,9 +1,9 @@
 import { ErrorNotice } from "./shared/ErrorNotice";
 import { AppBrand } from "./shared/AppBrand";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { deferred, Pending, observe, viewState } from "@ui/bindings";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { Eye } from "lucide-react";
+import { Eye } from "@ui/icons";
 import { BranchMenu } from "./features/log/BranchMenu";
 import { RepositoryPanel } from "./features/RepositoryPanel";
 import { PatchWorkspace } from "./features/patches/PatchWorkspace";
@@ -21,7 +21,7 @@ import { repositories, errorText, type Project } from "./ipc/repository";
 import { restoreState, type Floating, type Tab } from "./tabs";
 
 // Conflict resolution and CodeMirror are needed only when those windows open.
-const ConflictWindow = lazy(() =>
+const ConflictWindow = deferred(() =>
   import("./features/conflicts/ConflictWindow").then((m) => ({
     default: m.ConflictWindow,
   })),
@@ -143,9 +143,9 @@ export function TabPanel({
 }
 
 export function DetachedWindow() {
-  const [tab, setTab] = useState<Tab>();
-  const [branchesRequest, requestBranches] = useState(0);
-  const [project, setProject] = useState<Project>();
+  const [tab, setTab] = viewState<Tab>();
+  const [branchesRequest, requestBranches] = viewState(0);
+  const [project, setProject] = viewState<Project>();
   function updateProject(next: Project) {
     setProject((previous) =>
       (previous?.branchRevision ?? 0) > (next.branchRevision ?? 0)
@@ -153,10 +153,10 @@ export function DetachedWindow() {
         : next,
     );
   }
-  const [error, setError] = useState("");
-  const [stopping, setStopping] = useState(false);
-  const [conflictFileId, setConflictFileId] = useState<string>();
-  const [diff, setDiff] = useState<{
+  const [error, setError] = viewState("");
+  const [stopping, setStopping] = viewState(false);
+  const [conflictFileId, setConflictFileId] = viewState<string>();
+  const [diff, setDiff] = viewState<{
     files: ChangeFile[];
     working?: WorkingDiff;
     editor?: EditorSession;
@@ -187,7 +187,7 @@ export function DetachedWindow() {
       setStopping(false);
     }
   }
-  useEffect(() => {
+  observe(() => {
     void invoke<Floating>("window_tab")
       .then(async (entry) => {
         if (entry.tab.kind === "conflict") {
@@ -229,7 +229,7 @@ export function DetachedWindow() {
       })
       .catch((e) => setError(errorText(e)));
   }, []);
-  useEffect(() => {
+  observe(() => {
     if (!tab || tab.kind === "diff" || tab.kind === "conflict") return;
     const subscription = listen<string>("branches-changed", ({ payload }) => {
       if (payload === tab.projectId)
@@ -242,7 +242,7 @@ export function DetachedWindow() {
       void subscription.then((dispose) => dispose());
     };
   }, [tab]);
-  useEffect(() => {
+  observe(() => {
     if (!tab || !isRepositoryTab(tab)) return;
     const subscription = listen("open-branches", () =>
       requestBranches((n) => n + 1),
@@ -253,13 +253,13 @@ export function DetachedWindow() {
   }, [tab]);
   if (tab?.kind === "conflict" && tab.repoId)
     return (
-      <Suspense fallback={null}>
+      <Pending fallback={null}>
         <ConflictWindow
           projectId={tab.projectId}
           repoId={tab.repoId}
           fileId={conflictFileId}
         />
-      </Suspense>
+      </Pending>
     );
   if (tab?.kind === "diff" && diff)
     return (

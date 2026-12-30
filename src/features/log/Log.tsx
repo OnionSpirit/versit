@@ -10,8 +10,8 @@ import {
 import { ErrorNotice } from "../../shared/ErrorNotice";
 import { IslandResizers } from "../../shared/IslandResizers";
 import { Tooltip } from "../../shared/Tooltip";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw, GitCompare } from "lucide-react";
+import { observe, derived, viewRef, viewState } from "@ui/bindings";
+import { RefreshCw, GitCompare } from "@ui/icons";
 import {
   history,
   type Branch,
@@ -86,26 +86,27 @@ export function Log({
   const [parent, setParent] = useTabState<string>(tabId, "logParent", "");
   const [fileId, setFileId] = useTabState<string>(tabId, "logFile", "");
   const [depth, setDepth] = useTabState(tabId, "pageDepth", 1);
-  const restoreDepth = useRef(depth);
-  const cursor = useRef<string | undefined>(undefined);
+  const restoreDepth = viewRef(depth);
+  const cursor = viewRef<string | undefined>(undefined);
   const [pinned, setPinned] = useTabState(tabId, "pinned", "");
-  const [branchSearch, setBranchSearch] = useState("");
-  const [branches, setBranches] = useState<Record<string, Branch[]>>({});
-  const [commits, setCommits] = useState<Commit[]>([]);
-  const [hasMore, setHasMore] = useState(false),
-    [loading, setLoading] = useState(false),
-    [error, setError] = useState("");
-  const [revision, setRevision] = useState(0);
-  const [top, setTop] = useState(0);
-  const requestKey = JSON.stringify([repoId, query, revision]);
-  const currentRequest = useRef(requestKey);
+  const [branchSearch, setBranchSearch] = viewState("");
+  const [branches, setBranches] = viewState<Record<string, Branch[]>>({});
+  const [commits, setCommits] = viewState<Commit[]>([]);
+  const [hasMore, setHasMore] = viewState(false),
+    [loading, setLoading] = viewState(false),
+    [error, setError] = viewState("");
+  const [revision, setRevision] = viewState(0);
+  const [top, setTop] = viewState(0);
+  const requestKey = JSON.stringify([repoId, query, revision, branchRevision]);
+  const displayed = viewRef<string | null>(null);
+  const currentRequest = viewRef(requestKey);
   currentRequest.current = requestKey;
-  const list = useRef<HTMLDivElement>(null);
+  const list = viewRef<HTMLDivElement>(null);
   const columns = useLogColumns();
   const active = roots.find((root) => root.repoId === repoId) ?? roots[0];
   const repo = active?.repoId ?? "";
   const fingerprint = roots.map((r) => r.repoId + ":" + r.head).join("|");
-  useEffect(() => {
+  observe(() => {
     let live = true;
     void Promise.allSettled(
       roots.map(
@@ -133,14 +134,22 @@ export function Log({
       live = false;
     };
   }, [fingerprint, revision, branchRevision]);
-  useEffect(() => {
+  observe(() => {
     let live = true;
     setLoading(true);
     setError("");
-    setCommits([]);
-    setHasMore(false);
-    setTop(0);
-    if (list.current) list.current.scrollTop = 0;
+    // Returning from a diff refreshes branch metadata. Keep the current
+    // immutable OIDs and details mounted until their replacement arrives.
+    const scope = JSON.stringify([repo, query, active?.head, active?.branch]);
+    const refreshing = !!repo && displayed.current === scope;
+    if (!refreshing) {
+      displayed.current = null;
+      setCommits([]);
+      setHasMore(false);
+      setTop(0);
+      if (list.current) list.current.scrollTop = 0;
+    }
+    const requestedPages = refreshing ? depth : restoreDepth.current;
     if (!repo) {
       setLoading(false);
       return;
@@ -152,7 +161,7 @@ export function Log({
           if (!live) return;
           let loaded = page.commits;
           let pages = 1;
-          while (page.hasMore && pages < restoreDepth.current && live) {
+          while (page.hasMore && pages < requestedPages && live) {
             page = await history.log(repo, {
               ...query,
               skip: loaded.length,
@@ -162,13 +171,14 @@ export function Log({
             pages++;
           }
           if (!live) return;
+          displayed.current = scope;
           cursor.current = page.cursor;
           restoreDepth.current = 1;
           setDepth(pages);
           setCommits(loaded);
           setHasMore(page.hasMore);
           const index = loaded.findIndex((c) => c.oid === selected);
-          if (index >= 0)
+          if (!refreshing && index >= 0)
             requestAnimationFrame(() => {
               if (live && list.current)
                 list.current.scrollTop = Math.max(
@@ -188,7 +198,7 @@ export function Log({
       live = false;
       clearTimeout(timer);
     };
-  }, [repo, query, revision, branchRevision]);
+  }, [repo, query, revision, branchRevision, active?.head, active?.branch]);
   const selectedSet = new Set(selection?.keys);
   const retained = commits.filter((item) => selectedSet.has(item.oid));
   const chosen =
@@ -214,7 +224,7 @@ export function Log({
           ? parent
           : (item.parents[0] ?? null),
   }));
-  const rows = useMemo(
+  const rows = derived(
     () =>
       graph(
         commits,
@@ -235,7 +245,7 @@ export function Log({
     8,
     70,
   );
-  const lanes = useMemo(
+  const lanes = derived(
     () =>
       rows.reduce(
         (n, row) => Math.max(n, row.before.length, row.after.length),

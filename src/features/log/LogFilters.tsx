@@ -1,24 +1,24 @@
 import {
-  type ReactNode,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+  type View,
+  uniqueId,
+  afterLayout,
+  viewRef,
+  viewState,
+} from "@ui/bindings";
 import {
   ArrowLeft,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   ListFilter,
-} from "lucide-react";
+} from "@ui/icons";
 import type { Query } from "../../ipc/history";
 import { useAttachedDropdown } from "../../shared/useAttachedDropdown";
 import "./log-filters.css";
 
 type Key = "search" | "author" | "path" | "since" | "until";
 type Props = {
-  children?: ReactNode;
+  children?: View;
   head?: string | null;
   query: Pick<Query, Key>;
   onChange: (key: Key, value: string) => void;
@@ -69,31 +69,31 @@ export function LogFilters({
   onChange,
   onReset,
 }: Props) {
-  const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const dateInput = useRef<HTMLInputElement>(null);
-  const focusDay = useRef(false);
-  const caret = useRef<number | null>(null);
-  const [draft, setDraft] = useState("");
-  const returnDate = useRef<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const [calendar, setCalendar] = useState<"since" | "until" | null>(null);
-  const [day, setDay] = useState(() => new Date());
+  const id = uniqueId();
+  const trigger = viewRef<HTMLButtonElement>(null);
+  const panel = viewRef<HTMLDivElement>(null);
+  const dateInput = viewRef<HTMLInputElement>(null);
+  const focusDay = viewRef(false);
+  const caret = viewRef<number | null>(null);
+  const [draft, setDraft] = viewState("");
+  const returnDate = viewRef<string | null>(null);
+  const [open, setOpen] = viewState(false);
+  const [calendar, setCalendar] = viewState<"since" | "until" | null>(null);
+  const [day, setDay] = viewState(() => new Date());
   const count = keys.filter((key) => query[key]).length;
   function close() {
     panel.current?.hidePopover?.();
     setOpen(false);
     setCalendar(null);
   }
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (!open) return;
     const node = panel.current!;
     node.showPopover?.();
     node.querySelector<HTMLInputElement>("input")?.focus();
   }, [open]);
   useAttachedDropdown(open, trigger, panel, "right");
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (calendar && focusDay.current) {
       focusDay.current = false;
       panel.current
@@ -108,7 +108,7 @@ export function LogFilters({
       returnDate.current = null;
     }
   }, [calendar, day]);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (
       caret.current !== null &&
       document.activeElement === dateInput.current
@@ -209,7 +209,7 @@ export function LogFilters({
           role="dialog"
           aria-label="Commit filters"
           onToggle={(event) => {
-            if ((event.nativeEvent as ToggleEvent).newState === "closed") {
+            if (event.newState === "closed") {
               setOpen(false);
               setCalendar(null);
             }
@@ -303,7 +303,8 @@ export function LogFilters({
                         )
                       }
                       onPaste={(event) => {
-                        const text = event.clipboardData.getData("text").trim();
+                        const text =
+                          event.clipboardData?.getData("text").trim() ?? "";
                         const parsed = /^\d{4}-\d{2}-\d{2}$/.test(text)
                           ? parse(text)
                           : null;

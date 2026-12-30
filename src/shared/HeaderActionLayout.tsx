@@ -1,26 +1,26 @@
 import {
-  createContext,
-  useContext,
-  useLayoutEffect,
-  useRef,
-  useState,
+  defineContext,
+  readContext,
+  afterLayout,
+  viewRef,
+  viewState,
   type ButtonHTMLAttributes,
-  type ReactNode,
+  type View,
   type RefObject,
-} from "react";
-import { ChevronDown } from "lucide-react";
+} from "@ui/bindings";
+import { ChevronDown } from "@ui/icons";
 import "./header-actions.css";
-const Labels = createContext<boolean | null>(null);
+const Labels = defineContext<boolean | null>(null);
 export function HeaderActionLayout({
   children,
   headerRef,
 }: {
-  children: ReactNode;
+  children: View;
   headerRef?: RefObject<HTMLElement | null>;
 }) {
-  const anchor = useRef<HTMLSpanElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  useLayoutEffect(() => {
+  const anchor = viewRef<HTMLSpanElement>(null);
+  const [expanded, setExpanded] = viewState(false);
+  afterLayout(() => {
     const header = headerRef?.current ?? anchor.current?.closest("header");
     if (!header || typeof ResizeObserver === "undefined") return;
     let frame = 0,
@@ -126,9 +126,9 @@ export function HeaderAction({
   hint?: string;
   attached?: boolean;
   chevron?: boolean;
-  children: ReactNode;
+  children: View;
 }) {
-  const expanded = useContext(Labels);
+  const expanded = readContext(Labels);
   if (expanded === null)
     return (
       <button

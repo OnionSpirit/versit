@@ -1,12 +1,6 @@
-import { useState } from "react";
+import { viewState } from "@ui/bindings";
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@ui-test";
 import { useColumnDrag } from "./useColumnDrag";
 import type { LogColumn } from "./LogView";
 
@@ -102,7 +96,7 @@ function setup(reduced = false, viewportWidth = 260, initialScroll = 0) {
     value: animate,
   });
   function Heading() {
-    const [names, setNames] = useState(initial);
+    const [names, setNames] = viewState(initial);
     const propsFor = useColumnDrag(names, (source, target) => {
       reorder(source, target);
       setNames((previous) => {

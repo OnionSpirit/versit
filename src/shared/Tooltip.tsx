@@ -1,19 +1,19 @@
 import {
-  cloneElement,
-  useId,
-  useEffect,
-  useLayoutEffect,
-  useState,
+  withProps,
+  uniqueId,
+  observe,
+  afterLayout,
+  viewState,
   type HTMLAttributes,
-  type ReactElement,
-} from "react";
+  type ViewElement,
+} from "@ui/bindings";
 import { placeCallout } from "./callout";
 import "./tooltip.css";
 
 type Props = {
   label: string;
   inline?: boolean;
-  children: ReactElement<HTMLAttributes<HTMLElement>>;
+  children: ViewElement;
 };
 
 // A hint only extends the direct actions of a toolbar. Nested menus,
@@ -66,7 +66,7 @@ function place(source: HTMLElement, popup: HTMLElement, bar: HTMLElement) {
 
 export function Tooltip({ label, children, inline }: Props) {
   return inline ? (
-    cloneElement(children, {
+    withProps(children, {
       "data-hint": label,
     } as HTMLAttributes<HTMLElement>)
   ) : (
@@ -87,9 +87,9 @@ function owner(target: EventTarget | null) {
 // A single delegated layer also serves virtualized rows and text without
 // inserting wrappers into tables, trees or tab layouts.
 export function HintLayer() {
-  const id = useId();
-  const [active, setActive] = useState<HTMLElement | null>(null);
-  useEffect(() => {
+  const id = uniqueId();
+  const [active, setActive] = viewState<HTMLElement | null>(null);
+  observe(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let current: HTMLElement | null = null;
     let pressed = false;
@@ -165,7 +165,7 @@ export function HintLayer() {
       controller.abort();
     };
   }, []);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (!active?.isConnected || active.closest("[hidden]")) return;
     const source = active.matches(".tooltip-source")
       ? (active.querySelector<HTMLElement>("button") ?? active)

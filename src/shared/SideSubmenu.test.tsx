@@ -1,11 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@ui-test";
 import { SideSubmenu, SideSubmenuGroup } from "./SideSubmenu";
 
 afterEach(() => {

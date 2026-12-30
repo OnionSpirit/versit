@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render } from "@ui-test";
 import { afterEach, expect, it } from "vitest";
 import { FooterTabShape } from "./FooterTabShape";
 import { tabDock } from "./tabDock";

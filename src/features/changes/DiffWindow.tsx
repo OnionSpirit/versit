@@ -11,9 +11,9 @@ import { AppBrand } from "../../shared/AppBrand";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { editor, type EditorSession } from "../../ipc/editor";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { deferred, Pending, observe, viewRef, viewState } from "@ui/bindings";
 import { invoke } from "@tauri-apps/api/core";
-import { FilePenLine, ExternalLink, FileCode2, GitCompare } from "lucide-react";
+import { FilePenLine, ExternalLink, FileCode2, GitCompare } from "@ui/icons";
 import { history } from "../../ipc/history";
 import {
   errorText,
@@ -32,7 +32,7 @@ import { ChangesTree } from "./ChangesTree";
 import { changeGroups, type ChangeFile, type CommitContext } from "./model";
 import "./diff-window.css";
 
-const Editor = lazy(() =>
+const Editor = deferred(() =>
   import("../editor/Editor").then((m) => ({ default: m.Editor })),
 );
 export type WorkingDiff = {
@@ -137,25 +137,25 @@ export function DiffWindow({
   initial?: string;
   display?: { full: boolean; split: boolean };
 }) {
-  const headerRef = useRef<HTMLElement>(null);
-  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
-  const [version, setVersion] = useState(false);
-  const [content, setContent] = useState("");
-  const [active, setActive] = useState(initial ?? "");
+  const headerRef = viewRef<HTMLElement>(null);
+  const [toolbar, setToolbar] = viewState<HTMLDivElement | null>(null);
+  const [version, setVersion] = viewState(false);
+  const [content, setContent] = viewState("");
+  const [active, setActive] = viewState(initial ?? "");
   const { full, split, setFull, setSplit } = useDiffDisplay(display);
-  const [result, setResult] = useState<{
+  const [result, setResult] = viewState<{
     key: string;
     full: boolean;
     patch: Patch;
   } | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = viewState("");
   const file = files.find((item) => item.key === active) ?? files[0];
   const current = working ?? file;
-  const [editing, setEditing] = useState<EditorSession | null>(
+  const [editing, setEditing] = viewState<EditorSession | null>(
     detachedEditor ?? null,
   );
-  const [opening, setOpening] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [opening, setOpening] = viewState(false);
+  const [saved, setSaved] = viewState(false);
   async function editWorkingFile() {
     if (!current || opening || editing) return;
     const root = { repoId: current.repoId, path: current.repository };
@@ -185,14 +185,14 @@ export function DiffWindow({
     if (detachedEditor) await getCurrentWindow().close();
     else setEditing(null);
   }
-  useEffect(() => {
+  observe(() => {
     if (!working || working.layer === "staged") return;
     const subscription = listen("detached-editor-saved", () => setSaved(true));
     return () => {
       void subscription.then((dispose) => dispose());
     };
   }, [working]);
-  useEffect(() => {
+  observe(() => {
     if (!current) return;
     let live = true;
     const request = working
@@ -214,7 +214,7 @@ export function DiffWindow({
       live = false;
     };
   }, [current?.key, full]);
-  useEffect(() => {
+  observe(() => {
     if (!version || !file) return;
     let live = true;
     setContent("Loading…");
@@ -266,7 +266,7 @@ export function DiffWindow({
       : { patch: "", message: "Loading changes…" };
   if (editing) {
     return (
-      <Suspense fallback={<p role="status">Opening editor…</p>}>
+      <Pending fallback={<p role="status">Opening editor…</p>}>
         <Editor
           root={editing.root}
           file={editing.file}
@@ -289,7 +289,7 @@ export function DiffWindow({
             },
           }}
         />
-      </Suspense>
+      </Pending>
     );
   }
   return (

@@ -1,11 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@ui-test";
 import { ConflictPanel } from "./ConflictPanel";
 
 vi.mock("./SourcePreview", () => ({

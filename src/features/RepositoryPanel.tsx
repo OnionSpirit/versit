@@ -1,8 +1,8 @@
 import { ActionRail } from "../shared/ActionRail";
 import { ErrorNotice, OperationNotice } from "../shared/ErrorNotice";
 import { operationButtons } from "./sync/buttons";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Archive, GitBranch, GitCommitHorizontal } from "lucide-react";
+import { observe, afterLayout, viewRef, viewState } from "@ui/bindings";
+import { Archive, GitBranch, GitCommitHorizontal } from "@ui/icons";
 
 import {
   errorText,
@@ -61,24 +61,24 @@ export function RepositoryPanel({
   const operation = useOperation(root.repoId);
   const localProject = { ...project, roots: [root], repositories: undefined };
   const commitId = tabId + "-commit";
-  const [mounted, setMounted] = useState<Tool[]>([]);
-  const [area, setArea] = useState<Area>("log");
+  const [mounted, setMounted] = viewState<Tool[]>([]);
+  const [area, setArea] = viewState<Area>("log");
   const keep = mounted.length > 0 || area !== "log";
-  useEffect(() => {
+  observe(() => {
     if (!keep || !retain) return;
     retain(tabId, true);
     return () => retain(tabId, false);
   }, [keep, retain, tabId]);
-  const current = useRef(!inactive);
+  const current = viewRef(!inactive);
   current.current = !inactive;
   function navigate(id = root.repoId, path?: string, oid?: string) {
     setArea("log");
     requestAnimationFrame(() => openHistory(id, path, oid));
   }
-  const [toolBusy, setAreaBusy] = useState(false);
-  const [commitBusy, setCommitBusy] = useState(false);
-  const [pushBusy, setPushBusy] = useState(false);
-  const [pullBusy, setPullBusy] = useState(false);
+  const [toolBusy, setAreaBusy] = viewState(false);
+  const [commitBusy, setCommitBusy] = viewState(false);
+  const [pushBusy, setPushBusy] = viewState(false);
+  const [pullBusy, setPullBusy] = viewState(false);
   const areaBusy =
     area === "commit"
       ? commitBusy
@@ -87,12 +87,12 @@ export function RepositoryPanel({
         : area === "pull"
           ? pullBusy
           : toolBusy;
-  const [error, setError] = useState("");
-  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = viewState("");
+  const [refreshing, setRefreshing] = viewState(false);
   // The explicit Branches action from Changes targets the log. A normal
   // tab activation (including the Repos arrow) preserves the active tool.
-  const handledRequest = useRef<number | undefined>(undefined);
-  useLayoutEffect(() => {
+  const handledRequest = viewRef<number | undefined>(undefined);
+  afterLayout(() => {
     if (
       !branchesRequest ||
       handledRequest.current === branchesRequest ||
@@ -105,13 +105,13 @@ export function RepositoryPanel({
     setArea("log");
   }, [branchesRequest, areaBusy, refreshing, inactive]);
 
-  const [revision, setRevision] = useState(0);
-  const alive = useRef(true);
+  const [revision, setRevision] = viewState(0);
+  const alive = viewRef(true);
 
-  const inFlight = useRef(false);
+  const inFlight = viewRef(false);
   const blocked = inactive || paused || areaBusy;
 
-  useEffect(() => {
+  observe(() => {
     alive.current = true;
     return () => {
       alive.current = false;
@@ -139,7 +139,7 @@ export function RepositoryPanel({
       if (alive.current) setError(errorText(failure));
     });
   }
-  useEffect(() => {
+  observe(() => {
     if (blocked) return;
     function keyboard(event: KeyboardEvent) {
       if (event.key === "F5") {

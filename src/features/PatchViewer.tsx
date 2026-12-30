@@ -1,14 +1,15 @@
+import type * as UI from "@ui/bindings";
 import { useDiffDisplay } from "./diffPreferences";
 import { HeaderAction } from "../shared/HeaderActionLayout";
 import {
-  useMemo,
-  useRef,
-  useState,
-  useLayoutEffect,
-  type ReactNode,
-} from "react";
-import { ArrowDown, ArrowUp, Columns2, FileCode2, Rows2 } from "lucide-react";
-import { createPortal } from "react-dom";
+  derived,
+  viewRef,
+  viewState,
+  afterLayout,
+  type View,
+  portal,
+} from "@ui/bindings";
+import { ArrowDown, ArrowUp, Columns2, FileCode2, Rows2 } from "@ui/icons";
 import { pairedLines, type PatchLine } from "./patch";
 import { usePatchDocument, WasmLines } from "./WasmPatch";
 import "./patch.css";
@@ -17,7 +18,7 @@ export type PatchViewerProps = {
   fullContext?: boolean;
   refreshing?: boolean;
   toolbar?: HTMLElement | null;
-  extraControls?: ReactNode;
+  extraControls?: View;
   splitMode?: boolean;
   onSplitChange?: (split: boolean) => void;
   selectionNotice?: string;
@@ -63,16 +64,16 @@ function LineBlock({
   count,
   viewport,
 }: {
-  render: () => ReactNode;
+  render: () => View;
   count: number;
-  viewport: React.RefObject<HTMLDivElement | null>;
+  viewport: UI.RefObject<HTMLDivElement | null>;
 }) {
-  const host = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(
+  const host = viewRef<HTMLDivElement>(null);
+  const [visible, setVisible] = viewState(
     typeof IntersectionObserver === "undefined",
   );
-  const [height, setHeight] = useState(count * 25);
-  useLayoutEffect(() => {
+  const [height, setHeight] = viewState(count * 25);
+  afterLayout(() => {
     const node = host.current;
     if (!node || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
@@ -82,7 +83,7 @@ function LineBlock({
     observer.observe(node);
     return () => observer.disconnect();
   }, [viewport]);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const node = host.current;
     if (!node || !visible) return;
     const measure = () => setHeight(node.getBoundingClientRect().height);
@@ -111,10 +112,10 @@ function HunkLines({
 }: {
   hunk: NonNullable<ReturnType<typeof usePatchDocument>>["hunks"][number];
   split: boolean;
-  viewport: React.RefObject<HTMLDivElement | null>;
+  viewport: UI.RefObject<HTMLDivElement | null>;
 }) {
   const lines = "lines" in hunk ? hunk.lines : null;
-  const rows = useMemo(
+  const rows = derived(
     () =>
       !lines
         ? null
@@ -192,7 +193,7 @@ export function PatchViewer({
   const frameHunks = !split && !fullContext;
   const setSplit = onSplitChange ?? display.setSplit;
   const model = usePatchDocument(patch, fullContext);
-  const source = useRef<HTMLDivElement>(null);
+  const source = viewRef<HTMLDivElement>(null);
   if (!model) return <section className="diff real-diff" aria-busy="true" />;
   function jump(direction: number) {
     const container = source.current;
@@ -253,7 +254,7 @@ export function PatchViewer({
         {refreshing && <small role="status">Refreshing…</small>}
         <span className="plus">+{model.add}</span>
         <span className="minus">−{model.del}</span>
-        {toolbar ? createPortal(controls, toolbar) : controls}
+        {toolbar ? portal(controls, toolbar) : controls}
       </div>
       <div className="sides">
         <span>{split ? left : left + " → " + right}</span>

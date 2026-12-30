@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { PanelLeftClose, X, type LucideIcon } from "lucide-react";
+import { observe, afterLayout, viewRef, type View } from "@ui/bindings";
+import { PanelLeftClose, X, type LucideIcon } from "@ui/icons";
 import { repositoryName } from "../repositoryView";
 import { Tooltip } from "./Tooltip";
 import "./overlay.css";
@@ -20,17 +20,19 @@ export function OverlayTile({
   visible: boolean;
   close: () => void;
   minimize: () => void;
-  children: ReactNode;
-  tools?: ReactNode;
+  children: View;
+  tools?: View;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const scrolls = useRef(new Map<HTMLElement, { top: number; left: number }>());
-  const nestedModals = useRef<HTMLDialogElement[]>([]);
-  const backdropPress = useRef(false);
-  const focusTarget = useRef<HTMLElement | null>(null);
-  // React restores its own focus after layout cleanup. Wait for that commit
+  const ref = viewRef<HTMLDialogElement>(null);
+  const scrolls = viewRef(
+    new Map<HTMLElement, { top: number; left: number }>(),
+  );
+  const nestedModals = viewRef<HTMLDialogElement[]>([]);
+  const backdropPress = viewRef(false);
+  const focusTarget = viewRef<HTMLElement | null>(null);
+  // Wait for the closing dialog to finish restoring focus
   // and for the trigger to become enabled again before moving focus back.
-  useEffect(() => {
+  observe(() => {
     if (!visible) return;
     const dialog = ref.current;
     return () => {
@@ -45,7 +47,7 @@ export function OverlayTile({
       focusTarget.current = null;
     };
   }, [visible]);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const dialog = ref.current;
     if (!dialog) return;
     const remember = (event: Event) => {
@@ -58,7 +60,7 @@ export function OverlayTile({
     dialog.addEventListener("scroll", remember, true);
     return () => dialog.removeEventListener("scroll", remember, true);
   }, []);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     const dialog = ref.current;
     if (!dialog || !visible) return;
     focusTarget.current =

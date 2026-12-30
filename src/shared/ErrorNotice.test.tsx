@@ -1,11 +1,4 @@
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@ui-test";
 import { afterEach, expect, it, vi } from "vitest";
 import { ErrorNotice, OperationNotice } from "./ErrorNotice";
 afterEach(() => {

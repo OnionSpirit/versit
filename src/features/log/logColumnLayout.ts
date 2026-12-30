@@ -1,19 +1,19 @@
-import { useMemo, useRef, useState } from "react";
+import { derived, viewRef, viewState } from "@ui/bindings";
 import type { LogColumn } from "./LogView";
 import { graphWidth } from "./graphMetrics";
 
 const columns = ["Commit message", "Revision", "Author", "Date"] as const;
 
 export function useLogColumns() {
-  const [order, setOrder] = useState<readonly LogColumn[]>(columns);
-  const [hidden, setHidden] = useState<readonly LogColumn[]>(["Revision"]);
-  const visible = useMemo(
+  const [order, setOrder] = viewState<readonly LogColumn[]>(columns);
+  const [hidden, setHidden] = viewState<readonly LogColumn[]>(["Revision"]);
+  const visible = derived(
     () => order.filter((name) => !hidden.includes(name)),
     [hidden, order],
   );
   // Timeline may remount on each filter change. Size follows a field across
   // moves, including after a temporarily hidden field is restored.
-  const preference = useRef(new Map<string, Map<LogColumn, number>>());
+  const preference = viewRef(new Map<string, Map<LogColumn, number>>());
   function onToggle(column: LogColumn) {
     setHidden((previous) => {
       if (previous.includes(column))

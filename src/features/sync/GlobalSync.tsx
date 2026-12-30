@@ -9,7 +9,13 @@ import { ErrorNotice } from "../../shared/ErrorNotice";
 import { Tooltip } from "../../shared/Tooltip";
 import { IslandResizers } from "../../shared/IslandResizers";
 import { repositoryName } from "../../repositoryView";
-import { useEffect, useRef, useState } from "react";
+import {
+  observe,
+  viewRef,
+  viewState,
+  type CSSProperties,
+  type View,
+} from "@ui/bindings";
 import {
   repositories,
   errorText,
@@ -20,7 +26,6 @@ import { BatchCommit } from "./BatchCommit";
 import { Outgoing } from "./Outgoing";
 import { TransferView, transferBlock } from "./TransferView";
 import type { TargetProps } from "./TargetFields";
-import type { CSSProperties, ReactNode } from "react";
 import { operationLabels } from "./operations";
 import { operationButtons } from "./buttons";
 import {
@@ -44,8 +49,8 @@ type Props = {
   inactive?: boolean;
 };
 export function GlobalSync(props: Props) {
-  const [mounted, setMounted] = useState(!props.inactive);
-  useEffect(() => {
+  const [mounted, setMounted] = viewState(!props.inactive);
+  observe(() => {
     if (!props.inactive) setMounted(true);
   }, [props.inactive]);
   return mounted ? (
@@ -58,29 +63,29 @@ function Synchronization({
   visible,
   disabled,
 }: Props & { visible: boolean }) {
-  const section = useRef<HTMLElement>(null);
-  useEffect(() => {
+  const section = viewRef<HTMLElement>(null);
+  observe(() => {
     if (visible && !disabled)
       section.current
         ?.querySelector<HTMLButtonElement>(".batch-actions [aria-pressed=true]")
         ?.focus();
   }, [visible, disabled]);
   const report = useBatch(project.repoId);
-  const [integration, setIntegration] = useState<IntegrationKind>();
-  const [integrationBusy, setIntegrationBusy] = useState(false);
-  const [mode, setMode] = useState<Kind>(report?.kind ?? "push");
-  const [checked, setChecked] = useState<string[]>([]);
-  const [preview, setPreview] = useState(project.roots[0]?.repoId);
-  const [settings, setSettings] = useState<Partial<Record<Kind, Options>>>({});
-  const [review, setReview] = useState<Plan>();
-  const [approved, setApproved] = useState(false);
-  const [inspecting, setInspecting] = useState(false);
-  const [preparing, setReading] = useState(false);
-  const [needsRefresh, setNeedsRefresh] = useState(false);
-  const [refreshError, setRefreshError] = useState("");
-  const [retry, setRetry] = useState(0);
+  const [integration, setIntegration] = viewState<IntegrationKind>();
+  const [integrationBusy, setIntegrationBusy] = viewState(false);
+  const [mode, setMode] = viewState<Kind>(report?.kind ?? "push");
+  const [checked, setChecked] = viewState<string[]>([]);
+  const [preview, setPreview] = viewState(project.roots[0]?.repoId);
+  const [settings, setSettings] = viewState<Partial<Record<Kind, Options>>>({});
+  const [review, setReview] = viewState<Plan>();
+  const [approved, setApproved] = viewState(false);
+  const [inspecting, setInspecting] = viewState(false);
+  const [preparing, setReading] = viewState(false);
+  const [needsRefresh, setNeedsRefresh] = viewState(false);
+  const [refreshError, setRefreshError] = viewState("");
+  const [retry, setRetry] = viewState(0);
   const reading = preparing || needsRefresh || inspecting;
-  useEffect(() => {
+  observe(() => {
     if (!visible) {
       setNeedsRefresh(true);
       setRefreshError("");
@@ -102,8 +107,8 @@ function Synchronization({
       live = false;
     };
   }, [visible, needsRefresh, project.repoId, report, retry]);
-  const [error, setError] = useState("");
-  const serial = useRef(0);
+  const [error, setError] = viewState("");
+  const serial = viewRef(0);
   const roots = project.roots;
   const root = roots.find((r) => r.repoId === preview) ?? roots[0];
   const ids = roots
@@ -116,13 +121,13 @@ function Synchronization({
   const stamp = JSON.stringify(
     roots.map((r) => [r.repoId, r.generation, r.head, r.branch]),
   );
-  useEffect(() => {
+  observe(() => {
     serial.current++;
     setReading(false);
     setInspecting(false);
     setApproved(false);
   }, [stamp, visible]);
-  useEffect(() => {
+  observe(() => {
     setReview(undefined);
     setChecked((old) => old.filter((id) => roots.some((r) => r.repoId === id)));
   }, [stamp]);
@@ -569,12 +574,12 @@ function useTargets(root: Snapshot, visible: boolean) {
     root.head,
     root.branch,
   ]);
-  const [state, setState] = useState<{
+  const [state, setState] = viewState<{
     key: string;
     data?: Awaited<ReturnType<typeof targets>>;
     error?: string;
   }>();
-  useEffect(() => {
+  observe(() => {
     if (!visible) return;
     let live = true;
     void targets(root).then(
@@ -640,7 +645,7 @@ function BatchTransfer({
   force: boolean;
   disabled: boolean;
   configure: (c: Config) => void;
-  repositoryList: ReactNode;
+  repositoryList: View;
   previewOnly: boolean;
   inspecting: boolean;
   setInspecting: (value: boolean) => void;
@@ -680,13 +685,13 @@ function BatchTransfer({
     force,
     visible,
   ]);
-  const [checked, setChecked] = useState<{
+  const [checked, setChecked] = viewState<{
     scope: string;
     item: Plan["items"][number];
   }>();
   const preview = checked?.scope === scope ? checked.item : undefined;
-  const serial = useRef(0);
-  useEffect(() => {
+  const serial = viewRef(0);
+  observe(() => {
     setChecked(undefined);
     return () => {
       serial.current++;

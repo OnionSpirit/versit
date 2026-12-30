@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@ui-test";
 import { CommitLabels, LogColumns } from "./LogColumns";
 import { LogView } from "./LogView";
 import { logTracks, moveColumn, useLogColumns } from "./logColumnLayout";

@@ -1,6 +1,6 @@
 import { forgetState, restoreState } from "../../tabs";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@ui-test";
 import { Log } from "./Log";
 import { history } from "../../ipc/history";
 import { openCommitDiff } from "../changes/DiffWindow";
@@ -568,4 +568,33 @@ it("keeps history selection, favorites and branch operations independent in Bran
     name: "topic",
     oid: "def",
   });
+});
+
+it("retains the selected commit while refocusing from a detached diff", async () => {
+  vi.spyOn(history, "branches").mockResolvedValue([]);
+  vi.spyOn(history, "log").mockResolvedValue({
+    commits: [
+      {
+        oid: "abc",
+        parents: [],
+        author: "Alice",
+        email: "",
+        timestamp: 1,
+        subject: "Original",
+        refs: [],
+      },
+    ],
+    hasMore: false,
+  });
+  vi.spyOn(history, "details").mockResolvedValue({
+    message: "Original",
+    files: [],
+  });
+  const props = { roots, tabId: "test", openHistory: vi.fn() };
+  const page = render(<Log {...props} branchRevision={0} />);
+  const pin = await screen.findByLabelText("Pin comparison base");
+  page.rerender(<Log {...props} branchRevision={1} />);
+  expect(screen.queryByLabelText("Pin comparison base")).toBe(pin);
+  fireEvent.click(pin);
+  expect(pin.getAttribute("aria-pressed")).toBe("true");
 });

@@ -4,12 +4,12 @@ import { repositoryName } from "../../repositoryView";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+  observe,
+  afterLayout,
+  viewRef,
+  viewState,
+  type View,
+} from "@ui/bindings";
 import {
   X,
   ArrowLeft,
@@ -18,7 +18,7 @@ import {
   GitCompare,
   PanelTopOpen,
   CheckCheck,
-} from "lucide-react";
+} from "@ui/icons";
 import { AppBrand } from "../../shared/AppBrand";
 import {
   HeaderAction,
@@ -59,26 +59,26 @@ export function Editor({
     ready?: () => void;
     error?: string;
     resolver?: {
-      sidebar: ReactNode;
+      sidebar: View;
       resolved: () => void | Promise<void>;
       onBusy?: (busy: boolean) => void;
       cancelRequest?: () => void;
     };
   };
 }) {
-  const [base, setBase] = useState(file);
-  const [text, setText] = useState(workspace?.draft?.text ?? file.text);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [discard, setDiscard] = useState(false);
-  const [conflict, setConflict] = useState(false);
-  const [disk, setDisk] = useState<EditorFile | null>(null);
-  useEffect(() => {
+  const [base, setBase] = viewState(file);
+  const [text, setText] = viewState(workspace?.draft?.text ?? file.text);
+  const [busy, setBusy] = viewState(false);
+  const [error, setError] = viewState("");
+  const [discard, setDiscard] = viewState(false);
+  const [conflict, setConflict] = viewState(false);
+  const [disk, setDisk] = viewState<EditorFile | null>(null);
+  observe(() => {
     workspace?.resolver?.onBusy?.(busy);
   }, [busy, workspace?.resolver?.onBusy]);
-  const header = useRef<HTMLElement>(null);
-  const prompt = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
+  const header = viewRef<HTMLElement>(null);
+  const prompt = viewRef<HTMLDialogElement>(null);
+  afterLayout(() => {
     if (discard) {
       prompt.current?.showModal();
       prompt.current
@@ -86,18 +86,18 @@ export function Editor({
         ?.focus();
     }
   }, [discard]);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const host = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView | null>(null);
-  const live = useRef(true);
-  const flight = useRef(false);
-  const edits = useRef(0);
-  const readOnly = useRef(new Compartment());
-  const closeAction = useRef(() => {});
-  const current = useRef({ base, text, busy, conflict });
+  const dialog = viewRef<HTMLDialogElement>(null);
+  const host = viewRef<HTMLDivElement>(null);
+  const view = viewRef<EditorView | null>(null);
+  const live = viewRef(true);
+  const flight = viewRef(false);
+  const edits = viewRef(0);
+  const readOnly = viewRef(new Compartment());
+  const closeAction = viewRef(() => {});
+  const current = viewRef({ base, text, busy, conflict });
   current.current = { base, text, busy, conflict };
-  const saveAction = useRef(() => {});
-  useEffect(() => {
+  const saveAction = viewRef(() => {});
+  observe(() => {
     live.current = true;
     const theme = new Compartment();
     const style = () =>
@@ -190,7 +190,7 @@ export function Editor({
       view.current = null;
     };
   }, []);
-  useEffect(() => {
+  observe(() => {
     if (!isTauri()) return;
     const subscription = listen("close-editor-requested", () =>
       closeAction.current(),
@@ -493,7 +493,7 @@ export function Editor({
       className="editor-buffer"
       onKeyDownCapture={(event) => {
         const instance = view.current;
-        const shortcut = physicalShortcut(event.nativeEvent);
+        const shortcut = physicalShortcut(event);
         if (!instance || !shortcut || !(event.target instanceof Element))
           return;
         const scope = event.target.closest(".cm-search")
@@ -629,7 +629,7 @@ export function Editor({
             (event.ctrlKey || event.metaKey) &&
             !event.altKey &&
             !event.shiftKey &&
-            shortcutKey(event.nativeEvent) === "s"
+            shortcutKey(event) === "s"
           ) {
             event.preventDefault();
             event.stopPropagation();
@@ -694,13 +694,13 @@ function ExternalEditors({
   disabled: boolean;
   launch: (id?: string) => Promise<void>;
 }) {
-  const trigger = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<{ id: string; name: string }[]>();
-  const [error, setError] = useState("");
+  const trigger = viewRef<HTMLDivElement>(null);
+  const panel = viewRef<HTMLDivElement>(null);
+  const [open, setOpen] = viewState(false);
+  const [items, setItems] = viewState<{ id: string; name: string }[]>();
+  const [error, setError] = viewState("");
   useAttachedDropdown(open, trigger, panel, "right");
-  useEffect(() => {
+  observe(() => {
     if (!open) return;
     let live = true;
     void editor.listExternal().then(
@@ -715,7 +715,7 @@ function ExternalEditors({
       live = false;
     };
   }, [open]);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     if (open) {
       panel.current?.showPopover?.();
       panel.current?.focus();
@@ -765,8 +765,7 @@ function ExternalEditors({
           tabIndex={-1}
           aria-label="External editors"
           onToggle={(event) => {
-            if ((event.nativeEvent as ToggleEvent).newState === "closed")
-              setOpen(false);
+            if (event.newState === "closed") setOpen(false);
           }}
           onKeyDown={(event) => {
             if (event.key === "Escape") {

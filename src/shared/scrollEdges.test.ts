@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { fireEvent } from "@testing-library/react";
+import { fireEvent } from "@ui-test";
 import { measureEdges } from "./scrollEdges";
 
 afterEach(() => {

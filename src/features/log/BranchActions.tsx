@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { observe, viewRef, viewState, portal } from "@ui/bindings";
 import { history, type Branch } from "../../ipc/history";
 import { errorText, type Project, type Snapshot } from "../../ipc/repository";
 import { ErrorNotice, OperationNotice } from "../../shared/ErrorNotice";
@@ -44,7 +43,7 @@ export function useBranchActions({
 }: Options) {
   const preferences = useBranchPreferences();
   const preferenceRoots = project?.repositories ?? roots;
-  const [integration, setIntegration] = useState<{
+  const [integration, setIntegration] = viewState<{
     repoId: string;
     kind: IntegrationKind;
     target: string;
@@ -52,14 +51,14 @@ export function useBranchActions({
   const rootForIntegration = roots.find(
     (r) => r.repoId === integration?.repoId,
   );
-  const [form, setForm] = useState<Form>();
-  const [name, setName] = useState("");
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const flight = useRef(false);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  const [form, setForm] = viewState<Form>();
+  const [name, setName] = viewState("");
+  const [notice, setNotice] = viewState("");
+  const [error, setError] = viewState("");
+  const [busy, setBusy] = viewState(false);
+  const flight = viewRef(false);
+  const dialog = viewRef<HTMLDialogElement>(null);
+  observe(() => {
     if (form) dialog.current?.showModal();
   }, [form]);
 
@@ -285,7 +284,7 @@ export function useBranchActions({
     integration:
       integration &&
       rootForIntegration &&
-      createPortal(
+      portal(
         <IntegrationDialog
           kind={integration.kind}
           root={rootForIntegration}

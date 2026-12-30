@@ -1,12 +1,6 @@
 import { readFileSync } from "node:fs";
-import { StrictMode } from "react";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from "@testing-library/react";
+
+import { act, cleanup, fireEvent, render, screen } from "@ui-test";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { initSync, PatchDocument } from "../generated/diff/diff.js";
 import { diffEngine } from "../src/features/diffEngine";
@@ -59,9 +53,9 @@ it("uses the embedded WASM module and unmounts Leptos pages across layout and do
   const toggle = vi.fn();
   const hunkSelection = { disabled: false, checked: () => false, toggle };
   const page = render(
-    <StrictMode>
+    <>
       <PatchViewer {...props} hunkSelection={hunkSelection} splitMode={true} />
-    </StrictMode>,
+    </>,
   );
   expect(
     document.querySelectorAll("[data-renderer=leptos] .pair"),
@@ -77,9 +71,9 @@ it("uses the embedded WASM module and unmounts Leptos pages across layout and do
   expect(toggle).toHaveBeenCalledWith(0, 1, true);
   const previous = destroy.mock.calls.length;
   page.rerender(
-    <StrictMode>
+    <>
       <PatchViewer {...props} splitMode={false} />
-    </StrictMode>,
+    </>,
   );
   expect(destroy.mock.calls).toHaveLength(previous);
   expect(
@@ -87,13 +81,13 @@ it("uses the embedded WASM module and unmounts Leptos pages across layout and do
   ).toHaveLength(5);
   expect(screen.getByText("No newline at end of file")).toBeTruthy();
   page.rerender(
-    <StrictMode>
+    <>
       <PatchViewer
         {...props}
         patch={"@@ -0,0 +1 @@\n+replacement"}
         splitMode={false}
       />
-    </StrictMode>,
+    </>,
   );
   expect(screen.queryByText("old")).toBeNull();
   expect(screen.getByText("replacement")).toBeTruthy();

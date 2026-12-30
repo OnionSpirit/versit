@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { observe, viewState } from "@ui/bindings";
 import type { Branch } from "../ipc/history";
 export type BranchPreferences = Record<
   string,
@@ -41,8 +41,8 @@ export function readPreferences(): BranchPreferences {
 const updated = "versit-branch-preferences";
 type Root = { repoId: string; path: string };
 export function useBranchPreferences() {
-  const [values, setValues] = useState(readPreferences);
-  useEffect(() => {
+  const [values, setValues] = viewState(readPreferences);
+  observe(() => {
     function storage(event: StorageEvent) {
       if (event.key === preferencesKey || event.key === null)
         setValues(readPreferences());

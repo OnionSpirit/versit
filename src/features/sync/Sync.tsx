@@ -1,6 +1,6 @@
 import { ErrorNotice, OperationNotice } from "../../shared/ErrorNotice";
 import { repositoryName } from "../../repositoryView";
-import { useEffect, useRef, useState } from "react";
+import { observe, viewRef, viewState } from "@ui/bindings";
 import { history, type Branch } from "../../ipc/history";
 import { errorText, type Snapshot } from "../../ipc/repository";
 import {
@@ -23,12 +23,7 @@ import { TransferView, transferBlock } from "./TransferView";
 import { RemoteField, type TargetProps } from "./TargetFields";
 import { OverlayTile } from "../../shared/OverlayTile";
 import { OperationPanel } from "../../shared/OperationPanel";
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  RefreshCw,
-  Settings2,
-} from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, RefreshCw, Settings2 } from "@ui/icons";
 import { Tooltip } from "../../shared/Tooltip";
 
 export type SyncMode = "remotes" | "pull" | "push";
@@ -59,8 +54,8 @@ function ForceConfirmation({
   accept: () => void;
   cancel: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  const dialog = viewRef<HTMLDialogElement>(null);
+  observe(() => {
     dialog.current?.showModal();
   }, []);
   return (
@@ -110,37 +105,37 @@ export function Sync({
   refresh,
 }: Props) {
   const operation = useOperation(root.repoId);
-  const [reading, setReading] = useState("");
-  const [progress, setProgress] = useState(0);
-  const [error, setError] = useState("");
-  const [remotes, setRemotes] = useState<Remote[]>([]);
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [remote, setRemote] = useState("");
-  const [source, setSource] = useState<string>();
-  const [branch, setBranch] = useState(
+  const [reading, setReading] = viewState("");
+  const [progress, setProgress] = viewState(0);
+  const [error, setError] = viewState("");
+  const [remotes, setRemotes] = viewState<Remote[]>([]);
+  const [branches, setBranches] = viewState<Branch[]>([]);
+  const [remote, setRemote] = viewState("");
+  const [source, setSource] = viewState<string>();
+  const [branch, setBranch] = viewState(
     root.branch.startsWith("detached ") ? "" : root.branch,
   );
-  const [strategy, setStrategy] = useState<"" | "ffOnly" | "merge">("");
-  const [preview, setPreview] = useState<{
+  const [strategy, setStrategy] = viewState<"" | "ffOnly" | "merge">("");
+  const [preview, setPreview] = viewState<{
     value: PushPreview;
     scope: string;
   } | null>(null);
-  const [approved, setApproved] = useState(false);
-  const [force, setForce] = useState(false);
-  const [confirm, setConfirm] = useState(false);
-  const [remove, setRemove] = useState<Remote | null>(null);
-  const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
-  const [rename, setRename] = useState("");
-  const [upstream, setUpstream] = useState("");
-  const [revision, setRevision] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const initialized = useRef("");
+  const [approved, setApproved] = viewState(false);
+  const [force, setForce] = viewState(false);
+  const [confirm, setConfirm] = viewState(false);
+  const [remove, setRemove] = viewState<Remote | null>(null);
+  const [name, setName] = viewState("");
+  const [url, setUrl] = viewState("");
+  const [rename, setRename] = viewState("");
+  const [upstream, setUpstream] = viewState("");
+  const [revision, setRevision] = viewState(0);
+  const [loading, setLoading] = viewState(true);
+  const initialized = viewRef("");
   const selected = remotes.find((r) => r.name === remote);
   const tip = localTip(root, branches, source);
   const idle = !root.operation || root.operation.kind === "idle";
   const busy = !!reading || !!operation?.running || loading;
-  useEffect(() => {
+  observe(() => {
     if (!visible) return;
     onBusy?.(busy);
     return () => onBusy?.(false);
@@ -158,16 +153,16 @@ export function Sync({
     force,
   ]);
   const version = JSON.stringify([scope, revision, visible]);
-  const latest = useRef(version);
+  const latest = viewRef(version);
   latest.current = version;
-  const active = useRef("");
+  const active = viewRef("");
   // Moving HEAD invalidates the risk settings, but the user's explicit
   // destination still applies when the branch and remote are unchanged.
-  useEffect(() => {
+  observe(() => {
     setForce(false);
     setStrategy("");
   }, [root.head]);
-  useEffect(() => {
+  observe(() => {
     let live = true;
     setApproved(false);
     setConfirm(false);
@@ -242,12 +237,12 @@ export function Sync({
     visible,
     mode,
   ]);
-  useEffect(() => {
+  observe(() => {
     setApproved(false);
     setConfirm(false);
     setRemove(null);
   }, [version]);
-  useEffect(() => {
+  observe(() => {
     setPreview(null);
   }, [scope]);
   function clear() {

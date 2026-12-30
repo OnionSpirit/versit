@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, it, expect, vi } from "vitest";
-import { useLayoutEffect } from "react";
+import { afterLayout } from "@ui/bindings";
 import {
   cleanup,
   fireEvent,
@@ -8,7 +8,7 @@ import {
   waitFor,
   act,
   within,
-} from "@testing-library/react";
+} from "@ui-test";
 import { Sync } from "./Sync";
 import { sync, type PushPreview } from "../../ipc/sync";
 import { history } from "../../ipc/history";
@@ -333,7 +333,7 @@ it("keeps the outgoing view through minimize and revalidation without approving 
 it("keeps Preview Push disabled on the first frame after reopening", async () => {
   const firstFrame = vi.fn();
   function ObserveReopen() {
-    useLayoutEffect(() => {
+    afterLayout(() => {
       firstFrame(
         document.querySelector<HTMLButtonElement>(".sync-preview")?.disabled,
       );

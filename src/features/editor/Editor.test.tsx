@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
   within,
-} from "@testing-library/react";
+} from "@ui-test";
 import { Editor } from "./Editor";
 import { editor } from "../../ipc/editor";
 vi.mock("../../WindowControls", () => ({ WindowControls: () => null }));

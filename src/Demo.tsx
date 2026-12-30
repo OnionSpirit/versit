@@ -1,5 +1,5 @@
 import { AppBrand } from "./shared/AppBrand";
-import { useEffect, useState } from "react";
+import { observe, viewState } from "@ui/bindings";
 import {
   GitBranch,
   GitCommitHorizontal,
@@ -10,7 +10,7 @@ import {
   History,
   FolderGit2,
   Check,
-} from "lucide-react";
+} from "@ui/icons";
 import { WindowControls } from "./WindowControls";
 import { gitInfo } from "./ipc/git";
 import { files, history, stats } from "./features/sample";
@@ -33,16 +33,16 @@ function HistoryView() {
   );
 }
 export function Demo({ exit }: { exit: () => void }) {
-  const [info, setInfo] = useState("Checking Git…");
-  useEffect(() => {
+  const [info, setInfo] = viewState("Checking Git…");
+  observe(() => {
     void gitInfo().then(setInfo);
   }, []);
-  const [log, setLog] = useState(false);
-  const [file, setFile] = useState(files[0]);
-  const [open, setOpen] = useState([true, false]);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [amend, setAmend] = useState(false);
-  const [messages, setMessages] = useState(["", history[0][1]]);
+  const [log, setLog] = viewState(false);
+  const [file, setFile] = viewState(files[0]);
+  const [open, setOpen] = viewState([true, false]);
+  const [selected, setSelected] = viewState<string[]>([]);
+  const [amend, setAmend] = viewState(false);
+  const [messages, setMessages] = viewState(["", history[0][1]]);
   const draft = amend ? 1 : 0;
   return (
     <>

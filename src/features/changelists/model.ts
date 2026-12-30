@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { observe, viewState } from "@ui/bindings";
 import type { Entry } from "../../ipc/repository";
+import { reconcilePaths } from "../changes/treeEngine";
 export type List = { id: string; name: string };
 export type Model = {
   version: 1;
@@ -46,34 +47,18 @@ function load(path: string): Model {
   }
 }
 export function useLists(path: string, files: Entry[]) {
-  const [model, setModel] = useState(() => load(path));
-  useEffect(() => {
+  const [model, setModel] = viewState(() => load(path));
+  observe(() => {
     setModel((prev) => {
-      const paths: Record<string, string> = Object.assign(
-        Object.create(null),
-        prev.paths,
-      );
-      let changed = false;
-      for (const file of files)
-        if (file.xy !== "??" && !Object.hasOwn(paths, file.path)) {
-          paths[file.path] =
-            file.oldPath && Object.hasOwn(paths, file.oldPath)
-              ? paths[file.oldPath]
-              : prev.active;
-          changed = true;
-        }
-      const tracked = new Set(
-        files.filter((f) => f.xy !== "??").map((f) => f.path),
-      );
-      for (const path of Object.keys(paths))
-        if (!tracked.has(path)) {
-          delete paths[path];
-          changed = true;
-        }
+      const paths = reconcilePaths(prev, files);
+      const previous = Object.keys(prev.paths);
+      const changed =
+        previous.length !== Object.keys(paths).length ||
+        previous.some((path) => prev.paths[path] !== paths[path]);
       return changed ? { ...prev, paths } : prev;
     });
   }, [files]);
-  useEffect(() => {
+  observe(() => {
     try {
       localStorage.setItem(storageKey(path), JSON.stringify(model));
     } catch {

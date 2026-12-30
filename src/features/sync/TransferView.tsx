@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Check, GitCommitHorizontal, Link2 } from "lucide-react";
+import { observe, viewState, type View } from "@ui/bindings";
+import { Check, GitCommitHorizontal, Link2 } from "@ui/icons";
 import { sync, type PushPreview, type SyncRange } from "../../ipc/sync";
 import { errorText } from "../../ipc/repository";
 import { IslandResizers } from "../../shared/IslandResizers";
@@ -19,9 +19,9 @@ type Props = TargetProps & {
   loading: boolean;
   push?: PushPreview | null;
   previousPreview?: boolean;
-  repositories?: ReactNode;
+  repositories?: View;
   previewOnly?: boolean;
-  inspect?: ReactNode;
+  inspect?: View;
 };
 
 export function transferBlock({
@@ -61,12 +61,12 @@ function useTrackingRange(
     local,
     upstream,
   ]);
-  const [result, setResult] = useState<{
+  const [result, setResult] = viewState<{
     key: string;
     range?: SyncRange;
     error?: string;
   }>();
-  useEffect(() => {
+  observe(() => {
     if (!visible || loading || !local || !upstream) return;
     let live = true;
     void sync.range(root, local, upstream, mode === "pull").then(

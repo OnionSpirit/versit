@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { reuse, afterLayout, viewRef, viewState } from "@ui/bindings";
 import type { PatchDocument } from "../../generated/diff/diff.js";
 import { diffEngine } from "./diffEngine";
 import { parsePatch } from "./patch";
@@ -46,15 +46,15 @@ function describe(doc: PatchDocument): Model {
   };
 }
 
-// A document is owned by an effect, never by a speculative React render.
+// A document is owned by an effect, never by a speculative render.
 // Changing split mode, a checkbox, or a toolbar does not parse the patch again.
 export function usePatchDocument(patch: string, full: boolean) {
-  const [active, setActive] = useState<{
+  const [active, setActive] = viewState<{
     patch: string;
     full: boolean;
     model: Model;
   } | null>(null);
-  useLayoutEffect(() => {
+  afterLayout(() => {
     let closed = false;
     let doc: PatchDocument | undefined;
     function prepare(Engine: typeof PatchDocument | null) {
@@ -82,7 +82,7 @@ export function usePatchDocument(patch: string, full: boolean) {
   return active?.patch === patch && active.full === full ? active.model : null;
 }
 
-export const WasmLines = memo(function WasmLines({
+export const WasmLines = reuse(function WasmLines({
   hunk,
   start,
   count,
@@ -93,8 +93,8 @@ export const WasmLines = memo(function WasmLines({
   count: number;
   split: boolean;
 }) {
-  const node = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  const node = viewRef<HTMLDivElement>(null);
+  afterLayout(() => {
     const page = hunk.doc.mount(node.current!, hunk.index, split, start, count);
     return () => page.free();
   }, [hunk, start, count, split]);
