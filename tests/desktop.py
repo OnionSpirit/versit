@@ -115,8 +115,6 @@ pending.replace(pending.with_suffix('.path'))
             for i, path in enumerate((root, nested))
         ]}]
         (settings / "project-metadata-v1.json").write_text(json.dumps(metadata))
-        env.update(GIT_AUTHOR_DATE="2026-01-16T12:00:00+00:00",
-                   GIT_COMMITTER_DATE="2026-01-16T12:00:00+00:00")
     (settings / "recent-v1.json").write_text(json.dumps([str(other)]))
     source.write_text(content(128))
     git("add", "src/cache.rs")
@@ -3089,16 +3087,28 @@ pending.replace(pending.with_suffix('.path'))
         assert incoming.decode() in run("return document.querySelector('.merge-preview-details').innerText")
         merge_main = request("GET", session + "/window")
         def enter_resolver(main):
-            for _ in range(100):
-                handles = request("GET", session + "/window/handles")
-                if any(handle != main for handle in handles):
-                    break
-                time.sleep(.05)
-            assert len(handles) == 2, handles
-            child = next(handle for handle in handles if handle != main)
-            request("POST", session + "/window", {"handle": child})
-            wait("!!document.querySelector('.conflict-sidebar')")
-            return child
+            # WebKit can enumerate a new handle before it accepts a switch.
+            # Retry only window selection, never the action that opened it.
+            deadline = time.monotonic() + 5
+            handles = []
+            while (remaining := deadline - time.monotonic()) > 0:
+                handles = request("GET", session + "/window/handles", timeout=remaining)
+                assert main in handles and len(handles) <= 2, handles
+                if len(handles) == 2:
+                    child = next(handle for handle in handles if handle != main)
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    try:
+                        request("POST", session + "/window", {"handle": child}, timeout=remaining)
+                    except RuntimeError as error:
+                        if json.loads(str(error))["value"]["error"] != "no such window":
+                            raise
+                    else:
+                        wait("!!document.querySelector('.conflict-sidebar')")
+                        return child
+                time.sleep(min(.05, max(0, deadline - time.monotonic())))
+            raise AssertionError(("Cannot switch to the conflict window", handles))
 
         def close_resolver(main):
             wait("!!document.querySelector('button[aria-label=\"Close resolver\"]:enabled')")
