@@ -13,7 +13,7 @@ jobs:
       - name: Build with the embedded user interface
         run: cargo build --locked --release
       - name: Test discovery, repository identity and grouped tracking
-        run: cargo test --release --locked -p versit repository::
+        run: "cargo test --release --locked -p versit repository::"
       - name: Open the executable by itself
         shell: pwsh
         run: |
