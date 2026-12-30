@@ -94,7 +94,9 @@
 .log-repo-scroll[aria-hidden="true"] {
   position: absolute;
   inset: 0;
-  visibility: hidden;
+  /* WebKit can skip ResizeObserver updates on a visibility:hidden strip. */
+  opacity: 0;
+  pointer-events: none;
 }
 .log-repo-items {
   width: max-content;

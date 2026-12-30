@@ -2149,6 +2149,12 @@ impl Cache {{
         # Exercise the same overflow threshold as a strip with long repository names.
         run("document.querySelectorAll('.log-repo-items button').forEach(el=>el.style.minWidth=innerWidth/3+'px')")
         wait("!!document.querySelector('.log-repo-trigger')")
+        # The strip must remain measurable without intercepting clicks or focus.
+        assert run("""const strip=document.querySelector('.log-repo-scroll');
+            const style=getComputedStyle(strip);
+            return strip.inert && strip.getAttribute('aria-hidden')==='true' &&
+                style.visibility==='visible' && style.opacity==='0' && style.pointerEvents==='none' &&
+                strip.scrollWidth>strip.clientWidth""")
         run("document.querySelector('.log-repo-trigger').focus()")
         keys("\ue007")
         wait("document.activeElement?.matches('.log-repo-menu [role=menuitemcheckbox]')")
