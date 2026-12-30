@@ -59,6 +59,9 @@ export function ConflictWindow({
   }, [confirmation]);
   const live = viewRef(true);
   const flight = viewRef(false);
+  const startup = viewRef<Exclude<Request, { kind: "close" }> | undefined>(
+    undefined,
+  );
   const pending = viewRef<Request | undefined>(undefined);
   const requestAction = viewRef<(action: Request) => void>(() => {});
   const fileRef = viewRef(file);
@@ -95,7 +98,13 @@ export function ConflictWindow({
   observe(() => {
     live.current = true;
     void refresh()
-      .then((next) => open(next, fileId))
+      .then((next) => {
+        if (!live.current) return;
+        const action = startup.current;
+        startup.current = undefined;
+        if (action?.kind === "operation") confirmOperation(next, action);
+        else return open(next, action?.id ?? fileId);
+      })
       .catch((problem) => setError(errorText(problem)));
     if (!isTauri())
       return () => {
@@ -205,6 +214,12 @@ export function ConflictWindow({
     setConfirmation({ root: next, command: action.command });
   }
   function request(action: Request) {
+    // The automatic resolver can receive Resolve or Abort from the main
+    // window before its initial repository snapshot is available.
+    if (!root && action.kind !== "close") {
+      startup.current = action;
+      return;
+    }
     if (busy) {
       if (action.kind === "operation" && action.expected)
         setError(
@@ -218,7 +233,8 @@ export function ConflictWindow({
     } else if (action.kind === "file" && root) void open(root, action.id);
     else if (action.kind === "operation" && root)
       confirmOperation(root, action);
-    else if (isTauri()) void getCurrentWindow().close();
+    else if (action.kind === "close" && isTauri())
+      void getCurrentWindow().close();
   }
   requestAction.current = request;
   async function apply() {

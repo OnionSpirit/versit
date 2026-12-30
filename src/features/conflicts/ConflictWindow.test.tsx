@@ -10,6 +10,10 @@ import { replay } from "../../ipc/replay";
 const windowEvents = vi.hoisted(
   () => new Map<string, (event: { payload: unknown }) => void>(),
 );
+const closeWindow = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({ close: closeWindow }),
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
   isTauri: () => true,
@@ -80,6 +84,7 @@ const root: Snapshot = {
 };
 let snapshot: Snapshot;
 beforeEach(() => {
+  closeWindow.mockClear();
   windowEvents.clear();
   snapshot = structuredClone(root);
   vi.spyOn(repositories, "refresh").mockImplementation(async () => ({
@@ -112,6 +117,27 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+it("keeps a second Resolve request while the automatic window loads", async () => {
+  render(<ConflictWindow projectId="project" repoId="repo" fileId="0" />);
+  expect(editor.open).not.toHaveBeenCalled();
+  windowEvents.get("conflict-file-requested")!({ payload: "1" });
+  expect(closeWindow).not.toHaveBeenCalled();
+  await screen.findByRole("heading", { name: "src/b.ts" });
+  expect(editor.open).toHaveBeenCalledTimes(1);
+  expect(editor.open).toHaveBeenCalledWith(snapshot, "1");
+});
+it("checks an abort received during startup against the loaded operation", async () => {
+  render(<ConflictWindow projectId="project" repoId="repo" />);
+  windowEvents.get("conflict-abort-requested")!({
+    payload: { generation: "old", token: "operation" },
+  });
+  expect(closeWindow).not.toHaveBeenCalled();
+  await screen.findByText(
+    "The operation changed. Refresh the conflict list and review it again.",
+  );
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(replay.change).not.toHaveBeenCalled();
 });
 it("opens the requested conflict and defers file switching until the active editor closes", async () => {
   render(<ConflictWindow projectId="project" repoId="repo" fileId="1" />);
