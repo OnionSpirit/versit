@@ -1,0 +1,75 @@
+name: Publish Versit Desktop v0.1.0-leptos.1
+on:
+  push:
+    branches: [leptos]
+    paths:
+      - .github/releases/v0.1.0-leptos.1.md
+      - .github/workflows/release-leptos.yml
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    # Only the release metadata commit directly after the tested build can publish.
+    if: github.repository == 'OnionSpirit/versit' && github.event.before == 'd0d9b30c053a96a1425d9e7cb1eff544521d4799'
+    runs-on: ubuntu-24.04
+    env:
+      BUILD_SHA: d0d9b30c053a96a1425d9e7cb1eff544521d4799
+      TAG: v0.1.0-leptos.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the source revision and release metadata
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$BUILD_SHA"
+          git diff --exit-code HEAD^ HEAD -- . ':(exclude)README.md' ':(exclude)README.ru.md' \
+            ':(exclude).github/workflows/release-leptos.yml' ':(exclude).github/releases/v0.1.0-leptos.1.md'
+      - name: Verify artifacts from the three successful leptos builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir bundles
+          retrieve() {
+            local run_id=$1 artifact_id=$2 name=$3 digest=$4
+            local api="repos/$GITHUB_REPOSITORY/actions"
+            gh api "$api/runs/$run_id" | jq -e --arg sha "$BUILD_SHA" \
+              '.head_branch == "leptos" and .head_sha == $sha and .conclusion == "success"'
+            gh api "$api/artifacts/$artifact_id" | jq -e --argjson run "$run_id" --arg name "$name" \
+              '.workflow_run.id == $run and .name == $name and .expired == false'
+            gh api "$api/artifacts/$artifact_id/zip" > "$RUNNER_TEMP/$name.zip"
+            echo "$digest  $RUNNER_TEMP/$name.zip" | sha256sum --check
+          }
+          retrieve 52716673448 18227375041 versit-linux-x64 dc637e41e9e3dce09430ed999abd90b7a70eccfd9c10e02fadfe072e7696c487
+          retrieve 52716673459 18226898191 versit-macos 419ad8cd9c15b6ac81481d03111e3f2d8f707129337976970338bb1557de87a7
+          retrieve 52716673460 18225868285 versit-windows-x64 629bdb0e9a4167aae6caf17b5d27aceee0ed8805180327f12b62da9758a25afd
+          for name in versit-linux-x64 versit-macos; do
+            test "$(unzip -Z1 "$RUNNER_TEMP/$name.zip")" = "$name.tar.gz"
+            unzip -p "$RUNNER_TEMP/$name.zip" "$name.tar.gz" > "bundles/$name.tar.gz"
+            test "$(tar -tzf "bundles/$name.tar.gz")" = versit
+          done
+          test "$(unzip -Z1 "$RUNNER_TEMP/versit-windows-x64.zip")" = versit.exe
+          cp "$RUNNER_TEMP/versit-windows-x64.zip" bundles/
+          sha256sum bundles/* | tee "$RUNNER_TEMP/expected.sha256"
+      - name: Publish the preview at the tested commit and verify all downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --target "$BUILD_SHA" --prerelease --latest=false \
+            --title "Versit Desktop 0.1.0 · Leptos Preview 1" \
+            --notes-file ".github/releases/$TAG.md" \
+            bundles/versit-windows-x64.zip bundles/versit-linux-x64.tar.gz bundles/versit-macos.tar.gz
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$BUILD_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e \
+            '.draft == false and .prerelease == true and (.assets | length == 3) and all(.assets[]; .state == "uploaded")'
+          mkdir -p "$RUNNER_TEMP/verify/bundles"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/verify/bundles"
+          cd "$RUNNER_TEMP/verify"
+          sha256sum --check "$RUNNER_TEMP/expected.sha256"

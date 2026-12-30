@@ -8,17 +8,17 @@
 cargo run --locked --release
 ```
 
-[Скачать и собрать ветку](#сборка-и-запуск-из-исходников) можно одной последовательностью команд. Архивы ниже содержат предыдущую сборку `wasm-desktop`.
+[Скачать и собрать ветку](#сборка-и-запуск-из-исходников) можно одной последовательностью команд.
 
-**[Скачать Versit Desktop v0.1.0-wasm.1](https://github.com/OnionSpirit/versit/releases/tag/v0.1.0-wasm.1)** · Предварительный выпуск
+**[Скачать Versit Desktop v0.1.0-leptos.1](https://github.com/OnionSpirit/versit/releases/tag/v0.1.0-leptos.1)** · Предварительный выпуск
 
 Выберите свою систему и распакуйте архив. **Внутри один исполняемый файл.** Интерфейс уже встроен. Для запуска не нужны Node.js, npm, pnpm, Rust или локальный сервер.
 
 | Скачать | Как запустить | Что нужно в системе |
 | --- | --- | --- |
-| [Windows x64 · ZIP](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-windows-x64.zip) | Дважды щёлкните по `versit.exe` | [Git для Windows](https://gitforwindows.org/) и [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
-| [Linux x64 · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-linux-x64.tar.gz) | Выполните `./versit` в папке после распаковки | Git, GTK 3 и WebKitGTK 4.1. Собрано на Ubuntu 24.04 |
-| [macOS · Apple Silicon и Intel · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-macos.tar.gz) | Откройте `versit` или выполните `./versit` в папке после распаковки | Git и системный WebKit. Подпись ad hoc, без нотариального заверения Apple |
+| [Windows x64 · ZIP](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-leptos.1/versit-windows-x64.zip) | Дважды щёлкните по `versit.exe` | [Git для Windows](https://gitforwindows.org/) и [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
+| [Linux x64 · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-leptos.1/versit-linux-x64.tar.gz) | Выполните `./versit` в папке после распаковки | Git, GTK 3 и WebKitGTK 4.1. Собрано на Ubuntu 24.04 |
+| [macOS · Apple Silicon и Intel · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-leptos.1/versit-macos.tar.gz) | Откройте `versit` или выполните `./versit` в папке после распаковки | Git и системный WebKit. Подпись ad hoc, без нотариального заверения Apple |
 
 В [сборке для Windows](#демонстрационная-сборка-windows-x64) можно просматривать репозитории, историю и изменения. Часть операций записи и сетевых операций недоступна. [Поддержка macOS](#macos-экспериментальная-поддержка) экспериментальная. Архивы **Source code** на GitHub нужны только для самостоятельной сборки.
 

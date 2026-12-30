@@ -8,17 +8,17 @@ Run the `leptos` branch from the project root.
 cargo run --locked --release
 ```
 
-For a fresh checkout, [clone and build the branch](#build-and-run-from-source). The downloads below contain the earlier `wasm-desktop` preview.
+For a fresh checkout, [clone and build the branch](#build-and-run-from-source).
 
-**[Download Versit Desktop v0.1.0-wasm.1](https://github.com/OnionSpirit/versit/releases/tag/v0.1.0-wasm.1)** · Preview
+**[Download Versit Desktop v0.1.0-leptos.1](https://github.com/OnionSpirit/versit/releases/tag/v0.1.0-leptos.1)** · Preview
 
 Pick your system and extract the archive. **Each download contains one executable.** The interface is built in. You can run it without Node.js, npm, pnpm, Rust or a local server.
 
 | Download | Run | System requirements |
 | --- | --- | --- |
-| [Windows x64 · ZIP](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-windows-x64.zip) | Double-click `versit.exe` | [Git for Windows](https://gitforwindows.org/) and [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
-| [Linux x64 · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-linux-x64.tar.gz) | Run `./versit` in the extracted folder | Git, GTK 3 and WebKitGTK 4.1. Built on Ubuntu 24.04 |
-| [macOS · Apple Silicon and Intel · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-wasm.1/versit-macos.tar.gz) | Open `versit` or run `./versit` in the extracted folder | Git and the system WebKit. Ad hoc signed, not notarized |
+| [Windows x64 · ZIP](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-leptos.1/versit-windows-x64.zip) | Double-click `versit.exe` | [Git for Windows](https://gitforwindows.org/) and [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) |
+| [Linux x64 · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-leptos.1/versit-linux-x64.tar.gz) | Run `./versit` in the extracted folder | Git, GTK 3 and WebKitGTK 4.1. Built on Ubuntu 24.04 |
+| [macOS · Apple Silicon and Intel · tar.gz](https://github.com/OnionSpirit/versit/releases/download/v0.1.0-leptos.1/versit-macos.tar.gz) | Open `versit` or run `./versit` in the extracted folder | Git and the system WebKit. Ad hoc signed, not notarized |
 
 On Windows, the [preview](#windows-x64-preview) supports browsing repositories, history and diffs. Several write and network operations are unavailable. The [macOS build](#macos-experimental) is experimental. GitHub’s **Source code** archives are for building the application yourself.
 
