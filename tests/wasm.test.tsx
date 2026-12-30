@@ -27,7 +27,17 @@ beforeEach(() => {
     },
   );
 });
-initSync({ module: readFileSync("generated/diff/diff_bg.wasm") });
+const wasm = new WebAssembly.Module(
+  readFileSync("generated/diff/diff_bg.wasm"),
+);
+initSync({ module: wasm });
+it("does not export a split marker derived from the Cargo install path", () => {
+  for (const { name } of WebAssembly.Module.exports(wasm)) {
+    if (name.startsWith("_WASM_SPLIT_MARKER_")) {
+      expect(name).toBe("_WASM_SPLIT_MARKER_0000000000000000version");
+    }
+  }
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();

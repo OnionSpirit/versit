@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -45,3 +46,31 @@ run("wasm-bindgen", [
   "diff",
   join(dir, "target", "wasm32-unknown-unknown", "release", "versit_diff.wasm"),
 ]);
+
+// wasm_split_helpers stamps a global export with the Cargo manifest path.
+// We ship one unsplit module. Normalize only this unused, fixed-width export
+// name and reject ambiguous matches rather than touching code or data.
+function normalizeSplitMarker(path) {
+  const bytes = readFileSync(path);
+  const markers = WebAssembly.Module.exports(
+    new WebAssembly.Module(bytes),
+  ).filter(
+    ({ kind, name }) =>
+      kind === "global" &&
+      /^_WASM_SPLIT_MARKER_[0-9a-f]{16}version$/.test(name),
+  );
+  if (!markers.length) return;
+  const { name } = markers[0];
+  const offset = bytes.indexOf(name);
+  if (
+    markers.length !== 1 ||
+    offset < 0 ||
+    bytes.lastIndexOf(name) !== offset
+  ) {
+    throw new Error("Ambiguous WASM split marker");
+  }
+  bytes.write("_WASM_SPLIT_MARKER_0000000000000000version", offset, "ascii");
+  writeFileSync(path, bytes);
+}
+
+normalizeSplitMarker(join(root, "generated", "diff", "diff_bg.wasm"));
