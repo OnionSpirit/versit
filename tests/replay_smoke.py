@@ -147,9 +147,11 @@ def check_replay(run, wait, keys, control_key, local, profile, restart_project, 
     print("Testing Revert and non-adjacent Drop with local edits", flush=True)
     restart_project(repo, "branch")
     wait("!!document.querySelector('.log-row')")
-    def choose_commit(subject, extend=False):
-        title = git("show", "-s", "--format=%s", subject).strip().decode()
-        selected = f"""[...document.querySelectorAll('.git-log .log-row')].find(row=>row.textContent.includes({json.dumps(title)}))"""
+    def choose_commit(revision, extend=False):
+        # A cherry-pick on another branch has the same subject. Equal commit
+        # dates can put it ahead of the intended revision in the log.
+        oid = git("rev-parse", revision).strip().decode()
+        selected = f"""[...document.querySelectorAll('.git-log .log-row')].find(row=>row.getAttribute('aria-description')?.startsWith({json.dumps(oid + ' · ')}))"""
         wait(selected + " !== undefined")
         run(selected + ".dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:" + str(extend).lower() + "}))")
 
