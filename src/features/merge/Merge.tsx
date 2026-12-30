@@ -1,363 +1,286 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { RefreshCw } from "lucide-react";
 import { ErrorNotice } from "../../shared/ErrorNotice";
+import { RepositoryLabel } from "../../shared/ScrollingLabel";
 import { repositoryName } from "../../repositoryView";
+import { errorText, type Snapshot } from "../../ipc/repository";
+import { merge, type MergeState } from "../../ipc/merge";
+import { replay } from "../../ipc/replay";
 import {
-  dismissOperation,
   runOperation,
+  dismissOperation,
   useOperation,
 } from "../sync/operations";
-import { useEffect, useRef, useState } from "react";
-import { history, type Branch } from "../../ipc/history";
-import { merge, type MergeAction, type MergePreview } from "../../ipc/merge";
-import { errorText, type Entry, type Snapshot } from "../../ipc/repository";
 import "./merge.css";
-export function Merge({
+
+const titles = {
+  idle: "Merge",
+  merge: "Unfinished merge",
+  rebase: "Rebase paused",
+  cherryPick: "Cherry-pick paused",
+  revert: "Revert",
+  unmerged: "Conflicts without a merge operation",
+  unsupported: "Unsupported operation",
+};
+type Action = "continue" | "abort" | "skip" | "amend";
+
+export function Interrupted({
   root,
-  onBusy,
+  state,
   refresh,
+  onBusy,
   resolve,
+  selector,
 }: {
   root: Snapshot;
-  onBusy?: (busy: boolean) => void;
+  state: MergeState;
   refresh: () => Promise<void>;
-  resolve: (file: Entry) => void;
+  onBusy?: (busy: boolean) => void;
+  resolve: (id: string) => void | Promise<void>;
+  selector?: ReactNode;
 }) {
-  const flight = useRef(false);
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [source, setSource] = useState("");
-  const [preview, setPreview] = useState<MergePreview | null>(null);
-  const [confirmation, setConfirmation] = useState<{
-    kind: "continue" | "abort";
-    token: string;
-    generation: string;
-    files: Entry[];
-  } | null>(null);
-  const [pending, setBusy] = useState(false);
-  const operation = useOperation(root.repoId);
-  const outcome = operation?.kind === "merge" ? operation : undefined;
-  const busy = pending || !!operation?.running;
+  const [action, confirm] = useState<Action>();
+  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const state = root.operation;
-  const idle = state?.kind === "idle";
-  const version = root.repoId + "/" + root.generation + "/" + state?.token;
-  const currentVersion = useRef(version);
-  currentVersion.current = version;
+  const op = useOperation(root.repoId);
+  const [pending, setPending] = useState(false);
+  const flight = useRef(false);
+  const busy = pending || !!op?.running;
+  const kind =
+    state.kind === "rebase" || state.kind === "cherryPick"
+      ? state.kind
+      : "merge";
+  const isMerge = state.kind === "merge";
+  const label = kind === "cherryPick" ? "cherry-pick" : kind;
   useEffect(() => {
     onBusy?.(busy);
-  }, [busy, onBusy]);
-  useEffect(() => {
-    let live = true;
-    setPreview(null);
-    setConfirmation(null);
-    void history
-      .branches(root.repoId)
-      .then((list) => {
-        if (live)
-          setBranches(
-            list.filter((b) => b.kind !== "tag" && !b.current && !b.readOnly),
-          );
-      })
-      .catch((e) => {
-        if (live) setError(errorText(e));
-      });
-    return () => {
-      live = false;
-    };
-  }, [root.repoId, root.generation, state?.token]);
-  async function mutate(action: MergeAction) {
-    if (flight.current || busy) return;
+    return () => onBusy?.(false);
+  }, [onBusy, busy]);
+  async function mutate() {
+    if (!action || busy || flight.current) return;
     flight.current = true;
-    setBusy(true);
-    setError("");
+    setPending(true);
     try {
       await runOperation(
         root,
-        "merge",
-        () => merge.change(root, action),
+        kind,
+        async () => {
+          if (isMerge && (action === "abort" || action === "continue"))
+            await merge.change(root, {
+              kind: action,
+              token: state.token,
+              confirmed: true,
+            });
+          else if (!isMerge)
+            await replay.change(
+              root,
+              action === "amend"
+                ? {
+                    kind: "amend",
+                    token: state.token,
+                    confirmed: true,
+                    message: message.trim() || undefined,
+                  }
+                : { kind: action, token: state.token, confirmed: true },
+            );
+          return {
+            message:
+              action === "abort"
+                ? "Operation aborted."
+                : action === "amend"
+                  ? "Commit amended."
+                  : "Git operation updated.",
+          };
+        },
         refresh,
       );
     } finally {
-      setPreview(null);
-      setConfirmation(null);
+      confirm(undefined);
+      setPending(false);
       flight.current = false;
-      setBusy(false);
     }
   }
-  async function inspect() {
-    if (flight.current || !source) return;
-    flight.current = true;
-    setBusy(true);
-    setError("");
-    const started = currentVersion.current;
-    try {
-      const next = await merge.preview(root, source);
-      if (started === currentVersion.current) setPreview(next);
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      flight.current = false;
-      setBusy(false);
-    }
-  }
-  const names = {
-    idle: "Merge",
-    merge: "Unfinished merge",
-    rebase: "Rebase",
-    cherryPick: "Cherry-pick",
-    revert: "Revert",
-    unmerged: "Conflicts without a merge operation",
-    unsupported: "Unsupported operation",
+  const allowed: Partial<Record<Action, boolean>> = {
+    continue: state.canContinue && !state.conflicts.length,
+    abort: state.canAbort,
+    skip: state.canSkip,
+    amend: state.canAmend,
+  };
+  const labels = {
+    continue: isMerge ? "Complete merge" : "Continue " + label,
+    abort: "Abort " + label,
+    skip: "Skip commit",
+    amend: "Amend commit",
   };
   return (
     <section
-      className="merge-dialog"
-      aria-label="Merge"
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && confirmation && !busy) {
-          event.preventDefault();
-          setConfirmation(null);
+      className="merge-dialog interrupted-operation"
+      aria-label={isMerge ? "Merge" : titles[state.kind]}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && action && !busy) {
+          e.preventDefault();
+          e.stopPropagation();
+          confirm(undefined);
         }
       }}
     >
-      <header>
-        <h2>{state ? names[state.kind] : "Checking Git state"}</h2>
+      <div className="integration-toolbar">
+        <strong>{titles[state.kind]}</strong>
+        {selector ?? (
+          <span className="replay-repository">
+            <RepositoryLabel
+              name={repositoryName(root.path)}
+              branch={root.branch}
+            />
+          </span>
+        )}
         <button
           className="merge-refresh"
+          aria-label="Refresh"
           disabled={busy}
           onClick={() => {
-            setError("");
-            setPreview(null);
-            setConfirmation(null);
+            confirm(undefined);
             void refresh().catch((e) => setError(errorText(e)));
           }}
         >
-          Refresh
+          <RefreshCw size={16} />
         </button>
-      </header>
-      <p>
-        {repositoryName(root.path)} · {root.branch}
-      </p>
-      <p>
-        HEAD <code>{state?.head ?? root.head ?? "No commit"}</code>
-      </p>
-      {state?.other && (
-        <p>
-          {state.kind === "rebase" ? "Replayed commit" : "Other side"}{" "}
-          <code>{state.other}</code>
-        </p>
-      )}
-      {state?.kind === "rebase" && (
-        <p>
-          Ours is the current rebase base (HEAD). Theirs is the replayed commit.
-        </p>
-      )}
-      {state?.diagnostic && <p role="status">{state.diagnostic}</p>}
-      {outcome?.error && (
+      </div>
+      {error && <ErrorNotice message={error} onDismiss={() => setError("")} />}
+      {op?.error && op.kind === kind && (
         <ErrorNotice
-          key={outcome.id}
-          message={outcome.error}
+          message={op.error}
           onDismiss={() => dismissOperation(root.repoId)}
         />
       )}
-      {error && <ErrorNotice message={error} onDismiss={() => setError("")} />}
-      {idle && (
-        <fieldset disabled={busy}>
-          <label>
-            Source{" "}
-            <select
-              className="merge-source"
-              value={source}
-              onChange={(e) => {
-                setSource(e.target.value);
-                setPreview(null);
-              }}
-            >
-              <option value="">Select branch</option>
-              {branches.map((b) => (
-                <option key={b.refName} value={b.refName}>
-                  {b.refName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            className="merge-preview"
-            disabled={!source}
-            onClick={() => void inspect()}
-          >
-            Preview merge
-          </button>
-          <p>
-            Start a merge from a clean working copy. Review and save your local
-            changes.
-          </p>
-        </fieldset>
-      )}
-      {idle && preview && (
-        <section className="merge-preview-details">
-          <p>
-            Source <code>{preview.source}</code>
-          </p>
-          <p>
-            Commit <code>{preview.oid}</code>
-          </p>
-          <p>
-            Current commit <code>{preview.head}</code>
-          </p>
-          <p>
-            {preview.mode === "fastForward"
-              ? "Fast-forward moves HEAD without creating a merge commit."
-              : preview.mode === "upToDate"
-                ? "Already merged."
-                : "Git will prepare a merge. Creating the merge commit requires separate confirmation."}
-          </p>
-          <p>
-            Paths changed in the source since the common ancestor. Merging may
-            produce conflicts.
-          </p>
-          <ul>
-            {preview.paths.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ul>
-          <button
-            className="merge-start primary"
-            disabled={busy || preview.mode === "upToDate"}
-            onClick={() =>
-              void mutate({
-                kind: "start",
-                source: preview.source,
-                token: preview.token,
-              })
-            }
-          >
-            Start merge
-          </button>
-        </section>
-      )}
-      {!!state?.conflicts.length && (
-        <section>
-          <h3>Unresolved paths</h3>
-          <ul>
-            {state.conflicts.map((p) => {
-              const matches = root.files.filter((f) => f.path === p);
-              const file =
-                state.kind !== "unsupported" && matches.length === 1
-                  ? matches[0]
-                  : undefined;
-              return (
-                <li key={p}>
-                  {p}{" "}
-                  {file ? (
-                    <button
-                      className="merge-resolve"
-                      disabled={busy}
-                      onClick={() => resolve(file)}
-                    >
-                      Resolve
-                    </button>
-                  ) : (
-                    <span>Resolve using Git, then refresh.</span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      {state?.kind === "unmerged" && (
+      <div className="interrupted-body">
         <p>
-          Resolve conflicts and mark each path as resolved separately. Merge
-          continuation is unavailable. Applying a stash keeps its entry.
+          HEAD <code>{state.head ?? root.head ?? "No commit"}</code>
         </p>
-      )}
-      {confirmation &&
-      state &&
-      confirmation.token === state.token &&
-      confirmation.generation === root.generation ? (
-        <section
-          role="alertdialog"
-          aria-label={
-            confirmation.kind === "abort" ? "Abort merge" : "Complete merge"
-          }
-        >
+        {state.other && (
           <p>
-            {confirmation.kind === "abort"
-              ? "Git will attempt to abort the merge. Changes to affected files and conflict resolutions may be lost. Copy any edits you need before confirming."
-              : "The merge commit will include the entire current index. Review all staged paths. Changelist selections do not apply."}
+            {kind === "rebase"
+              ? "Replayed commit"
+              : kind === "cherryPick"
+                ? "Picked commit"
+                : "Other side"}{" "}
+            <code>{state.other}</code>
           </p>
+        )}
+        {state.diagnostic && <p role="status">{state.diagnostic}</p>}
+        {state.canAmend && (
           <p>
-            HEAD <code>{state.head}</code>
+            Git stopped for editing. Amend tracked changes here, or continue
+            without changing this commit.
           </p>
-          <ul>
-            {confirmation.files
-              .filter(
-                (f) =>
-                  confirmation.kind === "abort" ||
-                  (f.xy !== "??" && f.xy[0] !== "."),
-              )
-              .map((f) => (
-                <li key={f.id}>{f.path}</li>
+        )}
+        {state.kind === "unmerged" && (
+          <p>Resolve each file separately. Applying a stash keeps its entry.</p>
+        )}
+        {!!state.conflicts.length && (
+          <>
+            <h3>Unresolved paths</h3>
+            <ul>
+              {state.conflicts.map((p) => {
+                const matches = root.files.filter((f) => f.path === p);
+                return (
+                  <li key={p}>
+                    {p}{" "}
+                    {matches.length === 1 && state.kind !== "unsupported" ? (
+                      <button
+                        className="merge-resolve"
+                        disabled={busy}
+                        onClick={() =>
+                          void Promise.resolve(resolve(matches[0].id)).catch(
+                            (e) => setError(errorText(e)),
+                          )
+                        }
+                      >
+                        Resolve
+                      </button>
+                    ) : (
+                      <span>Resolve using Git, then refresh.</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+        {action && allowed[action] ? (
+          <section role="alertdialog" aria-label={labels[action]}>
+            <strong>{labels[action]}</strong>
+            <p>
+              {action === "abort"
+                ? "Git will abort the " +
+                  label +
+                  ". Changes to affected files and conflict resolutions may be lost. Copy any edits you need before confirming."
+                : action === "skip"
+                  ? "Git will discard the current commit and any conflict resolutions for this step."
+                  : action === "amend"
+                    ? "Replace this commit with all tracked changes listed below. Untracked files are not included."
+                    : isMerge
+                      ? "The merge commit will include the entire current index. Review all staged paths. Changelist selections do not apply."
+                      : "Git will continue with the current index and apply any remaining commits."}
+            </p>
+            <ul>
+              {root.files.map((file) => (
+                <li key={file.id}>{file.path}</li>
               ))}
-          </ul>
-          <button
-            autoFocus
-            disabled={busy}
-            onClick={() => setConfirmation(null)}
-          >
-            Go back
-          </button>
-          <button
-            className="merge-confirm"
-            disabled={busy}
-            onClick={() =>
-              void mutate({
-                kind: confirmation.kind,
-                token: confirmation.token,
-                confirmed: true,
-              })
-            }
-          >
-            {confirmation.kind === "abort"
-              ? "Confirm abort"
-              : "Create merge commit"}
-          </button>
-        </section>
-      ) : (
-        <section className="merge-actions">
-          {state?.canContinue && state.kind === "merge" && (
-            <button
-              className="merge-continue primary"
-              disabled={busy}
-              onClick={() =>
-                setConfirmation({
-                  kind: "continue",
-                  token: state.token,
-                  generation: root.generation,
-                  files: root.files,
-                })
-              }
-            >
-              Complete merge…
-            </button>
-          )}
-          {state?.canAbort && state.kind === "merge" && (
-            <button
-              className="merge-abort"
-              disabled={busy}
-              onClick={() =>
-                setConfirmation({
-                  kind: "abort",
-                  token: state.token,
-                  generation: root.generation,
-                  files: root.files,
-                })
-              }
-            >
-              Abort merge…
-            </button>
-          )}
-        </section>
-      )}
+            </ul>
+            {action === "amend" && (
+              <textarea
+                value={message}
+                placeholder="Keep the current commit message"
+                aria-label="New commit message"
+                onChange={(event) => setMessage(event.target.value)}
+              />
+            )}
+            <div className="merge-actions">
+              <button
+                autoFocus
+                disabled={busy}
+                onClick={() => confirm(undefined)}
+              >
+                Go back
+              </button>
+              <button
+                className="merge-confirm primary"
+                disabled={busy}
+                onClick={() => void mutate()}
+              >
+                {action === "abort"
+                  ? "Confirm abort"
+                  : action === "skip"
+                    ? "Confirm skip"
+                    : action === "amend"
+                      ? "Confirm amend"
+                      : isMerge
+                        ? "Create merge commit"
+                        : "Confirm continue"}
+              </button>
+            </div>
+          </section>
+        ) : (
+          <div className="merge-actions">
+            {(["amend", "continue", "skip", "abort"] as const).map(
+              (item) =>
+                allowed[item] && (
+                  <button
+                    className={
+                      "merge-" + item + (item === "continue" ? " primary" : "")
+                    }
+                    key={item}
+                    disabled={busy}
+                    onClick={() => confirm(item)}
+                  >
+                    {labels[item]}…
+                  </button>
+                ),
+            )}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

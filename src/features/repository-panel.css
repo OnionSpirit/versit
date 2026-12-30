@@ -66,18 +66,29 @@
   }
 }
 .local-commit-tile[open] {
-  padding: 12px;
+  padding: var(--space-12);
   width: 94vw;
   height: 90vh;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--space-8);
+}
+.local-commit-tile .changes-panel > .changes-context,
+.local-commit-tile .changes-panel > .live > :is(aside, .real-diff, .empty) {
+  background: var(--workspace);
+}
+.local-commit-tile .changes-panel {
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 0;
+}
+.local-commit-tile .changes-panel > :is(.changes-context, .live) {
+  grid-column: 1;
 }
 @media (max-height: 610px) {
   .repository-rail-group {
-    gap: 2px;
-    --rail-inset: 4px;
+    gap: var(--space-2);
+    --rail-inset: var(--space-4);
     --rail-size: 30px;
   }
 }

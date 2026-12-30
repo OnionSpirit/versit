@@ -1,3 +1,7 @@
+import { commitRowHeight } from "../../theme/metrics";
+import { LogView } from "./LogView";
+import { CommitLabels, LogColumns } from "./LogColumns";
+import { useLogColumns, type ColumnPreference } from "./logColumnLayout";
 import { BranchLabel } from "../../shared/BranchLabel";
 import {
   VirtualCommitGaps,
@@ -20,9 +24,10 @@ import {
 } from "../../shared/branchPreferences";
 import { selectCommit, type CommitSelection } from "../changes/model";
 import { GraphCell } from "./GraphCell";
-import { globalGraph, repositoryColor } from "./globalGraph";
+import { globalGraph, repositoryColors } from "./globalGraph";
 import "./global-log.css";
 type Props = {
+  refresh?: () => Promise<void>;
   project: Project;
   openHistory: (repoId: string, path: string) => void;
 };
@@ -41,13 +46,19 @@ async function batches<T, R>(
 const emptyFilters = { author: "", search: "", path: "", since: "", until: "" };
 export type BranchTarget = { repoId: string; branch: string };
 export function GlobalLog({
+  refresh,
   project,
   openHistory,
   target,
 }: Props & { target?: BranchTarget }) {
+  const columns = useLogColumns();
   const [focusRevision, setFocusRevision] = useState(0);
   const [focusRepo, setFocusRepo] = useState(target?.repoId);
   const { roots } = project;
+  const colors = useMemo(
+    () => repositoryColors(roots.map((root) => root.repoId)),
+    [roots],
+  );
   const [hidden, setHidden] = useState<string[]>(() =>
     target && roots.some((r) => r.repoId === target.repoId)
       ? roots.filter((r) => r.repoId !== target.repoId).map((r) => r.repoId)
@@ -92,6 +103,7 @@ export function GlobalLog({
         <header>
           <LogRepositorySelector
             roots={roots}
+            colors={colors}
             hidden={hidden}
             onChange={setHidden}
             onRefresh={() => setReload((n) => n + 1)}
@@ -105,7 +117,9 @@ export function GlobalLog({
               setQuery(emptyFilters);
               setFilters({});
             }}
-          />
+          >
+            <LogView {...columns} />
+          </LogFilters>
         </header>
         <Timeline
           key={JSON.stringify([
@@ -115,7 +129,10 @@ export function GlobalLog({
             sources.map((s) => [s.root.repoId, s.branch]),
           ])}
           project={project}
+          refresh={refresh}
+          colors={colors}
           query={applied}
+          columns={columns}
           focusRepo={focusRepo}
           sources={sources}
           openHistory={openHistory}
@@ -125,12 +142,17 @@ export function GlobalLog({
   );
 }
 function Timeline({
+  refresh,
+  columns,
+  colors,
   project,
   query,
   sources,
   focusRepo,
   openHistory,
 }: Props & {
+  columns: ColumnPreference;
+  colors: ReadonlyMap<string, string>;
   query: typeof emptyFilters;
   sources: Source[];
   focusRepo?: string;
@@ -201,7 +223,7 @@ function Timeline({
       mounted.current = false;
     };
   }, []);
-  const { rows, lanes, laneRepos, more } = useMemo(
+  const { rows, lanes, more } = useMemo(
     () =>
       globalGraph(
         sources.flatMap(({ root }) =>
@@ -219,7 +241,10 @@ function Timeline({
   };
   useEffect(() => {
     if (!selected && first && focusRepo && list.current)
-      list.current.scrollTop = Math.max(0, rows.indexOf(first) * 34 - 68);
+      list.current.scrollTop = Math.max(
+        0,
+        (rows.indexOf(first) - 2) * commitRowHeight,
+      );
   }, [first?.key, focusRepo]);
   const ids = new Set(selection.keys);
   const chosen = rows.filter((row) => ids.has(row.key));
@@ -239,85 +264,92 @@ function Timeline({
   );
   return (
     <>
-      <div
+      <LogColumns
+        count={rows.length}
+        lanes={lanes}
+        columns={columns}
         className="global-timeline"
-        ref={list}
+        list={list}
         onScroll={(e) => setTop(e.currentTarget.scrollTop)}
-      >
-        {error && <ErrorNotice message={error} />}
-        {!busy && !error && !rows.length && (
-          <p>{sources.length ? "No commits" : "Select a repository"}</p>
-        )}
-        <div style={{ height: rows.length * 34, position: "relative" }}>
-          <VirtualCommitGaps
-            count={rows.length}
-            start={start}
-            end={end}
-            viewportHeight={viewportHeight}
-          />
-          {rows
-            .slice(start, end)
-            .map(({ repoId, commit, key, graph }, index) => {
-              const root = roots.get(repoId)!;
-              return (
+        footer={
+          <>
+            {error && <ErrorNotice message={error} />}
+            {!busy && !error && !rows.length && (
+              <p>{sources.length ? "No commits" : "Select a repository"}</p>
+            )}
+
+            {busy ? (
+              <p>Loading history…</p>
+            ) : (
+              more.length > 0 && (
                 <button
-                  className="log-row"
-                  key={key}
-                  aria-pressed={ids.has(key)}
-                  data-selected-before={ids.has(rows[start + index - 1]?.key)}
-                  data-selected-after={ids.has(rows[start + index + 1]?.key)}
-                  data-hint={
-                    root.path + " · " + commit.oid + "\n" + commit.subject
-                  }
-                  style={{ top: (start + index) * 34 }}
-                  onClick={(e) =>
-                    setSelected(
-                      selectCommit(
-                        selection,
-                        key,
-                        rows.map((row) => row.key),
-                        e.ctrlKey || e.metaKey,
-                        e.shiftKey,
-                      ),
+                  className="load-log"
+                  onClick={() =>
+                    void load(
+                      sources.filter((s) => more.includes(s.root.repoId)),
+                      () => mounted.current,
                     )
                   }
                 >
-                  <GraphCell
-                    row={graph}
-                    lanes={lanes}
-                    color={(lane) => repositoryColor(laneRepos[lane])}
-                  />
-                  <small style={{ color: repositoryColor(repoId) }}>
-                    {repositoryName(root.path)}
-                  </small>
-                  <span className="log-subject">{commit.subject}</span>
-                  <span className="log-author">{commit.author}</span>
-                  <code>{commit.oid.slice(0, 8)}</code>
+                  Load more
                 </button>
-              );
-            })}
-        </div>
-        {busy ? (
-          <p>Loading history…</p>
-        ) : (
-          more.length > 0 && (
-            <button
-              className="load-log"
-              onClick={() =>
-                void load(
-                  sources.filter((s) => more.includes(s.root.repoId)),
-                  () => mounted.current,
-                )
-              }
-            >
-              Load more
-            </button>
-          )
-        )}
-      </div>
+              )
+            )}
+          </>
+        }
+      >
+        <VirtualCommitGaps
+          count={rows.length}
+          start={start}
+          end={end}
+          viewportHeight={viewportHeight}
+        />
+        {rows
+          .slice(start, end)
+          .map(({ repoId, commit, key, graph, laneRepos }, index) => {
+            const root = roots.get(repoId)!;
+            return (
+              <button
+                className="log-row"
+                key={key}
+                aria-pressed={ids.has(key)}
+                data-selected-before={ids.has(rows[start + index - 1]?.key)}
+                data-selected-after={ids.has(rows[start + index + 1]?.key)}
+                aria-description={root.path + " · " + commit.oid}
+                style={{ top: (start + index) * commitRowHeight }}
+                onClick={(e) =>
+                  setSelected(
+                    selectCommit(
+                      selection,
+                      key,
+                      rows.map((row) => row.key),
+                      e.ctrlKey || e.metaKey,
+                      e.shiftKey,
+                    ),
+                  )
+                }
+              >
+                <GraphCell
+                  fixedSpacing
+                  row={graph}
+                  lanes={lanes}
+                  color={(lane) => colors.get(laneRepos[lane])!}
+                  repository={repositoryName(root.path)}
+                />
+                <CommitLabels
+                  visible={columns.visible}
+                  commit={commit}
+                  showRefs={false}
+                />
+              </button>
+            );
+          })}
+      </LogColumns>
       <aside className="global-details" aria-label="Commit changes">
         <CommitChanges
           revisions={revisions}
+          root={first ? roots.get(first.repoId) : undefined}
+          refresh={refresh}
           projectId={project.repoId}
           openHistory={openHistory}
           onParent={(parent) =>

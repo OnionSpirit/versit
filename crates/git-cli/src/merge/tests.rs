@@ -203,7 +203,7 @@ async fn external_rebase_and_autostash_fail_closed() {
     let r = Repo::new();
     fs::create_dir(r.0.join(".git/rebase-merge")).unwrap();
     let s = state(&r.0).await.unwrap();
-    assert_eq!(s.kind, "rebase");
+    assert_eq!(s.kind, "unsupported");
     assert!(!s.can_continue && !s.can_abort);
     fs::remove_dir(r.0.join(".git/rebase-merge")).unwrap();
     fs::write(r.0.join(".git/MERGE_HEAD"), r.git(&["rev-parse", "HEAD"])).unwrap();
@@ -406,7 +406,7 @@ async fn actual_rebase_reports_replayed_commit_as_other() {
                 .into()
         )
     );
-    assert!(!s.can_continue && !s.can_abort);
+    assert!(!s.can_continue && s.can_abort && s.can_skip);
 }
 #[tokio::test]
 async fn uncertain_worktree_file_disables_abort() {

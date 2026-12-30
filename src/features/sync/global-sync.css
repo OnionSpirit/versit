@@ -31,11 +31,11 @@
 .batch-messages {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   flex-wrap: wrap;
 }
 .batch-controls button {
-  padding: 7px 12px;
+  padding: var(--space-6) var(--space-12);
 }
 .batch-row button[aria-pressed="true"] {
   color: var(--accent);
@@ -45,44 +45,51 @@
   padding: var(--island-gap);
   background: var(--workspace);
   display: grid;
-  grid-template-columns: clamp(170px, 24%, 280px) minmax(0, 1fr);
-  gap: 10px;
+  --island-col-1: 180px;
+  /* Nested commit preview, its tree, padding and a splitter. */
+  --island-col-2: 420px;
+  grid-template-columns: clamp(var(--island-col-1), 24%, 280px) minmax(
+      var(--island-col-2),
+      1fr
+    );
+  gap: var(--island-gap);
   min-height: 0;
 }
 .batch-body > aside,
 .batch-main {
   overflow: auto;
   min-width: 0;
-  padding: 14px;
+  padding: var(--space-14);
   background: var(--island-bg);
   border-radius: var(--island-radius);
   overflow-wrap: anywhere;
 }
 .batch-repositories h3,
 .batch-main > h3 {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-12);
   font-size: var(--ui-size);
 }
 .batch-row,
 .batch-result {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: center;
 }
 .batch-row button {
   display: flex;
-  gap: 6px;
+  gap: var(--space-6);
   flex: 1;
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: left;
-  padding: 9px;
+  padding: var(--space-8);
+  min-height: var(--menu-item-height);
 }
 .batch-result small {
   display: block;
   color: var(--muted);
-  margin-top: 4px;
+  margin-top: var(--space-4);
 }
 .batch-note {
   color: var(--warning);
@@ -92,13 +99,13 @@
 }
 .batch-controls label {
   display: flex;
-  gap: 6px;
+  gap: var(--space-6);
   align-items: center;
   margin-right: auto;
 }
 .batch-messages label {
   display: grid;
-  gap: 6px;
+  gap: var(--space-6);
   min-width: 0;
   flex: 1 1 140px;
 }
@@ -110,13 +117,13 @@
   height: 64px;
 }
 .batch-main > .batch-commit-content {
-  margin-top: 10px;
+  margin-top: var(--space-10);
   height: max(280px, calc(100% - 155px));
 }
 .batch-main article,
 .batch-result {
   border-top: var(--edge);
-  padding: 14px 0;
+  padding: var(--space-14) 0;
 }
 .batch-main article > code,
 .batch-main article > pre,
@@ -145,7 +152,7 @@
 @media (max-width: 760px) {
   .batch-body > aside,
   .batch-main {
-    padding: 8px;
+    padding: var(--space-8);
   }
   .global-sync .outgoing,
   .global-sync .batch-commit-content {
@@ -163,11 +170,20 @@
   border: 0;
 }
 .batch-repositories {
-  min-height: 0;
+  --repository-visible-rows: min(
+    var(--repository-count),
+    var(--list-viewport-rows)
+  );
+  min-height: calc(
+    var(--repository-visible-rows) * var(--menu-item-height) + 1.45 *
+      var(--ui-size) + var(--space-12)
+  );
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
 }
 .batch-repository-list {
+  min-height: calc(var(--repository-visible-rows) * var(--menu-item-height));
   overflow: auto;
   scrollbar-width: thin;
 }

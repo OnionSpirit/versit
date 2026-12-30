@@ -9,5 +9,5 @@ export default defineConfig({
     // Cargo replaces locked executables here while Tauri starts on Windows.
     watch: { ignored: ["**/target/**"] },
   },
-  test: { environment: "jsdom" },
+  test: { environment: "jsdom", css: { include: [/\.css\?raw/] } },
 });

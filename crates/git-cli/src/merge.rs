@@ -29,6 +29,8 @@ pub struct State {
     pub conflicts: Vec<String>,
     pub can_continue: bool,
     pub can_abort: bool,
+    pub can_skip: bool,
+    pub can_amend: bool,
     pub diagnostic: Option<String>,
 }
 #[derive(Debug, Serialize)]
@@ -96,7 +98,6 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
         ("rebase-apply", "rebase"),
         ("CHERRY_PICK_HEAD", "cherryPick"),
         ("REVERT_HEAD", "revert"),
-        ("sequencer", "unsupported"),
         ("versit-pending", "unsupported"),
         ("MERGE_AUTOSTASH", "unsupported"),
         ("rebase-apply/applying", "unsupported"),
@@ -139,7 +140,9 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
     }
     for name in ["REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
         let p = dir.join(name);
-        if p.try_exists().map_err(|_| stale())? {
+        if p.try_exists().map_err(|_| stale())?
+            && (name != "REBASE_HEAD" || kinds.contains(&"rebase"))
+        {
             let data = read(&p)?;
             hash.extend_from_slice(&data);
             let text = String::from_utf8_lossy(&data).trim().to_owned();
@@ -148,7 +151,78 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
             }
         }
     }
-    if dir.join("REBASE_HEAD").try_exists().map_err(|_| stale())? && !kinds.contains(&"rebase") {
+    if dir.join("sequencer").try_exists().map_err(|_| stale())? {
+        let todo = read(&dir.join("sequencer/todo"))?;
+        let valid = std::str::from_utf8(&todo).ok().is_some_and(|text| {
+            text.lines()
+                .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+                .all(|line| {
+                    let mut fields = line.split_whitespace();
+                    fields.next() == Some("pick")
+                        && fields.next().is_some_and(|value| {
+                            (4..=64).contains(&value.len())
+                                && value.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                })
+        });
+        kinds.push(if valid { "cherryPick" } else { "unsupported" });
+        hash.extend_from_slice(&todo);
+        for name in ["head", "abort-safety", "opts"] {
+            let path = dir.join("sequencer").join(name);
+            if path.try_exists().map_err(|_| stale())? {
+                hash.extend_from_slice(&read(&path)?);
+            }
+        }
+    }
+    if kinds.contains(&"rebase") {
+        let metadata = if dir.join("rebase-merge").is_dir() {
+            dir.join("rebase-merge")
+        } else {
+            dir.join("rebase-apply")
+        };
+        let valid = ["head-name", "onto", "orig-head"]
+            .iter()
+            .all(|name| metadata.join(name).is_file());
+        if !valid {
+            unsupported = true;
+        }
+        if metadata.ends_with("rebase-merge") {
+            for name in ["git-rebase-todo", "done"] {
+                let file = metadata.join(name);
+                if file.is_file() {
+                    let todo = read(&file)?;
+                    unsupported |= !std::str::from_utf8(&todo).ok().is_some_and(|text| {
+                        text.lines()
+                            .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+                            .all(|line| {
+                                let mut fields = line.split_whitespace();
+                                matches!(
+                                    fields.next(),
+                                    Some(
+                                        "pick"
+                                            | "reword"
+                                            | "edit"
+                                            | "squash"
+                                            | "fixup"
+                                            | "drop"
+                                            | "noop"
+                                    )
+                                )
+                            })
+                    });
+                }
+            }
+        }
+    }
+    if dir
+        .join("rebase-merge/autostash")
+        .try_exists()
+        .map_err(|_| stale())?
+        || dir
+            .join("rebase-apply/autostash")
+            .try_exists()
+            .map_err(|_| stale())?
+    {
         unsupported = true;
     }
     if kinds.contains(&"merge") && (s.head.is_none() || other.is_none()) {
@@ -205,8 +279,9 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
         }
     }
     let merge = kind == "merge" && other.is_some();
+    let replay = matches!(kind, "rebase" | "cherryPick");
     let mut hidden = false;
-    if merge {
+    if merge || replay {
         hidden = hidden_index(root).await?;
         let staged = run(root, args(&["ls-files", "--stage", "-z"])).await?;
         // Gitlinks carry nested data that the parent diff cannot fingerprint.
@@ -222,16 +297,23 @@ pub async fn state_for_status(root: &Path, s: &crate::Status) -> Result<State> {
         token: commit::fingerprint(&hash),
         head: s.head.clone(),
         other,
-        can_continue: merge && conflicts.is_empty() && !hidden,
-        can_abort: merge && !hidden,
+        can_continue: (merge || replay)
+            && conflicts.is_empty()
+            && !hidden
+            && !(kind == "rebase"
+                && dir.join("rebase-merge/amend").is_file()
+                && !s.files.is_empty()),
+        can_abort: (merge || replay) && !hidden,
+        can_skip: replay && !hidden,
+        can_amend: kind == "rebase"
+            && conflicts.is_empty()
+            && !hidden
+            && dir.join("rebase-merge/amend").is_file(),
         conflicts,
         diagnostic: if hidden {
             Some("Cannot verify all working files, or the index contains hidden paths or a submodule. Check local data, then complete or abort the merge using system Git.".into())
-        } else if matches!(
-            kind,
-            "rebase" | "cherryPick" | "revert" | "unsupported" | "unmerged"
-        ) {
-            Some("Complete the operation using Git. Conflicts without MERGE_HEAD cannot continue a merge.".into())
+        } else if matches!(kind, "revert" | "unsupported" | "unmerged") {
+            Some("Complete this operation using system Git. Resolve all conflicting files before continuing.".into())
         } else {
             None
         },
@@ -257,7 +339,7 @@ async fn hidden_index(root: &Path) -> Result<bool> {
         .filter(|r| !r.is_empty())
         .any(|r| r[0] == b'S' || r[0].is_ascii_lowercase()))
 }
-async fn clean(root: &Path) -> Result<bool> {
+pub(crate) async fn clean(root: &Path) -> Result<bool> {
     if hidden_index(root).await? {
         return Ok(false);
     }
@@ -375,7 +457,7 @@ async fn tracked_bytes(root: &Path, status: &crate::Status) -> Result<Vec<u8>> {
     .await
     .map_err(|_| stale())?
 }
-async fn ignored_collision(root: &Path, target: &str) -> Result<bool> {
+pub(crate) async fn ignored_collision(root: &Path, target: &str) -> Result<bool> {
     let ignored = run(
         root,
         args(&[
@@ -544,14 +626,14 @@ pub async fn change(root: &Path, action: &Action) -> Result<()> {
         }
         Action::Continue { token, confirmed } => {
             let s = state(root).await?;
-            if !confirmed || s.token != *token || !s.can_continue {
+            if !confirmed || s.kind != "merge" || s.token != *token || !s.can_continue {
                 return Err(stale());
             }
             args(&["merge", "--continue"])
         }
         Action::Abort { token, confirmed } => {
             let s = state(root).await?;
-            if !confirmed || s.token != *token || !s.can_abort {
+            if !confirmed || s.kind != "merge" || s.token != *token || !s.can_abort {
                 return Err(stale());
             }
             args(&[

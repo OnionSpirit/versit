@@ -1,3 +1,5 @@
+import { readMetric } from "../theme/metrics";
+
 export type Point = { x: number; y: number };
 export type Rect = { left: number; right: number; top: number; bottom: number };
 export const containsPoint = (point: Point, rect: Rect) =>
@@ -13,23 +15,25 @@ export function submenuPlacement(
 ) {
   const menuWidth = menu.right - menu.left;
   const menuHeight = menu.bottom - menu.top;
-  const right = source.right + 6;
-  const left = source.left - menuWidth - 6;
-  const x = right + menuWidth <= width - 8 ? right : left;
+  const gap = readMetric("--space-6");
+  const margin = readMetric("--space-8");
+  const right = source.right + gap;
+  const left = source.left - menuWidth - gap;
+  const x = right + menuWidth <= width - margin ? right : left;
   const y =
-    source.top + menuHeight <= height - 8
+    source.top + menuHeight <= height - margin
       ? source.top
       : source.bottom - menuHeight;
   return {
-    left: Math.max(8, Math.min(x, width - menuWidth - 8)),
-    top: Math.max(8, Math.min(y, height - menuHeight - 8)),
+    left: Math.max(margin, Math.min(x, width - menuWidth - margin)),
+    top: Math.max(margin, Math.min(y, height - menuHeight - margin)),
   };
 }
 export function inSubmenuRegion(
   point: Point,
   source: Rect,
   menu: Rect,
-  rowHeight = 40,
+  rowHeight = readMetric("--menu-item-height"),
 ) {
   const padding = rowHeight;
   if (

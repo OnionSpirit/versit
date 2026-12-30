@@ -6,6 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { Eye } from "lucide-react";
 import { BranchMenu } from "./features/log/BranchMenu";
 import { RepositoryPanel } from "./features/RepositoryPanel";
+import { PatchWorkspace } from "./features/patches/PatchWorkspace";
+import { ConflictWindow } from "./features/conflicts/ConflictWindow";
 import { GlobalStash } from "./features/stash/Stash";
 import { GlobalLog, type BranchTarget } from "./features/log/GlobalLog";
 import { Workspace } from "./features/Workspace";
@@ -35,7 +37,7 @@ export function TabPanel({
   branchTarget?: BranchTarget & { id: string };
   inactive?: boolean;
   retain?: (tabId: string, keep: boolean) => void;
-  area?: "changes" | "stash" | "log" | "sync";
+  area?: "changes" | "stash" | "log" | "sync" | "patch";
   tab: Tab;
   project: Project;
   update: (project: Project) => void;
@@ -67,6 +69,13 @@ export function TabPanel({
   if (tab.repoId && !root)
     return <ErrorNotice message="This working copy is no longer available." />;
   if (tab.kind === "project" && area === "sync") return null;
+  if (tab.kind === "project" && area === "patch")
+    return (
+      <PatchWorkspace
+        project={project}
+        refresh={async () => update(await repositories.refresh(project.repoId))}
+      />
+    );
   if (tab.kind === "project" && area === "stash")
     return (
       <GlobalStash
@@ -80,6 +89,7 @@ export function TabPanel({
       <GlobalLog
         key={branchTarget?.id}
         target={branchTarget}
+        refresh={async () => update(await repositories.refresh(project.repoId))}
         project={project}
         openHistory={openHistory}
       />
@@ -135,6 +145,7 @@ export function DetachedWindow() {
   }
   const [error, setError] = useState("");
   const [stopping, setStopping] = useState(false);
+  const [conflictFileId, setConflictFileId] = useState<string>();
   const [diff, setDiff] = useState<{
     files: ChangeFile[];
     working?: WorkingDiff;
@@ -169,6 +180,11 @@ export function DetachedWindow() {
   useEffect(() => {
     void invoke<Floating>("window_tab")
       .then(async (entry) => {
+        if (entry.tab.kind === "conflict") {
+          setConflictFileId(entry.state.conflictFileId as string | undefined);
+          setTab(entry.tab);
+          return;
+        }
         if (entry.tab.kind !== "diff") restoreState(entry);
         setTab(entry.tab);
         if (entry.tab.kind === "diff") {
@@ -204,7 +220,7 @@ export function DetachedWindow() {
       .catch((e) => setError(errorText(e)));
   }, []);
   useEffect(() => {
-    if (!tab || tab.kind === "diff") return;
+    if (!tab || tab.kind === "diff" || tab.kind === "conflict") return;
     const subscription = listen<string>("branches-changed", ({ payload }) => {
       if (payload === tab.projectId)
         void repositories
@@ -216,6 +232,14 @@ export function DetachedWindow() {
       void subscription.then((dispose) => dispose());
     };
   }, [tab]);
+  if (tab?.kind === "conflict" && tab.repoId)
+    return (
+      <ConflictWindow
+        projectId={tab.projectId}
+        repoId={tab.repoId}
+        fileId={conflictFileId}
+      />
+    );
   if (tab?.kind === "diff" && diff)
     return (
       <DiffWindow

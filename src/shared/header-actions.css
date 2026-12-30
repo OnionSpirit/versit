@@ -25,7 +25,7 @@
 }
 
 .live-header [data-header-action] {
-  gap: 8px;
+  gap: var(--space-8);
   position: relative;
   flex: none;
 }
@@ -39,7 +39,7 @@
 }
 @media (max-width: 1300px) {
   .diff-window .live-header [data-header-action] {
-    gap: 4px;
+    gap: var(--space-4);
   }
 }
 
@@ -61,46 +61,53 @@
 
 /* Align menus, workspace tabs and Settings with the brand and controls. */
 .live-header:has(> .common-action) {
-  --tab-height: calc(var(--header-height) - 6px);
-  --button-inset: 14px;
-  --tab-overhang: 10px;
-  padding-top: calc(var(--header-height) - var(--tab-height));
-  gap: 12px;
+  --button-inset: var(--space-14);
+  --tab-depth: var(--space-8);
+  gap: var(--space-12);
 }
 :root .live-header :is(.project-menu-trigger, .branch-picker, .common-action) {
-  padding-inline: var(--button-inset, 14px);
-  gap: 8px;
+  --press-depth: var(--tab-depth);
+  --press-down: 120ms;
+  padding-inline: var(--button-inset, var(--space-14));
+  gap: var(--space-8);
+}
+/* Moving SVG paths must not take the active pointer off a held button. */
+.live-header button > svg,
+.live-header :is(.project-menu-trigger, .branch-picker, .common-action) > span {
+  pointer-events: none;
 }
 .live-header:has(> .common-action) > .header-divider {
   box-sizing: content-box;
-  padding-inline: 4px;
+  padding-inline: var(--space-4);
   background-clip: content-box;
 }
 .live-header:has(> .common-action) > .project-menu {
-  padding-left: 4px;
+  padding-left: var(--space-4);
 }
-/* Expand into the gaps on both sides. The margin box and the center
-   of the label stay fixed, even while a menu and a workspace are open. */
+/* The tab stays as wide as its resting button. Lower the center by one
+   press depth and keep the bottom edge flush with the workspace. */
 :root .live-header > .common-action[aria-pressed="true"],
 :root
   .live-header:has(> .common-action)
   :is(.project-menu-trigger, .branch-picker)[aria-expanded="true"] {
-  --action-height: var(--tab-height);
-  --extra-inset: var(--tab-overhang);
-  margin-inline: calc(-1 * var(--extra-inset));
-  padding-inline: calc(var(--button-inset) + var(--extra-inset));
-}
-:root .live-header .project-menu-trigger[aria-expanded="true"] {
-  max-width: calc(100% + 2 * var(--extra-inset));
+  --tab-top-gap: calc(2 * var(--tab-depth));
+  --action-height: calc(var(--header-height) - var(--tab-top-gap));
+  margin-top: var(--tab-top-gap);
+
+  /* Keep the same starting point for the animated label in both states. */
+  @media (prefers-reduced-motion: no-preference) {
+    padding-bottom: var(--tab-top-gap);
+    --press-offset: 0 var(--tab-depth);
+  }
 }
 :root .live-header > .common-action[data-header-labels="compact"] {
-  width: calc(18px + 2 * (var(--button-inset) + var(--extra-inset, 0px)));
+  width: calc(18px + 2 * var(--button-inset));
 }
 .live-header .branch-picker {
   flex: none;
 }
 @media (max-width: 930px) {
   .live-header:has(> .common-action) {
-    gap: var(--tab-overhang);
+    gap: var(--space-8);
   }
 }

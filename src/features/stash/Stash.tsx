@@ -300,6 +300,7 @@ export function Stash({ root, projectId, refresh, onBusy }: Props) {
             <button
               key={item.index + item.oid}
               className="stash-entry"
+              data-hint={`stash@{${item.index}} · ${item.oid.slice(0, 10)} · ${item.message}`}
               aria-pressed={item === entry}
               disabled={busy || !!confirm}
               onClick={() => {
@@ -313,7 +314,7 @@ export function Stash({ root, projectId, refresh, onBusy }: Props) {
                 {item.index}
                 {"}"} · {item.oid.slice(0, 10)}
               </small>
-              {item.message}
+              <span>{item.message}</span>
             </button>
           ))}
         </aside>
@@ -433,7 +434,7 @@ export function Stash({ root, projectId, refresh, onBusy }: Props) {
               onClick={() => setConfirm({ ...entry, kind: "drop" })}
             >
               <Trash2 size={15} />
-              Delete…
+              <span>Delete…</span>
             </button>
             <button
               className="stash-pop"
@@ -446,7 +447,7 @@ export function Stash({ root, projectId, refresh, onBusy }: Props) {
               onClick={() => setConfirm({ ...entry, kind: "pop" })}
             >
               <ArchiveRestore size={15} />
-              Pop…
+              <span>Pop…</span>
             </button>
             <button
               className="stash-apply primary"

@@ -1,0 +1,37 @@
+.log-view {
+  flex: none;
+  min-width: 0;
+}
+.log-view-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.log-view-popup {
+  box-sizing: border-box;
+  width: min(220px, calc(100vw - 2 * var(--space-8)));
+  padding: 0;
+  color: var(--text);
+  font-size: var(--ui-size);
+}
+.log-view-popup::backdrop {
+  background: transparent;
+}
+.log-view-list {
+  max-height: calc(var(--dropdown-height, 100vh) - 2px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--menu-inset);
+  border-radius: inherit;
+}
+.log-view-list .menu-row {
+  --menu-columns: 16px minmax(0, 1fr);
+  padding: 0 var(--menu-gap);
+  text-align: left;
+}
+.log-view-list [aria-checked="false"] {
+  color: var(--muted);
+}
+.log-view-list [aria-disabled="true"] {
+  opacity: 0.65;
+}

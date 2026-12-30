@@ -1,3 +1,13 @@
+/* Only adjacent tracks with explicit minimums get a separator. A nested
+   grid (e.g. the common log timeline) owns its own limits. */
+:where(:has(> .island-resizers)) {
+  --island-col-1: initial;
+  --island-col-2: initial;
+  --island-col-3: initial;
+  --island-row-1: initial;
+  --island-row-2: initial;
+  --island-layout: initial;
+}
 *:has(> .island-resizers) {
   position: relative;
 }
@@ -14,20 +24,22 @@
 .island-resizer.columns {
   top: 0;
   bottom: 0;
-  width: 7px;
+  width: var(--island-gap);
   transform: translateX(-50%);
   cursor: col-resize;
 }
 .island-resizer.rows {
   left: 0;
   right: 0;
-  height: 7px;
+  height: var(--island-gap);
   transform: translateY(-50%);
   cursor: row-resize;
 }
-.island-resizer:hover,
-.island-resizer:focus-visible {
+.island-resizer:is(:hover, :focus-visible, :active) {
   background: var(--accent);
   opacity: 0.45;
   outline: none;
+}
+.island-resizer.columns:is(:hover, :focus-visible, :active) {
+  background: linear-gradient(transparent, var(--accent) 20% 80%, transparent);
 }

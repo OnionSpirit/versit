@@ -1,56 +1,61 @@
-.merge-dialog {
+.interrupted-operation {
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
-  font-size: var(--ui-size);
-}
-.merge-dialog header,
-.merge-actions,
-.merge-dialog fieldset {
+  padding: var(--island-gap);
   display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--island-gap);
+  font-size: var(--ui-size);
+  background: var(--crust);
+  border-radius: var(--island-radius);
 }
-.merge-dialog header {
-  background: none;
-  padding: 0;
-  border: 0;
-}
-.merge-dialog h2 {
+.interrupted-body {
   flex: 1;
-}
-.merge-dialog p,
-.merge-dialog li,
-.merge-dialog code {
+  background: var(--island-secondary);
+  padding: var(--tile-padding);
+  border-radius: var(--island-radius);
   overflow-wrap: anywhere;
 }
-.merge-dialog p {
-  margin: 12px 0;
-}
-.merge-dialog li {
-  margin: 6px 0;
-}
-.merge-dialog fieldset {
-  border: 0;
+.interrupted-body ul {
+  list-style: none;
   padding: 0;
 }
-.merge-dialog select {
-  background: var(--mantle);
-  color: var(--text);
-  border: var(--edge);
-  padding: 8px;
-  max-width: 70vw;
+.interrupted-body li {
+  padding: var(--space-6) var(--space-10);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-10);
 }
-.merge-dialog button:disabled {
-  opacity: 0.5;
+.interrupted-body li:nth-child(odd) {
+  background: var(--workspace);
+  border-radius: var(--radius-medium);
 }
-.merge-dialog [role="alertdialog"] {
-  border: 1px solid var(--warning);
-  padding: 12px;
-  margin-top: 16px;
+.interrupted-body button {
+  background: var(--workspace);
+  color: var(--accent);
 }
-.merge-dialog [role="alert"] {
-  color: var(--negative);
+.interrupted-body .primary {
+  background: var(--accent);
+  color: var(--on-accent);
 }
-.merge-dialog button {
-  margin-right: 6px;
+.merge-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  flex-wrap: wrap;
+}
+.interrupted-body [role="alertdialog"] {
+  background: var(--workspace);
+  padding: var(--tile-padding);
+  border-radius: var(--radius-medium);
+}
+.interrupted-body textarea {
+  display: block;
+  width: 100%;
+  margin-bottom: var(--space-8);
+}
+.interrupted-body code {
+  color: var(--accent);
 }

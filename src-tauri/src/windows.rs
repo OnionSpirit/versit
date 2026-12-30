@@ -5,7 +5,9 @@ use std::sync::Mutex;
 use tauri::{
     Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+mod conflicts;
 mod detach;
+pub use conflicts::*;
 pub use detach::*;
 type Values = serde_json::Map<String, serde_json::Value>;
 
@@ -59,13 +61,15 @@ pub(crate) fn authorized_repository(
             .lock()
             .unwrap()
             .get(window.label())
-            .is_some_and(|entry| {
-                entry.tab.project_id == project_id
-                    && entry.tab.repo_id.as_deref() == Some(repo_id)
-                    && entry.tab.kind == "log"
-                    && entry.tab.path.is_none()
-                    && entry.tab.oid.is_none()
-            })
+            .is_some_and(|entry| repository_binding(entry, project_id, repo_id))
+}
+
+fn repository_binding(entry: &Floating, project_id: &str, repo_id: &str) -> bool {
+    entry.tab.project_id == project_id
+        && entry.tab.repo_id.as_deref() == Some(repo_id)
+        && matches!(entry.tab.kind.as_str(), "log" | "conflict")
+        && entry.tab.path.is_none()
+        && entry.tab.oid.is_none()
 }
 
 pub(crate) fn working_preview(
@@ -280,6 +284,7 @@ pub fn floating_tabs(windows: State<'_, Windows>) -> Vec<Tab> {
         .lock()
         .unwrap()
         .values()
+        .filter(|entry| entry.tab.kind != "conflict")
         .map(|entry| entry.tab.clone())
         .collect()
 }
@@ -395,7 +400,7 @@ pub fn handle(window: &tauri::Window, event: &WindowEvent) {
         return;
     }
     if let (Some(entry), Some(main)) = (entry, window.get_webview_window("main")) {
-        if entry.tab.kind == "diff" {
+        if matches!(entry.tab.kind.as_str(), "diff" | "conflict") {
             return;
         }
         let _ = main.emit("tab-returned", entry);
@@ -408,6 +413,16 @@ mod editor_binding_tests {
     use super::*;
     fn entry(state: serde_json::Value) -> Floating {
         serde_json::from_value(serde_json::json!({"tab":{"id":"diff", "projectId":"project", "title":"file", "kind":"diff", "repoId":"root"}, "state":state})).unwrap()
+    }
+    #[test]
+    fn conflict_authorization_is_bound_to_one_repository() {
+        let mut entry = entry(serde_json::json!({}));
+        entry.tab.kind = "conflict".into();
+        assert!(repository_binding(&entry, "project", "root"));
+        assert!(!repository_binding(&entry, "project", "sibling"));
+        assert!(!repository_binding(&entry, "other-project", "root"));
+        entry.tab.path = Some("file.rs".into());
+        assert!(!repository_binding(&entry, "project", "root"));
     }
     #[test]
     fn detached_child_must_be_one_original_comparison() {

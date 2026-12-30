@@ -1,3 +1,4 @@
+import { readMetric } from "../theme/metrics";
 import { createPortal } from "react-dom";
 import {
   createContext,
@@ -99,12 +100,7 @@ export function SideSubmenu({
           top: placement.top,
           bottom: placement.top + menuRect.bottom - menuRect.top,
         },
-        rowHeight:
-          parseFloat(
-            getComputedStyle(source.current).getPropertyValue(
-              "--menu-item-height",
-            ),
-          ) || 40,
+        rowHeight: readMetric("--menu-item-height", source.current),
       };
     }
     reposition.current = position;
@@ -181,8 +177,9 @@ export function SideSubmenu({
   }
   function hasModal(): boolean {
     return (
-      !!menu.current?.querySelector("dialog[open]") ||
-      !!childrenGroup.current?.hasModal()
+      !!menu.current?.querySelector(
+        'dialog[open],[role="menu"].attached-dropdown',
+      ) || !!childrenGroup.current?.hasModal()
     );
   }
   function protects(point: Point) {

@@ -84,6 +84,30 @@
 :root body .scroll-jumps > button[data-scroll-jump="bottom"] {
   top: calc(var(--scroll-viewport) - 22px);
 }
+/* In a short viewport give the arrows a gutter instead of covering a
+   checkbox, a graph node or the file history control on the far right. */
+:root
+  body
+  :is(
+    .tree,
+    .changes-tree-scroll,
+    .project-branches,
+    .log-branches,
+    .log-table,
+    .global-timeline,
+    .diff-graph,
+    .outgoing-list,
+    .batch-repository-list,
+    .batch-commit-tree,
+    .stash-content > aside
+  )[data-scroll-compact]:is([data-scroll-above], [data-scroll-below]) {
+  padding-left: var(--space-24);
+}
+:root body [data-scroll-compact] > .scroll-jumps > button {
+  width: 24px;
+  left: calc(-1 * var(--scroll-inset-left, 0px));
+  transform: none;
+}
 :root body .scroll-jumps > button[hidden] {
   display: none;
 }

@@ -1,9 +1,15 @@
-import { physicalShortcut } from "../../shared/shortcut";
+import { physicalShortcut, shortcutKey } from "../../shared/shortcut";
 import { ErrorNotice } from "../../shared/ErrorNotice";
 import { repositoryName } from "../../repositoryView";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   X,
   ArrowLeft,
@@ -11,6 +17,7 @@ import {
   ExternalLink,
   GitCompare,
   PanelTopOpen,
+  CheckCheck,
 } from "lucide-react";
 import { AppBrand } from "../../shared/AppBrand";
 import {
@@ -24,36 +31,16 @@ import { EditorState, Compartment } from "@codemirror/state";
 import { EditorView, keymap, runScopeHandlers } from "@codemirror/view";
 import { undo, redo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { tags } from "@lezer/highlight";
+import { editorHighlighting } from "./highlighting";
 import { language } from "./language";
 import { captureDraft, restoreDraft } from "./draft";
 import { editor, type EditorFile, type EditorDraft } from "../../ipc/editor";
 import { errorText, type Snapshot } from "../../ipc/repository";
+import { conflictHighlighting } from "./conflictHighlighting";
+import { blocks } from "./blocks";
 import { ConflictPanel } from "./ConflictPanel";
 import "./editor.css";
-const colors = syntaxHighlighting(
-  HighlightStyle.define([
-    { tag: [tags.keyword, tags.modifier], color: "var(--mauve)" },
-    { tag: tags.heading, color: "var(--accent)", fontWeight: "bold" },
-    { tag: tags.strong, fontWeight: "bold" },
-    { tag: tags.emphasis, fontStyle: "italic" },
-    {
-      tag: [tags.link, tags.url],
-      color: "var(--teal)",
-      textDecoration: "underline",
-    },
-    { tag: tags.monospace, color: "var(--peach)" },
-    { tag: tags.propertyName, color: "var(--lavender)" },
-    { tag: tags.string, color: "var(--green)" },
-    { tag: [tags.number, tags.bool], color: "var(--peach)" },
-    { tag: tags.comment, color: "var(--muted)", fontStyle: "italic" },
-    {
-      tag: [tags.function(tags.variableName), tags.typeName],
-      color: "var(--blue)",
-    },
-  ]),
-);
+
 export function Editor({
   root,
   file,
@@ -71,6 +58,12 @@ export function Editor({
     draft?: EditorDraft;
     ready?: () => void;
     error?: string;
+    resolver?: {
+      sidebar: ReactNode;
+      resolved: () => void | Promise<void>;
+      onBusy?: (busy: boolean) => void;
+      cancelRequest?: () => void;
+    };
   };
 }) {
   const [base, setBase] = useState(file);
@@ -80,6 +73,9 @@ export function Editor({
   const [discard, setDiscard] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [disk, setDisk] = useState<EditorFile | null>(null);
+  useEffect(() => {
+    workspace?.resolver?.onBusy?.(busy);
+  }, [busy, workspace?.resolver?.onBusy]);
   const header = useRef<HTMLElement>(null);
   const prompt = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -150,7 +146,8 @@ export function Editor({
       ]),
       basicSetup,
       language(file.path),
-      colors,
+      editorHighlighting,
+      file.conflict ? conflictHighlighting() : [],
       theme.of(style()),
       readOnly.current.of(EditorState.readOnly.of(!!file.readOnly)),
       EditorView.contentAttributes.of({ "aria-label": "File contents" }),
@@ -168,6 +165,14 @@ export function Editor({
         : EditorState.create({ doc: file.text, extensions }),
     });
     view.current = instance;
+    if (file.conflict && !workspace?.draft) {
+      const first = blocks(file.text)[0];
+      if (first)
+        instance.dispatch({
+          selection: { anchor: first.from },
+          scrollIntoView: true,
+        });
+    }
     instance.focus();
     workspace?.ready?.();
     const observer = new MutationObserver(() =>
@@ -190,7 +195,11 @@ export function Editor({
     const subscription = listen("close-editor-requested", () =>
       closeAction.current(),
     );
+    const request = () => closeAction.current();
+    if (workspace?.resolver)
+      window.addEventListener("conflict-select-file", request);
     return () => {
+      window.removeEventListener("conflict-select-file", request);
       void subscription.then((dispose) => dispose());
     };
   }, []);
@@ -287,7 +296,10 @@ export function Editor({
     });
     try {
       await editor.stage(root, base);
-      if (live.current) close();
+      if (live.current) {
+        if (workspace?.resolver) await workspace.resolver.resolved();
+        else close();
+      }
     } catch (e) {
       if (live.current) {
         instance.dispatch({
@@ -303,6 +315,7 @@ export function Editor({
   function dismissPrompt() {
     if (busy) return;
     prompt.current?.close();
+    workspace?.resolver?.cancelRequest?.();
     setDiscard(false);
     view.current?.focus();
   }
@@ -340,8 +353,20 @@ export function Editor({
   const actions = workspace ? (
     <>
       <HeaderAction
-        label={workspace.detached ? "Close editor" : "Back to Diff"}
-        aria-label={workspace.detached ? "Close editor" : "Back to Diff"}
+        label={
+          workspace.resolver
+            ? "Close resolver"
+            : workspace.detached
+              ? "Close editor"
+              : "Back to Diff"
+        }
+        aria-label={
+          workspace.resolver
+            ? "Close resolver"
+            : workspace.detached
+              ? "Close editor"
+              : "Back to Diff"
+        }
         disabled={busy}
         onClick={requestClose}
       >
@@ -383,7 +408,23 @@ export function Editor({
           }}
         />
       </HeaderAction>
-      {!workspace.detached && (
+      {workspace.resolver && base.conflict && (
+        <HeaderAction
+          label="Mark as resolved"
+          className="stage-conflict"
+          disabled={
+            busy ||
+            !!base.readOnly ||
+            text !== base.text ||
+            conflict ||
+            /^(?:<{7,}|>{7,}|={7,}|\|{7,})/m.test(text)
+          }
+          onClick={() => void stage()}
+        >
+          <CheckCheck size={17} />
+        </HeaderAction>
+      )}
+      {!workspace.detached && !workspace.resolver && (
         <HeaderAction
           label="Detach editor"
           disabled={busy}
@@ -443,6 +484,27 @@ export function Editor({
         </button>
       )}
     </div>
+  );
+  const buffer = (
+    <div
+      ref={host}
+      className="editor-buffer"
+      onKeyDownCapture={(event) => {
+        const instance = view.current;
+        const shortcut = physicalShortcut(event.nativeEvent);
+        if (!instance || !shortcut || !(event.target instanceof Element))
+          return;
+        const scope = event.target.closest(".cm-search")
+          ? "search-panel"
+          : instance.contentDOM.contains(event.target)
+            ? "editor"
+            : null;
+        if (!scope) return;
+        // Don't let the original character trigger a different binding.
+        event.stopPropagation();
+        if (runScopeHandlers(instance, shortcut, scope)) event.preventDefault();
+      }}
+    />
   );
   const body = (
     <>
@@ -510,6 +572,15 @@ export function Editor({
       {base.conflict && (
         <ConflictPanel
           sides={base.conflict}
+          path={base.path}
+          result={buffer}
+          reveal={(block) => {
+            view.current?.dispatch({
+              selection: { anchor: block.from },
+              scrollIntoView: true,
+            });
+            view.current?.focus();
+          }}
           state={root.operation}
           text={text}
           disabled={busy || !!base.readOnly}
@@ -530,26 +601,7 @@ export function Editor({
           }}
         />
       )}
-      <div
-        ref={host}
-        className="editor-buffer"
-        onKeyDownCapture={(event) => {
-          const instance = view.current;
-          const shortcut = physicalShortcut(event.nativeEvent);
-          if (!instance || !shortcut || !(event.target instanceof Element))
-            return;
-          const scope = event.target.closest(".cm-search")
-            ? "search-panel"
-            : instance.contentDOM.contains(event.target)
-              ? "editor"
-              : null;
-          if (!scope) return;
-          // Don't let the original character trigger a different binding.
-          event.stopPropagation();
-          if (runScopeHandlers(instance, shortcut, scope))
-            event.preventDefault();
-        }}
-      />
+      {!base.conflict && buffer}
       {disk && (
         <section className="editor-disk">
           <h3>Version on disk</h3>
@@ -568,7 +620,21 @@ export function Editor({
   );
   return workspace ? (
     <HeaderActionLayout headerRef={header}>
-      <section className="diff-window editor-workspace">
+      <section
+        className="diff-window editor-workspace"
+        onKeyDownCapture={(event) => {
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            shortcutKey(event.nativeEvent) === "s"
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            saveAction.current();
+          }
+        }}
+      >
         <header
           ref={header}
           className="live-header"
@@ -583,7 +649,14 @@ export function Editor({
           <WindowControls />
         </header>
         <div className="window-workspace file-editor editor-workspace-content">
-          {body}
+          {workspace.resolver ? (
+            <div className="conflict-editor-layout">
+              {workspace.resolver.sidebar}
+              <div className="conflict-editor-main">{body}</div>
+            </div>
+          ) : (
+            body
+          )}
         </div>
       </section>
     </HeaderActionLayout>

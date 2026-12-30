@@ -1,11 +1,11 @@
 .action-rail {
-  --rail-inset: 7px;
+  --rail-inset: var(--space-6);
   --rail-size: 34px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: var(--rail-inset) 4px;
+  gap: var(--space-4);
+  padding: var(--rail-inset) var(--space-4);
   --rail-surface: var(--island-secondary);
   background: var(--rail-surface);
   border-radius: var(--island-radius);
@@ -80,4 +80,10 @@
   &:has([data-flush-bottom]) {
     border-bottom-right-radius: 0;
   }
+}
+.action-rail button[data-operation-kind="rebase"] {
+  --operation-color: var(--red);
+}
+.action-rail button[data-operation-kind="merge"] {
+  --operation-color: var(--mauve);
 }

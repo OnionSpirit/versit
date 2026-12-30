@@ -8,7 +8,10 @@ import {
 } from "@testing-library/react";
 import { BranchSourceList } from "./BranchSourceList";
 import type { Branch } from "../ipc/history";
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  document.documentElement.style.removeProperty("--radius-medium");
+});
 const branches: Branch[] = [
   {
     name: "topic",
@@ -39,6 +42,16 @@ const view = (query: string) => (
     renderBranch={(branch) => <span key={branch.refName}>{branch.name}</span>}
   />
 );
+it("draws its capsule and dividers using the inherited shared radius", () => {
+  document.documentElement.style.setProperty("--radius-medium", "6px");
+  render(view(""));
+  expect(
+    document.querySelector(".branch-source-divider rect")?.getAttribute("rx"),
+  ).toBe("6");
+  expect(
+    document.querySelector(".branch-source-divider path")?.getAttribute("d"),
+  ).toContain("V26");
+});
 it("toggles source, searches both remotes and resets on changed search", () => {
   const { rerender } = render(view(""));
   expect(screen.getByText("topic")).toBeTruthy();

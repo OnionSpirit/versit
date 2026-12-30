@@ -1,4 +1,5 @@
 import "./scroll-edges.css";
+import { readMetric } from "../theme/metrics";
 
 // Only lists, never editor buffers, patches or the horizontal tab strip.
 const lists = [
@@ -18,8 +19,7 @@ const lists = [
   ".side-submenu",
   ".diff-graph",
   ".stash-content aside",
-  ".batch-body > aside",
-  ".batch-main",
+  ".batch-main:not(.transfer-main, :has(.batch-commit-content, .outgoing))",
   ".batch-commit-tree",
   ".amend-files ul",
   ".commit-confirm ul",
@@ -31,6 +31,33 @@ const lists = [
 
 const jumpDuration = 260;
 const interruptEvents = ["wheel", "touchstart", "pointerdown", "keydown"];
+const rows =
+  ".log-row, .outgoing-row, .changes-file, .changes-directory > summary, .file-row, .menu-row, .batch-row, .stash-entry, .entry, .branch-filter, .branch-source-results > button, .diff-graph button, .navigation-recent-entry, li:not(.scroll-jumps)";
+
+function visibleRows(list: HTMLElement, count: number): HTMLElement[] {
+  // Measuring every file on each tree mutation makes long lists stutter.
+  const records: HTMLElement[] = [];
+  for (const selector of [rows, "button:not([data-scroll-jump])"]) {
+    for (const row of list.querySelectorAll<HTMLElement>(selector)) {
+      if (
+        row.offsetHeight > 0 &&
+        !row.closest("[hidden],dialog:not([open])") &&
+        getComputedStyle(row).visibility !== "hidden" &&
+        !row.querySelector(rows)
+      ) {
+        const card = row.matches(".root-heading")
+          ? row.closest<HTMLElement>(
+              '.log-repository:has(.log-root-toggle[aria-expanded="false"])',
+            )
+          : null;
+        records.push(card ?? row);
+      }
+      if (records.length >= count) break;
+    }
+    if (records.length) break;
+  }
+  return records;
+}
 
 type JumpControls = {
   layer: HTMLElement;
@@ -166,18 +193,43 @@ export function measureEdges(list: HTMLElement) {
   const viewport = list.clientHeight;
   const overflow = list.scrollHeight - viewport;
   const remaining = overflow - list.scrollTop;
-  const row =
-    list.querySelector<HTMLElement>(
-      ".log-row, .outgoing-row, .changes-file, .file-row, .menu-row, .batch-row, .navigation-recent-entry, li:not(.scroll-jumps)",
-    ) ?? list.querySelector("button:not([data-scroll-jump])");
+  const visibleCount = readMetric("--list-visible-rows", list);
+  const records = visibleRows(list, visibleCount);
+  const row = records[0];
+  const rowHeight = records.length
+    ? Math.max(
+        ...records.map((record) => {
+          const css = getComputedStyle(record);
+          return (
+            record.offsetHeight +
+            (parseFloat(css.marginTop) || 0) +
+            (parseFloat(css.marginBottom) || 0)
+          );
+        }),
+      )
+    : readMetric("--space-32", list);
+  const rowGap = row
+    ? parseFloat(getComputedStyle(row.parentElement!).rowGap) || 0
+    : 0;
+  const reserved =
+    rowHeight * visibleCount + rowGap * Math.max(0, visibleCount - 1);
+  const padding =
+    (parseFloat(style.paddingTop) || 0) +
+    (parseFloat(style.paddingBottom) || 0);
+  // Two partial rows can consume one whole slot while scrolling. At the
+  // ends, the list's own padding occupies that space instead.
+  const spare = viewport - reserved - Math.max(padding, rowHeight + rowGap);
+  const edgeBudget = Math.max(0, Math.floor(spare / 2));
   const count =
     parseFloat(getComputedStyle(row ?? list).fontSize) >= 16 ? 2 : 3;
   const height = Math.min(
     Math.ceil(viewport * 0.6),
-    (row?.offsetHeight || 32) * count,
+    rowHeight * count,
+    edgeBudget,
   );
   list.style.setProperty("--scroll-edge", height + "px");
   list.style.setProperty("--scroll-viewport", viewport + "px");
+  list.toggleAttribute("data-scroll-compact", edgeBudget < 22);
   const jumps = controls.get(list);
   if (overflow > 1 && viewport > 0) {
     if (!jumps || jumps.layer.parentElement !== list) {

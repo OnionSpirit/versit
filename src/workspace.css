@@ -18,21 +18,21 @@
 }
 .live-header .project,
 .close-repo {
-  padding: 5px;
+  padding: var(--space-4);
 }
 .welcome {
   grid-row: 2/4;
   display: grid;
   place-items: center;
   overflow: auto;
-  padding: 30px;
+  padding: var(--space-32);
 }
 .welcome > div {
   width: min(480px, 95vw);
 }
 .welcome h1 {
   font-size: var(--ui-size);
-  margin: 12px 0 0;
+  margin: var(--space-12) 0 0;
   letter-spacing: -0.6px;
 }
 .welcome p,
@@ -41,7 +41,7 @@ dialog p,
   color: var(--muted);
 }
 .welcome p {
-  margin: 8px 0 22px;
+  margin: var(--space-8) 0 var(--space-24);
 }
 .welcome > div > svg,
 dialog > svg {
@@ -51,7 +51,7 @@ dialog > svg {
   background: var(--accent);
   color: var(--base);
   font-weight: 600;
-  padding: 10px 16px;
+  padding: var(--space-10) var(--space-16);
 }
 .primary:hover,
 .primary:focus-visible {
@@ -61,11 +61,11 @@ dialog > svg {
 .welcome [role="alert"] {
   color: var(--negative);
   font-size: var(--ui-size);
-  margin: 10px 0;
+  margin: var(--space-10) 0;
 }
 .show-demo {
-  margin-top: 24px;
-  padding: 5px 0;
+  margin-top: var(--space-24);
+  padding: var(--space-4) 0;
 }
 .show-demo:hover,
 .empty button:hover {
@@ -73,16 +73,16 @@ dialog > svg {
   background: transparent;
 }
 .recent {
-  margin-top: 32px;
+  margin-top: var(--space-32);
   border-top: var(--edge);
 }
 .recent h2 {
   font-size: var(--ui-size);
-  margin: 15px 0 6px;
+  margin: var(--space-16) 0 var(--space-6);
 }
 .recent button {
   width: 100%;
-  padding: 8px;
+  padding: var(--space-8);
   color: var(--muted);
 }
 .recent span {
@@ -100,14 +100,14 @@ dialog {
   border: var(--tile-border);
   border-radius: var(--island-radius);
   width: min(460px, 90vw);
-  padding: 24px;
+  padding: var(--space-24);
 }
 dialog::backdrop {
   background: var(--tile-backdrop);
 }
 dialog h2 {
   font-size: var(--ui-size);
-  margin: 10px 0;
+  margin: var(--space-10) 0;
 }
 dialog code {
   display: block;
@@ -115,24 +115,29 @@ dialog code {
   white-space: pre-wrap;
   font: var(--ui-size) var(--app-font);
 }
-dialog:where(:not(.local-commit-tile, .global-sync, .branch-menu)) > div {
+dialog:where(
+    :not(.local-commit-tile, .global-sync, .branch-menu, .confirmation-tile)
+  )
+  > div {
   display: flex;
   justify-content: flex-end;
-  gap: 12px;
-  margin-top: 24px;
+  gap: var(--space-12);
+  margin-top: var(--space-24);
 }
 dialog button {
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
 }
 .empty {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .file-row {
   width: 100%;
-  gap: 8px;
-  padding: 7px 10px 7px 20px;
+  min-height: var(--change-row-height);
+  line-height: 20px;
+  gap: var(--space-8);
+  padding: var(--space-6) var(--space-10) var(--space-6) var(--space-20);
   font-size: var(--ui-size);
 }
 .file-row[aria-current="true"] {
@@ -159,7 +164,7 @@ dialog button {
   color: var(--positive);
 }
 .head-info {
-  padding: 12px 16px;
+  padding: var(--space-12) var(--space-16);
   font: var(--ui-small) var(--app-font);
   border-top: var(--edge);
   color: var(--muted);
@@ -179,7 +184,7 @@ dialog button {
 }
 .tab-strip {
   overflow-x: auto;
-  padding: 4px 8px;
+  padding: var(--space-4) var(--space-8);
   scrollbar-width: thin;
 }
 .project-tab.away {
@@ -190,7 +195,7 @@ dialog button {
 .project-tab button,
 .new-tab,
 .add-project {
-  padding: 5px;
+  padding: var(--space-4);
 }
 .project-tab .activate-tab {
   height: 100%;
@@ -207,7 +212,7 @@ dialog button {
   color: var(--accent);
 }
 .new-tab {
-  margin: 0 8px;
+  margin: 0 var(--space-8);
 }
 .welcome.with-tabs {
   grid-row: 3;
@@ -231,8 +236,8 @@ dialog button {
 .repo-name {
   display: flex;
   justify-content: flex-start;
-  gap: 6px;
-  padding: 7px 8px;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-8);
   background: var(--crust);
   font-size: var(--ui-size);
 }
@@ -242,23 +247,29 @@ dialog button {
   white-space: nowrap;
 }
 .root-group + .root-group {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 .tree [role="alert"] {
   overflow-wrap: anywhere;
   color: var(--negative);
 }
 .live .tree {
-  min-height: 0;
+  min-height: calc(var(--list-viewport-rows) * var(--change-row-height));
+}
+.live > aside {
+  overflow: auto;
+}
+.live > aside > .real-commit {
+  flex-shrink: 1;
 }
 dialog ul {
   max-height: 23vh;
   overflow: auto;
   overflow-wrap: anywhere;
-  padding-left: 22px;
+  padding-left: var(--space-24);
 }
 dialog details {
-  margin: 12px 0;
+  margin: var(--space-12) 0;
   font-size: var(--ui-size);
 }
 dialog summary {
@@ -270,7 +281,7 @@ dialog summary {
   color: var(--muted);
 }
 .recent-menu button {
-  padding: 6px;
+  padding: var(--space-6);
 }
 .dismiss-menu {
   position: fixed;
@@ -278,7 +289,11 @@ dialog summary {
   z-index: 5;
 }
 .live:not([hidden]) {
-  grid-template-columns: clamp(310px, 28vw, 390px) minmax(0, 1fr);
+  --island-col-1: 280px;
+  --island-col-2: 300px;
+  grid-template-columns:
+    minmax(var(--island-col-1), clamp(310px, 28vw, 390px))
+    minmax(var(--island-col-2), 1fr);
 }
 button.repo-name {
   width: 100%;
@@ -288,13 +303,13 @@ button.repo-name[aria-pressed="true"] {
   color: var(--accent);
 }
 .patch-hunk input {
-  margin-right: 10px;
+  margin-right: var(--space-10);
   accent-color: var(--accent);
 }
 /* Shared changes retain only a compact action rail and contextual diff controls. */
 .live-header {
-  gap: 12px;
-  padding-inline: 12px;
+  gap: var(--space-12);
+  padding-inline: var(--space-12);
 }
 .changes-panel {
   grid-template-columns: 42px minmax(0, 1fr);
@@ -319,11 +334,11 @@ button.repo-name[aria-pressed="true"] {
 .changes-context .layers {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-8);
 }
 .changes-context button {
-  padding: 5px 8px;
+  padding: var(--space-4) var(--space-8);
   font-size: var(--ui-size);
 }
 .changes-context button[aria-pressed="true"] {
@@ -341,10 +356,10 @@ button.repo-name[aria-pressed="true"] {
 
 @media (max-width: 1050px) {
   .live-header {
-    gap: 7px;
+    gap: var(--space-8);
   }
   .live-header .brand {
-    padding-right: 10px;
+    padding-right: var(--space-10);
   }
   .live-header .add-project > span {
     display: none;
@@ -354,8 +369,8 @@ button.repo-name[aria-pressed="true"] {
 .header-workspace {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: var(--space-2);
+  padding: var(--space-2);
   border: var(--edge);
   border-radius: var(--radius-medium);
   flex-shrink: 0;
@@ -364,7 +379,7 @@ button.repo-name[aria-pressed="true"] {
   > button:not(
     :is(.header-changes, .header-log, .header-stash, .open-synchronization)
   ) {
-  padding: 5px;
+  padding: var(--space-4);
   color: var(--muted);
 }
 .project-selector {
@@ -373,7 +388,7 @@ button.repo-name[aria-pressed="true"] {
   color: var(--text);
   background: var(--mantle);
   border: var(--edge);
-  padding: 5px;
+  padding: var(--space-4);
 }
 @media (max-width: 1050px) {
   .header-workspace {
@@ -386,20 +401,20 @@ button.repo-name[aria-pressed="true"] {
 
 .trust-dialog .remember-trust {
   display: flex;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: center;
-  margin-top: 16px;
+  margin-top: var(--space-16);
 }
 .trust-dialog > small {
   display: block;
-  margin: 4px 0 0 23px;
+  margin: var(--space-4) 0 0 var(--space-24);
 }
 .open-location {
   width: min(520px, 90vw);
 }
 .open-location .open-location-options {
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 /* Only the variable-length project name may shrink. */
@@ -412,11 +427,11 @@ button.repo-name[aria-pressed="true"] {
 }
 @media (max-width: 930px) {
   .live-header {
-    gap: 4px;
-    padding-inline: 8px;
+    gap: var(--space-4);
+    padding-inline: var(--space-8);
   }
   .live-header .brand {
-    gap: 5px;
-    padding-right: 6px;
+    gap: var(--space-4);
+    padding-right: var(--space-6);
   }
 }

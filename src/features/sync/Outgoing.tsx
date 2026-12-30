@@ -1,3 +1,4 @@
+import { commitRowHeight } from "../../theme/metrics";
 import {
   VirtualCommitGaps,
   useVirtualCommitWindow,
@@ -77,9 +78,8 @@ export function Outgoing({
   const [pendingFocus, setPendingFocus] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const selected = commits.filter((commit) =>
-    selection.keys.includes(commit.oid),
-  );
+  const selectedIds = new Set(selection.keys);
+  const selected = commits.filter((commit) => selectedIds.has(commit.oid));
   const contextKey = JSON.stringify([
     scope,
     selected.map((commit) => [
@@ -212,7 +212,12 @@ export function Outgoing({
           data-scroll-list
           onScroll={(event) => setTop(event.currentTarget.scrollTop)}
         >
-          <div style={{ height: commits.length * 34, position: "relative" }}>
+          <div
+            style={{
+              height: commits.length * commitRowHeight,
+              position: "relative",
+            }}
+          >
             <VirtualCommitGaps
               count={commits.length}
               start={start}
@@ -227,11 +232,17 @@ export function Outgoing({
                   else buttons.current.delete(commit.oid);
                 }}
                 className="outgoing-row"
-                aria-pressed={selection.keys.includes(commit.oid)}
+                aria-pressed={selectedIds.has(commit.oid)}
+                data-selected-before={selectedIds.has(
+                  commits[start + index - 1]?.oid,
+                )}
+                data-selected-after={selectedIds.has(
+                  commits[start + index + 1]?.oid,
+                )}
                 data-hint={
                   commit.oid + " · " + commit.subject + " · " + commit.author
                 }
-                style={{ top: (start + index) * 34 }}
+                style={{ top: (start + index) * commitRowHeight }}
                 onClick={(event) =>
                   choose(
                     commit.oid,
@@ -260,12 +271,13 @@ export function Outgoing({
                   const viewport = list.current;
                   if (viewport) {
                     const height = viewport.clientHeight || 180;
-                    const position = target * 34;
+                    const position = target * commitRowHeight;
                     const nextTop =
                       position < viewport.scrollTop
                         ? position
-                        : position + 34 > viewport.scrollTop + height
-                          ? position + 34 - height
+                        : position + commitRowHeight >
+                            viewport.scrollTop + height
+                          ? position + commitRowHeight - height
                           : viewport.scrollTop;
                     viewport.scrollTop = nextTop;
                     setTop(nextTop);

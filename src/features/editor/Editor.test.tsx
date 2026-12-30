@@ -319,3 +319,35 @@ it("blocks overlapping actions until the workspace releases the file", async () 
   await screen.findByText("Cannot close");
   expect(back.disabled).toBe(false);
 });
+
+it.each(["s", "ы"])(
+  "saves the workspace with physical Ctrl+S from any pane in layout %s",
+  async (key) => {
+    const saved = vi
+      .spyOn(editor, "save")
+      .mockResolvedValue({ ...file, text: "changed", version: "next" });
+    render(
+      <Editor
+        root={root}
+        file={file}
+        close={() => {}}
+        saved={() => {}}
+        workspace={workspace()}
+      />,
+    );
+    act(() =>
+      updates.change!({
+        docChanged: true,
+        state: { doc: { toString: () => "changed" } },
+      }),
+    );
+    fireEvent.keyDown(document.querySelector(".editor-workspace")!, {
+      key,
+      code: "KeyS",
+      ctrlKey: true,
+    });
+    await waitFor(() =>
+      expect(saved).toHaveBeenCalledWith(root, file, "changed"),
+    );
+  },
+);

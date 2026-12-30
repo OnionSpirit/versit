@@ -385,7 +385,8 @@ function Panel({
               data-hint={success}
               onClick={() => openHistory(root.repoId, success)}
             >
-              Created {success.slice(0, 10)} <ExternalLink size={13} />
+              <span>Created {success.slice(0, 10)}</span>{" "}
+              <ExternalLink size={13} />
             </button>
           }
         />

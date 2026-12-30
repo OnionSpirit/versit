@@ -1,13 +1,14 @@
 dialog.transfer-dialog {
+  --transfer-field-background: var(--base);
   width: min(1080px, 94vw);
   height: min(680px, 88vh);
-  padding: 12px;
+  padding: var(--space-12);
   font-size: var(--ui-size);
 }
 dialog.transfer-dialog[open] {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
 }
 .transfer-meta svg {
   flex: none;
@@ -20,7 +21,7 @@ dialog.transfer-dialog[open] {
   cursor: default;
 }
 .transfer-dialog .force-confirm button {
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
 }
 .transfer-layout {
   display: grid;
@@ -31,10 +32,17 @@ dialog.transfer-dialog[open] {
 }
 .transfer-dialog .transfer-layout {
   flex: 1;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  --island-col-1: 300px;
+  --island-col-2: 240px;
+  grid-template-columns: minmax(var(--island-col-1), 1.08fr) minmax(
+      var(--island-col-2),
+      1fr
+    );
   min-height: 318px;
-  padding: var(--island-gap);
-  border-radius: var(--island-radius);
+  padding: 0;
+  background: transparent;
+}
+.transfer-dialog :is(.transfer-left, .transfer-target, .outgoing-tree) {
   background: var(--workspace);
 }
 .transfer-layout .transfer-left,
@@ -54,11 +62,14 @@ dialog.transfer-dialog[open] {
 .transfer-layout .outgoing-graph,
 .transfer-main .outgoing-tree {
   flex: 1;
+}
+.transfer-layout .outgoing-graph:not(:has(.outgoing-list)),
+.transfer-layout .outgoing-tree:not(:has(.changes-file)) {
   min-height: 170px;
 }
 .transfer-layout .outgoing-heading {
   flex-wrap: wrap;
-  row-gap: 2px;
+  row-gap: var(--space-2);
 }
 .transfer-layout .outgoing-graph {
   background: transparent;
@@ -72,8 +83,8 @@ dialog.transfer-dialog[open] {
   flex: none;
   flex-direction: column;
   min-width: 0;
-  gap: 7px;
-  padding: 10px 12px;
+  gap: var(--space-8);
+  padding: var(--space-10) var(--space-12);
   background: var(--island-secondary);
   border-radius: var(--island-radius);
   color: var(--muted);
@@ -84,11 +95,11 @@ dialog.transfer-dialog[open] {
 }
 .transfer-fields {
   display: flex;
-  gap: 7px;
+  gap: var(--space-8);
   align-items: flex-end;
 }
 .transfer-fields > svg {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
   flex: none;
 }
 .transfer-fields label {
@@ -96,7 +107,7 @@ dialog.transfer-dialog[open] {
   flex-direction: column;
   flex: 1 1 0;
   align-items: stretch;
-  gap: 3px;
+  gap: var(--space-3);
   min-width: 0;
 }
 .transfer-target :is(select, input),
@@ -105,25 +116,25 @@ dialog.transfer-dialog[open] {
   min-width: 0;
   max-width: 100%;
   width: 100%;
-  background: var(--workspace);
+  background: var(--transfer-field-background, var(--workspace));
   color: var(--text);
   border: 1px solid transparent;
   border-radius: var(--radius-medium);
-  padding: 0 9px;
+  padding: 0 var(--space-8);
   text-overflow: ellipsis;
   font-size: var(--ui-size);
   line-height: 20px;
 }
 .transfer-target select {
   appearance: none;
-  padding-right: 27px;
+  padding-right: var(--space-28);
   overflow: hidden;
   background:
     linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 13px
       center / 5px 5px no-repeat,
     linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 8px
       center / 5px 5px no-repeat,
-    var(--workspace);
+    var(--transfer-field-background, var(--workspace));
 }
 .transfer-target input {
   cursor: text;
@@ -134,7 +145,7 @@ dialog.transfer-dialog[open] {
 .transfer-current {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-4);
   padding: 0;
   background: transparent;
 }
@@ -146,17 +157,17 @@ dialog.transfer-dialog[open] {
 .pull-options {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   min-width: 0;
 }
 .transfer-meta,
 .transfer-summary {
-  column-gap: 14px;
+  column-gap: var(--space-14);
 }
 .transfer-meta .transfer-remote {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-8);
   flex: 0 1 232px;
   min-width: 0;
   white-space: nowrap;
@@ -180,12 +191,12 @@ dialog.transfer-dialog[open] {
 }
 .transfer-target .transfer-select option:not([aria-current="true"]) {
   color: var(--text);
-  background: var(--workspace);
+  background: var(--transfer-field-background, var(--workspace));
 }
 .transfer-target .transfer-select > span {
   display: block;
   position: absolute;
-  inset: 50% 27px auto 10px;
+  inset: 50% var(--space-28) auto var(--space-10);
   transform: translateY(-50%);
   font-size: var(--ui-size);
   color: var(--text);
@@ -211,7 +222,7 @@ dialog.transfer-dialog[open] {
 }
 .transfer-summary {
   flex-wrap: wrap;
-  row-gap: 3px;
+  row-gap: var(--space-3);
 }
 .transfer-summary .transfer-range {
   flex: 1 0 min(100%, 165px);
@@ -228,7 +239,7 @@ dialog.transfer-dialog[open] {
 .transfer-left > .transfer-target,
 .transfer-left .batch-repositories {
   position: relative;
-  padding-bottom: 11px;
+  padding-bottom: var(--space-12);
 }
 .transfer-left > .transfer-target::after,
 .transfer-left .batch-repositories::after {
@@ -242,11 +253,11 @@ dialog.transfer-dialog[open] {
 }
 .pull-options {
   align-items: flex-end;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .pull-options label {
   display: grid;
-  gap: 3px;
+  gap: var(--space-3);
   min-width: 0;
   flex: 0 0 min(190px, 47%);
 }
@@ -255,8 +266,8 @@ dialog.transfer-dialog[open] {
 }
 .transfer-actions {
   flex: none;
-  padding: 0 4px;
-  gap: 10px;
+  padding: 0 var(--space-4);
+  gap: var(--space-10);
 }
 .transfer-actions > :first-child {
   margin-right: auto;
@@ -266,7 +277,7 @@ dialog.transfer-dialog[open] {
 }
 .transfer-actions button,
 .transfer-dialog .sync-cancel {
-  padding: 8px 16px;
+  padding: var(--space-8) var(--space-16);
   justify-content: center;
   min-width: 88px;
 }
@@ -283,7 +294,13 @@ dialog.transfer-dialog[open] {
   flex: 1;
 }
 .batch-body.transfer-layout {
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.45fr);
+  --island-layout: batch-transfer;
+  --island-col-1: 260px;
+  --island-col-2: 300px;
+  grid-template-columns: minmax(var(--island-col-1), 0.9fr) minmax(
+      var(--island-col-2),
+      1.45fr
+    );
   gap: var(--island-gap);
 }
 .transfer-layout > aside.transfer-left {
@@ -292,20 +309,23 @@ dialog.transfer-dialog[open] {
 }
 .transfer-left .batch-repositories {
   flex: none;
-  padding: 12px;
+  padding: var(--space-12);
   max-height: 44%;
-  min-height: 90px;
+  min-height: calc(
+    var(--repository-visible-rows) * var(--menu-item-height) + 1.45 *
+      var(--ui-size) + var(--space-6) + var(--space-24)
+  );
 }
 .transfer-left .batch-repositories h3 {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-6);
 }
 .transfer-left .batch-row button {
-  padding: 6px 10px;
+  padding: var(--space-6) var(--space-10);
 }
 .inspect-push {
   color: var(--accent);
   font-weight: 600;
-  padding: 4px 8px;
+  padding: var(--space-4) var(--space-8);
   flex: none;
   margin-left: auto;
 }
@@ -325,7 +345,7 @@ dialog.transfer-dialog[open] {
   .transfer-meta,
   .pull-options {
     flex-wrap: wrap;
-    row-gap: 4px;
+    row-gap: var(--space-4);
   }
   .transfer-url {
     flex-basis: 100%;
@@ -336,13 +356,13 @@ dialog.transfer-dialog[open] {
 }
 @media (max-height: 600px) {
   .transfer-layout .transfer-target {
-    padding-block: 6px;
-    gap: 4px;
+    padding-block: var(--space-6);
+    gap: var(--space-4);
   }
   .transfer-fields label {
-    gap: 1px;
+    gap: var(--space-1);
   }
   .inspect-push {
-    padding-block: 2px;
+    padding-block: var(--space-2);
   }
 }

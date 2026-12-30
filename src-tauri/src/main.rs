@@ -3,6 +3,10 @@
 mod platform;
 mod sync;
 use sync::*;
+mod patches;
+use patches::*;
+mod replay;
+use replay::*;
 mod merge;
 use merge::*;
 mod editor;
@@ -28,11 +32,15 @@ async fn get_git_version() -> Result<String, versit_git_cli::GitError> {
 }
 
 fn main() {
+    if let Some(code) = versit_git_cli::replay::editor_helper() {
+        std::process::exit(code);
+    }
     tauri::Builder::default()
         .setup(|app| {
             app.manage(Repositories::new(app.handle()));
             Ok(())
         })
+        .manage(Patches::default())
         .manage(Windows::default())
         .manage(Transfers::default())
         .manage(Editors::default())
@@ -98,6 +106,17 @@ fn main() {
             cancel_transfer,
             choose_destination,
             create_repository,
+            preview_replay,
+            change_replay,
+            list_patches,
+            export_patch,
+            read_patch,
+            save_patch,
+            delete_patch,
+            create_patch,
+            preview_patch,
+            apply_patch,
+            open_conflict_window,
             preview_merge,
             change_merge,
             stage_conflict,

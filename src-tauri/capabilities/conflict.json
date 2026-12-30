@@ -1,0 +1,22 @@
+{
+  "identifier": "conflict",
+  "description": "Resolve conflicts for a single working copy",
+  "windows": [
+    "conflict-*"
+  ],
+  "permissions": [
+    "allow-window-tab",
+    "allow-commit-details",
+    "allow-project-snapshot",
+    "allow-refresh-repository",
+    "allow-open-working-file",
+    "allow-reload-working-file",
+    "allow-save-working-file",
+    "allow-close-working-file",
+    "allow-stage-conflict",
+    "allow-list-external-editors",
+    "allow-external-editor",
+    "allow-change-merge",
+    "allow-change-replay"
+  ]
+}

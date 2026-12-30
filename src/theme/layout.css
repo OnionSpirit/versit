@@ -1,3 +1,6 @@
+@import "./metrics.css";
+@import "./button-press.css";
+
 :root {
   --app-font: "Fira Code", "FiraCode Nerd Font", ui-monospace, monospace;
   --ui-small: 12px;
@@ -5,20 +8,9 @@
   --ui-large: 16px;
   --brand-size: 20px;
   --tabs-height: 42px;
-  --radius-weak: 3px;
-  --radius-medium: 10px;
-  --radius-strong: 16px;
   --edge: 1px solid var(--surface);
-  --island-gap: 8px;
   --island-radius: var(--radius-medium);
-  --separator-inset: 1em;
   --tile-border: 1px solid var(--frame);
-  --tile-padding: 16px;
-}
-@media (max-width: 930px), (max-height: 610px) {
-  :root {
-    --island-gap: 6px;
-  }
 }
 
 #root > .tabs-bar {
@@ -33,7 +25,8 @@
 .tab-body .global-log .global-details {
   background: var(--island-bg);
 }
-.tab-body :is(.global-log > .project-branches, .log-details, .changes-context) {
+.tab-body :is(.global-log > .project-branches, .log-details),
+.tab-body .changes-context {
   background: var(--island-secondary);
 }
 
@@ -69,11 +62,11 @@
   overflow-wrap: anywhere;
 }
 :is(.merge-dialog, .stash-dialog, .sync-remotes) button {
-  padding: 8px 12px;
+  padding: var(--space-8) var(--space-12);
 }
 :is(.merge-dialog, .stash-dialog, .sync-remotes) h2 {
   font-size: var(--ui-size);
-  margin: 10px 0;
+  margin: var(--space-10) 0;
 }
 :is(.merge-dialog, .stash-dialog, .sync-remotes) code {
   font: var(--ui-size) var(--app-font);
@@ -125,12 +118,23 @@ button,
 ) {
   border-radius: var(--radius-medium);
 }
+/* Use neighbors in the complete list so virtual edges never split a selection. */
+:is(.log-row, .outgoing-row)[aria-pressed="true"] {
+  &[data-selected-before="true"] {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  &[data-selected-after="true"] {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
 .ref-badge {
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 2px 6px;
+  padding: var(--space-2) var(--space-6);
   border: 1px solid color-mix(in srgb, var(--positive) 48%, transparent);
   border-radius: var(--radius-strong);
   background: color-mix(in srgb, var(--positive) 12%, var(--base));
@@ -142,6 +146,9 @@ dialog:not(.branch-menu)::backdrop {
   background: var(--tile-backdrop);
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
+}
+dialog.confirmation-tile:modal::backdrop {
+  background: var(--confirmation-backdrop);
 }
 @supports not (corner-shape: superellipse(1.6)) {
   :root[data-continuous] dialog:not(.branch-menu) {

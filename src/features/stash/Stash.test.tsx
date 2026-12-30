@@ -54,13 +54,13 @@ it("requires confirmation with the selected OID and allows cancellation", async 
     .mockResolvedValue({ oid: entry.oid, conflicts: [] });
   render(<Stash projectId="project" root={root} refresh={async () => {}} />);
   await screen.findByText("saved.txt");
-  fireEvent.click(screen.getByText("Delete…"));
+  fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
   expect(screen.getByText(entry.oid)).toBeTruthy();
   expect(change).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Cancel"));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(change).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Delete…"));
+  fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
   fireEvent.click(screen.getByText("Confirm deletion"));
   await waitFor(() =>
     expect(change).toHaveBeenCalledWith(root, {
@@ -395,9 +395,10 @@ it.each(["multiple entries", "unsupported storage"])(
     );
     render(<Stash projectId="project" root={root} refresh={async () => {}} />);
     await screen.findByText("saved.txt");
-    expect((screen.getByText("Delete…") as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(
+      (screen.getByRole("button", { name: "Delete…" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
     expect(
       (screen.getByRole("button", { name: "Pop…" }) as HTMLButtonElement)
         .disabled,
@@ -407,7 +408,7 @@ it.each(["multiple entries", "unsupported storage"])(
       (screen.getByText("Apply and keep in stash") as HTMLButtonElement)
         .disabled,
     ).toBe(false);
-    fireEvent.click(screen.getByText("Delete…"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(change).not.toHaveBeenCalled();
   },
@@ -611,7 +612,7 @@ it("reloads a returning global workspace after a pending drop finishes", async (
   const refresh = vi.fn().mockResolvedValue(undefined);
   const local = render(<Stash projectId="p" root={root} refresh={refresh} />);
   await screen.findByText("saved.txt");
-  fireEvent.click(screen.getByText("Delete…"));
+  fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
   fireEvent.click(screen.getByText("Confirm deletion"));
   local.unmount();
   render(<GlobalStash projectId="p" roots={[root]} refresh={refresh} />);

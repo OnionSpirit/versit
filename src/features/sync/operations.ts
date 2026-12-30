@@ -13,6 +13,8 @@ export const operationLabels = {
   remotes: "Remotes",
   stash: "Stash",
   merge: "Merge",
+  rebase: "Rebase",
+  cherryPick: "Cherry Pick",
 };
 export type OperationKind = keyof typeof operationLabels;
 type Operation = {
@@ -77,17 +79,16 @@ export async function runOperation(
   let message = operationLabels[kind] + " completed.";
   let conflicts: string[] | undefined;
   try {
-    const result =
-      kind === "stash" || kind === "merge"
-        ? await task(op.id)
-        : await runTransfer(
-            op.id,
-            (progress) => {
-              if (operationFor(repoId)?.id === op.id)
-                publish(repoId, { ...op, progress });
-            },
-            () => task(op.id),
-          );
+    const result = ["stash", "merge", "rebase", "cherryPick"].includes(kind)
+      ? await task(op.id)
+      : await runTransfer(
+          op.id,
+          (progress) => {
+            if (operationFor(repoId)?.id === op.id)
+              publish(repoId, { ...op, progress });
+          },
+          () => task(op.id),
+        );
     if (result) {
       message = result.message;
       conflicts = result.conflicts;

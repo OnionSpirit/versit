@@ -6,14 +6,14 @@ export type Tab = {
   id: string;
   projectId: string;
   title: string;
-  kind: "project" | "log" | "file" | "diff";
+  kind: "project" | "log" | "file" | "diff" | "conflict";
   repoId?: string;
   path?: string;
   oid?: string;
 };
 export type Floating = { tab: Tab; state: Record<string, unknown> };
 export const detached =
-  isTauri() && /^(tab|diff)-/.test(getCurrentWindow().label);
+  isTauri() && /^(tab|diff|conflict)-/.test(getCurrentWindow().label);
 const cache = new Map<string, Record<string, unknown>>();
 export function takeState(id: string) {
   return cache.get(id) ?? {};

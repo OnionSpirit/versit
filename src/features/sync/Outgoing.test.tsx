@@ -230,6 +230,70 @@ it("moves keyboard focus with the commit selection and extends ranges", async ()
   await screen.findByRole("button", { name: "B · Commit B" });
 });
 
+it.each(["outgoing", "incoming"] as const)(
+  "joins only consecutive selected %s commits and restores separated ends",
+  async (direction) => {
+    setup(commits, direction);
+    await screen.findByText("shared.txt");
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>(".outgoing-row"),
+    ];
+    const neighbors = () =>
+      rows.map((row) => [
+        row.getAttribute("aria-pressed"),
+        row.getAttribute("data-selected-before"),
+        row.getAttribute("data-selected-after"),
+      ]);
+    expect(neighbors()[0]).toEqual(["true", "false", "false"]);
+    fireEvent.click(rows[1], { ctrlKey: true });
+    expect(neighbors().slice(0, 2)).toEqual([
+      ["true", "false", "true"],
+      ["true", "true", "false"],
+    ]);
+    fireEvent.click(rows[2], { ctrlKey: true });
+    expect(neighbors()).toEqual([
+      ["true", "false", "true"],
+      ["true", "true", "true"],
+      ["true", "true", "false"],
+    ]);
+    fireEvent.click(rows[1], { ctrlKey: true });
+    expect(neighbors()[0]).toEqual(["true", "false", "false"]);
+    expect(neighbors()[2]).toEqual(["true", "false", "false"]);
+    await screen.findByRole("button", { name: "A · Commit A" });
+  },
+);
+
+it("keeps selected runs joined across both ends of a virtual commit window", async () => {
+  const many = Array.from({ length: 80 }, (_, index) => ({
+    ...commits[0],
+    oid: `commit-${index}`,
+    subject: `Commit ${index}`,
+    parents: index < 79 ? [`commit-${index + 1}`] : [],
+  }));
+  setup(many);
+  await screen.findByText("shared.txt");
+  const list = document.querySelector<HTMLDivElement>(".outgoing-list")!;
+  fireEvent.scroll(list, { target: { scrollTop: 75 * 34 } });
+  const last = screen.getByText("Commit 79", {
+    selector: ".outgoing-row span",
+  });
+  fireEvent.click(last, { shiftKey: true });
+  fireEvent.scroll(list, { target: { scrollTop: 15 * 34 } });
+  const rows = [
+    ...document.querySelectorAll<HTMLButtonElement>(".outgoing-row"),
+  ];
+  expect(rows[0].textContent).toContain("Commit 10");
+  expect(rows.at(-1)?.textContent).toContain("Commit 49");
+  for (const row of [rows[0], rows.at(-1)!]) {
+    expect(row.getAttribute("aria-pressed")).toBe("true");
+    expect(row.getAttribute("data-selected-before")).toBe("true");
+    expect(row.getAttribute("data-selected-after")).toBe("true");
+  }
+  await waitFor(() =>
+    expect(history.details).toHaveBeenCalledWith("repo", "commit-79", null),
+  );
+});
+
 it("labels incoming commits and skips reads for a placeholder", async () => {
   const read = vi
     .spyOn(history, "details")

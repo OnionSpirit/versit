@@ -183,7 +183,7 @@ export function Changelists({
             }
           >
             <ChevronRight size={15} />
-            {title}
+            <span>{title}</span>
             <small>
               {count ? count + "/" : ""}
               {files.length}
@@ -258,7 +258,7 @@ export function Changelists({
             }}
           >
             <Plus size={14} />
-            New changelist
+            <span>New changelist</span>
           </button>
         </div>
       )}

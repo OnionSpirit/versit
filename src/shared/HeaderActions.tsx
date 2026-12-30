@@ -1,4 +1,10 @@
-import { Archive, ArrowLeftRight, Files, History } from "lucide-react";
+import {
+  Archive,
+  ArrowLeftRight,
+  FileDiff,
+  Files,
+  History,
+} from "lucide-react";
 import { HeaderAction } from "./HeaderActionLayout";
 
 const actions = [
@@ -6,6 +12,7 @@ const actions = [
   ["log", "Git Log", History],
   ["sync", "Sync", ArrowLeftRight],
   ["stash", "Stash", Archive],
+  ["patch", "Patch", FileDiff],
 ] as const;
 type Action = (typeof actions)[number][0];
 

@@ -13,13 +13,18 @@
   min-width: 0;
   min-height: 0;
 }
+.git-log .log-details {
+  container: log-details / size;
+}
 .log-table,
 .global-timeline,
 .commit-files .changes-tree-scroll {
   background: var(--workspace);
-  margin: var(--island-gap);
-  padding: 6px 8px;
+  padding: var(--space-6) var(--space-8);
   border-radius: var(--island-radius);
+}
+.commit-files .changes-tree-scroll {
+  margin: var(--island-gap);
 }
 .commit-files .changes-tree-actions::before {
   content: none;
@@ -28,15 +33,18 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  max-height: 60%;
-  padding: 10px 12px;
+  gap: var(--space-8);
+  max-height: min(
+    60%,
+    calc(100% - var(--tree-viewport-min) - 2 * var(--island-gap))
+  );
+  padding: var(--space-10) var(--space-12);
 }
-.commit-files .changes-tree button.show-diff {
+.commit-files .changes-tree button:is(.show-diff, .cherry-pick) {
   margin: 0;
   flex: none;
 }
-.commit-files .changes-tree button.show-diff:disabled {
+.commit-files .changes-tree button:is(.show-diff, .cherry-pick):disabled {
   background: repeating-linear-gradient(
     120deg,
     transparent 0 6px,
@@ -54,7 +62,7 @@
   scrollbar-width: thin;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
   font-size: var(--ui-small);
   color: var(--muted);
 }
@@ -67,18 +75,18 @@
 .commit-membership > span {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   flex-wrap: wrap;
   overflow-wrap: anywhere;
 }
 .commit-heading {
-  column-gap: 12px;
+  column-gap: var(--space-12);
 }
 .commit-heading button,
 .commit-parent select {
   color: var(--accent);
   font-size: var(--ui-small);
-  padding: 2px 3px;
+  padding: var(--space-2) var(--space-3);
   max-width: 100%;
 }
 .commit-heading code {
@@ -86,7 +94,7 @@
 }
 .commit-parent select {
   appearance: none;
-  padding: 2px 22px 2px 6px;
+  padding: var(--space-2) var(--space-24) var(--space-2) var(--space-6);
   color: var(--text);
   background:
     linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 11px
@@ -97,7 +105,7 @@
   border: var(--edge);
 }
 .commit-membership > span {
-  gap: 4px;
+  gap: var(--space-4);
   flex-wrap: nowrap;
   min-width: 0;
   max-width: 100%;
@@ -109,7 +117,7 @@
   background: var(--workspace);
   color: var(--text);
   border-radius: var(--radius-medium);
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-10);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
@@ -117,14 +125,14 @@
 }
 @media (max-width: 1050px) {
   .commit-files .changes-tree-actions {
-    gap: 5px;
-    padding: 6px 12px;
+    gap: var(--space-4);
+    padding: var(--space-6) var(--space-12);
   }
-  .commit-files .changes-tree button.show-diff {
-    padding: 4px 12px;
+  .commit-files .changes-tree button:is(.show-diff, .cherry-pick) {
+    padding: var(--space-4) var(--space-12);
   }
   .commit-info {
-    gap: 3px;
+    gap: var(--space-3);
   }
 }
 
@@ -140,20 +148,20 @@
 }
 .commit-message {
   display: grid;
-  gap: 4px;
+  gap: var(--space-4);
 }
 @media (max-width: 1050px) {
   .git-log .commit-files .changes-tree-scroll {
-    padding-block: 3px;
+    padding-block: var(--space-3);
   }
   .git-log .commit-info {
     display: grid;
     grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-    gap: 4px 10px;
+    gap: var(--space-4) var(--space-10);
     align-content: start;
   }
   .git-log .commit-heading {
-    gap: 1px 5px;
+    gap: var(--space-1) var(--space-4);
   }
   .git-log .commit-membership {
     grid-column: 1;
@@ -164,6 +172,68 @@
     align-self: start;
   }
   .git-log .commit-parent {
-    gap: 3px;
+    gap: var(--space-3);
+  }
+}
+
+/* When stacked, keep the metadata beside the files if a footer would
+   consume the space reserved for the five visible tree rows. */
+@container log-details (max-height: 300px) {
+  .commit-files > .changes-tree {
+    --tree-row-height: 26px;
+    --tree-viewport-min: calc(
+      var(--list-viewport-rows) * var(--tree-row-height)
+    );
+    flex-direction: row;
+  }
+  .commit-files .changes-file {
+    line-height: 18px;
+  }
+  .commit-files .changes-tree-scroll {
+    margin-block: var(--space-4);
+  }
+  .commit-files .changes-tree-actions {
+    flex: 0 0 min(48%, 280px);
+    min-width: 0;
+    max-height: none;
+    padding-left: var(--space-6);
+  }
+  .git-log .commit-info {
+    display: flex;
+    flex: 1;
+  }
+}
+.commit-files .changes-tree-actions {
+  container: commit-actions / inline-size;
+}
+.commit-files
+  .tree-action-buttons:has(.cherry-pick)
+  :is(.show-diff, .cherry-pick) {
+  min-width: 0;
+  white-space: nowrap;
+  gap: var(--space-4);
+  padding-inline: var(--space-8);
+}
+.commit-files .cherry-pick:enabled {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+@container commit-actions (width < 296px) {
+  .commit-files
+    .tree-action-buttons:has(.cherry-pick)
+    :is(.show-diff, .cherry-pick) {
+    font-size: var(--ui-size);
+    padding-inline: var(--space-6);
+  }
+  .tree-action-buttons :is(.show-diff, .cherry-pick) svg {
+    display: none;
+  }
+}
+@container commit-actions (width < 208px) {
+  .tree-action-buttons .cherry-pick span {
+    display: none;
+  }
+  .tree-action-buttons .cherry-pick svg {
+    display: block;
   }
 }

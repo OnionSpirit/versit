@@ -14,7 +14,7 @@ dialog.overlay-tile {
 .overlay-tile > .overlay-heading {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   padding: 0;
   background: var(--base);
   border: 0;
@@ -25,16 +25,16 @@ dialog.overlay-tile {
   font-size: var(--ui-size);
 }
 .overlay-heading button {
-  padding: 7px;
+  padding: var(--space-6);
 }
 .overlay-tile > .operation-heading {
   flex: none;
-  padding-left: 6px;
+  padding-left: var(--space-6);
 }
 .operation-heading h2 {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-8);
   min-width: 0;
   white-space: nowrap;
 }
@@ -43,8 +43,8 @@ dialog.overlay-tile {
 }
 .operation-heading h2 span {
   border-left: 1px solid var(--frame);
-  padding-left: 12px;
-  margin-left: 4px;
+  padding-left: var(--space-12);
+  margin-left: var(--space-4);
   font-weight: 400;
   color: var(--muted);
   overflow: hidden;

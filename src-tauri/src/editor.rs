@@ -266,6 +266,12 @@ pub async fn open_working_file(
 ) -> Result<Option<Document>> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     check(&window, &repos, &repo_id).await?;
+    if window.label().starts_with("conflict-") {
+        let owner = repos.project_for_root(&repo_id).await?;
+        if !crate::windows::authorized_repository(&window, &owner, &repo_id) {
+            return Err(unavailable());
+        }
+    }
     let diff = window.label().starts_with("diff-");
     if diff
         && !file_id.as_deref().is_some_and(|id| {

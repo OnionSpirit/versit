@@ -18,20 +18,27 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .diff-window-content.with-tree {
-  grid-template-columns: minmax(180px, 26%) minmax(0, 1fr);
+  --island-layout: diff-with-tree;
+  --island-col-1: 180px;
+  --island-col-2: 300px;
+  gap: var(--island-gap);
+  grid-template-columns: minmax(var(--island-col-1), 26%) minmax(
+      var(--island-col-2),
+      1fr
+    );
 }
 .diff-window-content > aside {
   overflow: auto;
   min-width: 0;
   border-radius: var(--island-radius);
-  margin: 4px;
+  margin: 0;
 }
 .diff-window-content > .real-diff {
   min-height: 0;
 }
 .diff-window .historical-file {
   overflow: auto;
-  padding: 12px;
+  padding: var(--space-12);
   background: var(--base);
 }
 .diff-window .historical-file pre {
@@ -39,17 +46,17 @@
 }
 .diff-window .live-header .views {
   display: flex;
-  gap: 4px;
+  gap: var(--space-4);
   margin: 0;
 }
 .diff-window .views button,
 .show-version {
-  padding: 6px;
+  padding: var(--space-6);
 }
 .diff-window-content > aside {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
   min-height: 0;
   background: var(--crust);
 }
@@ -62,10 +69,17 @@
 }
 .diff-graph {
   font-size: var(--ui-size);
-  padding: 8px;
+  min-height: calc(var(--commit-list-min) + var(--space-28) + var(--space-16));
+  padding: var(--space-8);
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
+}
+.diff-window-content .changes-tree {
+  min-height: var(--tree-viewport-min);
+}
+.diff-graph > div {
+  flex: none;
 }
 .diff-graph strong,
 .diff-graph span {
@@ -77,12 +91,12 @@
 .diff-graph strong {
   direction: ltr;
   text-align: left;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
 }
 .diff-graph button {
-  height: 34px;
+  height: var(--commit-row-height);
   width: 100%;
-  gap: 6px;
+  gap: var(--space-6);
   text-align: left;
   font-size: var(--ui-size);
 }
@@ -111,10 +125,10 @@
 }
 @media (max-width: 930px) {
   .diff-window .views button {
-    padding: 4px;
+    padding: var(--space-4);
   }
   .diff-window .live-header .views {
-    gap: 2px;
+    gap: var(--space-2);
   }
 }
 .diff-window .live-header > strong {
@@ -123,5 +137,5 @@
   min-width: 46px;
 }
 .diff-window .edit-working {
-  padding: 6px;
+  padding: var(--space-6);
 }

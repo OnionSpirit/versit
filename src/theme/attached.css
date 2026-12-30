@@ -141,7 +141,7 @@
 
 /* Let both header menus meet the workspace line with the same inset. */
 .live-header :is(.project-menu-list, dialog.branch-menu).attached-dropdown {
-  --tracking-inset: 14px;
+  --tracking-inset: var(--space-14);
   padding: var(--tracking-inset);
   width: min(320px, calc(100vw - 16px));
 }
@@ -189,7 +189,7 @@
   position: absolute;
   pointer-events: none;
   z-index: -1;
-  inset: 0 0 calc(var(--join-bottom) + 1px);
+  inset: 0 0 calc(var(--join-bottom) + var(--space-1));
   border-radius: var(--radius-medium) var(--radius-medium) 0 0;
   background: var(--join-fill);
   box-shadow:

@@ -1,3 +1,7 @@
+import { commitRowHeight } from "../../theme/metrics";
+import { LogView } from "./LogView";
+import { CommitLabels, LogColumns } from "./LogColumns";
+import { useLogColumns } from "./logColumnLayout";
 import { BranchLabel } from "../../shared/BranchLabel";
 import {
   VirtualCommitGaps,
@@ -102,6 +106,7 @@ export function Log({
   const currentRequest = useRef(requestKey);
   currentRequest.current = requestKey;
   const list = useRef<HTMLDivElement>(null);
+  const columns = useLogColumns();
   const active = roots.find((root) => root.repoId === repoId) ?? roots[0];
   const repo = active?.repoId ?? "";
   const fingerprint = roots.map((r) => r.repoId + ":" + r.head).join("|");
@@ -171,7 +176,10 @@ export function Log({
           if (index >= 0)
             requestAnimationFrame(() => {
               if (live && list.current)
-                list.current.scrollTop = Math.max(0, index * 34 - 80);
+                list.current.scrollTop = Math.max(
+                  0,
+                  index * commitRowHeight - 80,
+                );
             });
         })
         .catch((e) => {
@@ -434,13 +442,18 @@ export function Log({
             setFileId("");
             setQuery(empty);
           }}
-        />
+        >
+          <LogView {...columns} />
+        </LogFilters>
         {error && (
           <ErrorNotice message={error} onDismiss={() => setError("")} />
         )}
-        <div
+        <LogColumns
+          count={commits.length}
+          lanes={lanes}
+          columns={columns}
           className="log-table"
-          ref={list}
+          list={list}
           onScroll={(e) => setTop(e.currentTarget.scrollTop)}
           tabIndex={0}
           aria-label="Commit history"
@@ -461,79 +474,70 @@ export function Log({
                   e.ctrlKey || e.metaKey,
                   e.shiftKey,
                 );
-              list.current?.scrollTo({ top: Math.max(0, next * 34 - 100) });
+              list.current?.scrollTo({
+                top: Math.max(0, next * commitRowHeight - 100),
+              });
             }
           }}
+          footer={
+            <>
+              {!loading && !commits.length && (
+                <p className="log-empty">No commits match these filters.</p>
+              )}
+              <button
+                className="load-log"
+                onClick={more}
+                disabled={loading || !hasMore}
+              >
+                {loading
+                  ? "Loading…"
+                  : hasMore
+                    ? "Load more"
+                    : "End of history"}
+              </button>
+            </>
+          }
         >
-          <div style={{ height: commits.length * 34, position: "relative" }}>
-            <VirtualCommitGaps
-              count={commits.length}
-              start={start}
-              end={end}
-              viewportHeight={viewportHeight}
-            />
-            {commits.slice(start, end).map((value, index) => {
-              const i = start + index,
-                row = rows[i];
-              return (
-                <button
-                  className="log-row"
-                  key={value.oid}
-                  aria-pressed={chosenIds.has(value.oid)}
-                  data-selected-before={chosenIds.has(commits[i - 1]?.oid)}
-                  data-selected-after={chosenIds.has(commits[i + 1]?.oid)}
-                  onClick={(event) =>
-                    chooseCommit(
-                      value.oid,
-                      event.ctrlKey || event.metaKey,
-                      event.shiftKey,
-                    )
-                  }
-                  style={{ top: i * 34 }}
-                  data-hint={
-                    value.subject +
-                    "\n" +
-                    value.oid +
-                    "\n" +
-                    value.author +
-                    " <" +
-                    value.email +
-                    ">"
-                  }
-                >
-                  <GraphCell row={row} lanes={lanes} />
-                  <span className="log-subject">
-                    {value.refs.map((ref) => (
-                      <small className="log-ref ref-badge" key={ref}>
-                        {ref}
-                      </small>
-                    ))}
-                    {value.subject}
-                  </span>
-                  <code>{value.oid.slice(0, 8)}</code>
-                  <span className="log-author">{value.author}</span>
-                  <time>
-                    {new Date(value.timestamp * 1000).toLocaleDateString()}
-                  </time>
-                </button>
-              );
-            })}
-          </div>
-          {!loading && !commits.length && (
-            <p className="log-empty">No commits match these filters.</p>
-          )}
-          <button
-            className="load-log"
-            onClick={more}
-            disabled={loading || !hasMore}
-          >
-            {loading ? "Loading…" : hasMore ? "Load more" : "End of history"}
-          </button>
-        </div>
+          <VirtualCommitGaps
+            count={commits.length}
+            start={start}
+            end={end}
+            viewportHeight={viewportHeight}
+          />
+          {commits.slice(start, end).map((value, index) => {
+            const i = start + index,
+              row = rows[i];
+            return (
+              <button
+                className="log-row"
+                key={value.oid}
+                aria-pressed={chosenIds.has(value.oid)}
+                data-selected-before={chosenIds.has(commits[i - 1]?.oid)}
+                data-selected-after={chosenIds.has(commits[i + 1]?.oid)}
+                onClick={(event) =>
+                  chooseCommit(
+                    value.oid,
+                    event.ctrlKey || event.metaKey,
+                    event.shiftKey,
+                  )
+                }
+                style={{ top: i * commitRowHeight }}
+                aria-description={
+                  value.oid + " · " + value.author + " <" + value.email + ">"
+                }
+              >
+                <GraphCell fixedSpacing row={row} lanes={lanes} />
+                <CommitLabels visible={columns.visible} commit={value} />
+              </button>
+            );
+          })}
+        </LogColumns>
       </section>
       <section className="log-details" aria-label="Commit changes">
         <CommitChanges
           revisions={revisions}
+          root={active}
+          refresh={onBranchesChanged}
           projectId={projectId}
           openHistory={openHistory}
           fileId={fileId}
@@ -545,7 +549,7 @@ export function Log({
             const index = commits.findIndex((item) => item.oid === oid);
             if (index >= 0) {
               chooseCommit(oid);
-              list.current?.scrollTo({ top: index * 34 });
+              list.current?.scrollTo({ top: index * commitRowHeight });
             } else {
               setSelection(null);
               setSelected(oid);

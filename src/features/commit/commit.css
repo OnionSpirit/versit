@@ -1,5 +1,5 @@
 .real-commit {
-  padding: 12px 14px;
+  padding: var(--space-12) var(--space-14);
   background: linear-gradient(var(--surface), var(--surface)) center top /
     calc(100% - 2 * var(--separator-inset)) 1px no-repeat;
   font-size: var(--ui-size);
@@ -11,7 +11,7 @@
 .commit-title strong {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-8);
 }
 .commit-title {
   justify-content: space-between;
@@ -20,20 +20,20 @@
 .commit-count {
   color: var(--muted);
   font-size: var(--ui-small);
-  margin: 6px 0;
+  margin: var(--space-6) 0;
   overflow-wrap: anywhere;
 }
 .real-commit textarea {
   height: 84px;
   min-height: 60px;
-  margin: 6px 0;
+  margin: var(--space-6) 0;
   cursor: text;
 }
 .commit-and-push,
 .commit-action {
   width: 100%;
   justify-content: center;
-  margin-top: 8px;
+  margin-top: var(--space-8);
   font-size: var(--ui-size);
 }
 .real-commit button:disabled {
@@ -41,7 +41,7 @@
   cursor: default;
 }
 .commit-warning {
-  margin: 8px 0;
+  margin: var(--space-8) 0;
   overflow-wrap: anywhere;
   font-size: var(--ui-small);
 }
@@ -57,7 +57,7 @@
   font-size: var(--ui-size);
 }
 .amend-files ul {
-  padding-left: 18px;
+  padding-left: var(--space-18);
   max-height: 80px;
   overflow: auto;
 }
@@ -82,40 +82,40 @@
   max-height: 35vh;
   overflow: auto;
   background: var(--mantle);
-  padding: 10px;
+  padding: var(--space-10);
   font: var(--ui-size)/1.6 var(--app-font);
   white-space: pre;
 }
 .commit-target {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
 }
 .commit-buttons {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
-  gap: 6px;
+  gap: var(--space-6);
 }
 .commit-buttons button {
-  padding: 7px 4px;
+  padding: var(--space-6) var(--space-4);
 }
 .commit-and-push {
   background: var(--surface);
 }
 @media (max-height: 650px) {
   .real-commit {
-    padding: 7px 10px;
+    padding: var(--space-4) var(--space-10);
     max-height: 58%;
   }
   .real-commit textarea {
     height: 60px;
-    margin: 2px 0;
+    margin: 0;
   }
   .commit-target,
   .commit-count {
-    margin: 3px 0;
+    margin: var(--space-2) 0;
   }
   .commit-buttons button {
-    margin-top: 3px;
+    margin-top: var(--space-3);
   }
 }

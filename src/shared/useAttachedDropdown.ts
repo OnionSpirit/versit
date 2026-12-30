@@ -1,3 +1,4 @@
+import { readMetric } from "../theme/metrics";
 import { useLayoutEffect, type RefObject } from "react";
 
 // Keep the panel's border directly under the join. If the preferred edge
@@ -18,7 +19,7 @@ export function useAttachedDropdown(
     button.toggleAttribute("data-drop-up", up);
     const place = () => {
       const rect = button.getBoundingClientRect();
-      const gap = 8;
+      const gap = readMetric("--space-8", button);
       const offset = (up ? innerHeight - rect.top : rect.bottom) - 1;
       popup.style[up ? "bottom" : "top"] = offset + "px";
       popup.style.setProperty(

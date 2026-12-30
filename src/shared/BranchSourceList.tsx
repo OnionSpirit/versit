@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { roundedDivider } from "./roundedDivider";
+import { readRadius } from "../theme/metrics";
 import type { Branch } from "../ipc/history";
 import "./menu.css";
 
@@ -20,10 +21,12 @@ export function BranchSourceList({
   renderBranch,
   saved,
   prefer = "local",
+  localOnly = false,
 }: {
   branches: Branch[];
   query: string;
   prefer?: Kind;
+  localOnly?: boolean;
   saved?: { recent: Branch[]; favorites: Branch[] };
   renderBranch: (branch: Branch) => ReactNode;
 }) {
@@ -37,13 +40,16 @@ export function BranchSourceList({
     recent: saved?.recent ?? [],
     favorites: saved?.favorites ?? [],
   };
+  const sources = localOnly ? kinds.slice(0, 3) : kinds;
   const preferred = selection.query === query ? selection.kind : prefer;
-  const active = groups[preferred].length
-    ? preferred
-    : (kinds.find((kind) => groups[kind].length) ?? preferred);
+  const active =
+    sources.includes(preferred) && groups[preferred].length
+      ? preferred
+      : (sources.find((kind) => groups[kind].length) ?? "local");
   return (
     <div className="branch-source-list" data-source={active}>
       <BranchSourceSwitch
+        sources={sources}
         active={active}
         groups={groups}
         select={(kind) => setSelection({ query, kind })}
@@ -61,10 +67,12 @@ export function BranchSourceList({
 
 // Animate only the switch. Its painted seams and hit areas share each frame.
 function BranchSourceSwitch({
+  sources,
   active,
   groups,
   select,
 }: {
+  sources: readonly Kind[];
   active: Kind;
   groups: Record<Kind, Branch[]>;
   select: (kind: Kind) => void;
@@ -72,11 +80,11 @@ function BranchSourceSwitch({
   const id = useId().replaceAll(":", "");
 
   const pill = useRef<HTMLDivElement>(null);
-  const [geometry, setGeometry] = useState({
+  const [geometry, setGeometry] = useState(() => ({
     width: 224,
     height: 32,
-    radius: 10,
-  });
+    radius: readRadius("medium"),
+  }));
   useLayoutEffect(() => {
     const node = pill.current;
     if (!node) return;
@@ -84,10 +92,7 @@ function BranchSourceSwitch({
       const next = {
         width: node.clientWidth || 224,
         height: node.clientHeight || 32,
-        radius:
-          parseFloat(
-            getComputedStyle(node).getPropertyValue("--radius-medium"),
-          ) || 10,
+        radius: readRadius("medium", node),
       };
       setGeometry((current) =>
         current.width === next.width &&
@@ -115,16 +120,18 @@ function BranchSourceSwitch({
   const { width, height } = geometry;
   const radius = Math.min(geometry.radius, height / 2);
   const progress = useExpansion(revealed);
-  // Reserve room for the longest caption and keep the three other icons clear of the seams.
-  const extra = Math.min(108 - width / 4, 3 * (width / 4 - 27));
-  const share = progress.reduce((a, b) => a + b, 0) / 3;
+  const n = sources.length;
+  // Leave room for icons on both the three- and four-segment switches.
+  const extra = Math.min(108 - width / n, (n - 1) * (width / n - 27));
+  const share = progress.reduce((a, b) => a + b, 0) / (n - 1);
   const stops = [0];
-  for (const [i, t] of progress.entries())
-    stops.push(stops[i] + width / 4 + extra * ((4 * t) / 3 - share));
+  for (const [i, t] of progress.slice(0, n).entries())
+    stops.push(stops[i] + width / n + extra * ((n * t) / (n - 1) - share));
   const activeIndex = kinds.indexOf(active);
-  const dividers = [1, 2, 3].map((boundary) => {
+  const dividers = stops.slice(1, n).map((x, i) => {
+    const boundary = i + 1;
     const edge = roundedDivider(
-      stops[boundary],
+      x,
       height,
       radius,
       boundary <= activeIndex ? 1 : -1,
@@ -135,9 +142,9 @@ function BranchSourceSwitch({
     };
   });
   // Each pair of adjacent segments uses the same rounded vertical boundary.
-  const shapes = kinds.map((_, i) => {
+  const shapes = sources.map((_, i) => {
     const right =
-      i < 3
+      i < n - 1
         ? dividers[i].forward
         : `M${width - radius} 0 Q${width} 0 ${width} ${radius} V${height - radius} Q${width} ${height} ${width - radius} ${height}`;
     const left = i
@@ -158,7 +165,7 @@ function BranchSourceSwitch({
         focusable="false"
       >
         <defs>
-          {kinds.map((kind, i) => (
+          {sources.map((kind, i) => (
             <clipPath
               key={kind}
               id={id + kind}
@@ -194,7 +201,7 @@ function BranchSourceSwitch({
           rx={radius}
         />
       </svg>
-      {kinds.map((kind, index) => {
+      {sources.map((kind, index) => {
         const Icon = icons[index];
         const label = kind[0].toUpperCase() + kind.slice(1);
         return (

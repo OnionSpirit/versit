@@ -1,19 +1,77 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import "./island-resizers.css";
 
+const axes = {
+  columns: {
+    track: "gridTemplateColumns",
+    gap: "columnGap",
+    inset: "paddingLeft",
+    token: "--island-col-",
+  },
+  rows: {
+    track: "gridTemplateRows",
+    gap: "rowGap",
+    inset: "paddingTop",
+    token: "--island-row-",
+  },
+} as const;
+type Axis = keyof typeof axes;
 type Boundary = {
-  axis: "columns" | "rows";
+  axis: Axis;
   index: number;
-  value: number;
   offset: number;
+  value: number;
+  min: number;
+  max: number;
 };
-const tracks = (value: string) => value.split(/\s+/).map(Number.parseFloat);
+
+function readTracks(css: CSSStyleDeclaration, axis: Axis) {
+  const { track, token } = axes[axis];
+  const sizes = css[track].trim().split(/\s+/).map(Number.parseFloat);
+  if (sizes.length < 2 || sizes.some((n) => !Number.isFinite(n) || n <= 0))
+    return;
+  const limits = sizes.map((_, i) =>
+    Number.parseFloat(css.getPropertyValue(token + (i + 1))),
+  );
+  // Only grids with a minimum for every track opt in. Ignore toolbar rows.
+  if (limits.some((n) => !Number.isFinite(n) || n <= 0)) return;
+  return { sizes, limits };
+}
+
+function handles(
+  css: CSSStyleDeclaration,
+  axis: Axis,
+  tracks = readTracks(css, axis),
+): Boundary[] {
+  if (!tracks) return [];
+  const { sizes, limits } = tracks;
+  const gap = Number.parseFloat(css[axes[axis].gap]) || 0;
+  let offset = Number.parseFloat(css[axes[axis].inset]) || 0;
+  return sizes.slice(0, -1).map((size, index) => {
+    const total = size + sizes[index + 1];
+    const percent = (pixels: number) => Math.round((pixels * 100) / total);
+    const center = offset + size + gap / 2;
+    offset += size + gap;
+    return {
+      axis,
+      index,
+      offset: center,
+      value: percent(size),
+      min: percent(limits[index]),
+      max: percent(total - limits[index + 1]),
+    };
+  });
+}
+
+function reset(grid: HTMLElement) {
+  grid.style.gridTemplateColumns = "";
+  grid.style.gridTemplateRows = "";
+}
 
 /** Place directly inside a grid of islands. Handles occupy only its gaps. */
 export function IslandResizers() {
   const marker = useRef<HTMLDivElement>(null);
   const pointer = useRef({ x: 0, y: 0 });
-  const [revision, setRevision] = useState(0);
   const [boundaries, setBoundaries] = useState<Boundary[]>([]);
   useLayoutEffect(() => {
     const grid = marker.current?.parentElement;
@@ -21,75 +79,56 @@ export function IslandResizers() {
     let layout = getComputedStyle(grid).getPropertyValue("--island-layout");
     const measure = () => {
       const css = getComputedStyle(grid);
-      // A breakpoint can change the number of grid tracks and their axis.
-      // An inline template from the old layout would override that change.
       const current = css.getPropertyValue("--island-layout");
       if (current !== layout) {
-        grid.style.gridTemplateColumns = "";
-        grid.style.gridTemplateRows = "";
+        reset(grid);
         layout = current;
       }
-      const next: Boundary[] = [];
-      for (const axis of ["columns", "rows"] as const) {
-        const sizes = tracks(
-          axis === "columns" ? css.gridTemplateColumns : css.gridTemplateRows,
-        );
-        const gap =
-          Number.parseFloat(axis === "columns" ? css.columnGap : css.rowGap) ||
-          0;
-        let offset =
-          Number.parseFloat(
-            axis === "columns" ? css.paddingLeft : css.paddingTop,
-          ) || 0;
-        sizes.slice(0, -1).forEach((size, index) => {
-          offset += size;
-          if (size >= 80 && sizes[index + 1] >= 80)
-            next.push({
-              axis,
-              index,
-              offset: offset + gap / 2,
-              value: Math.round((size / (size + sizes[index + 1])) * 100),
-            });
-          offset += gap;
-        });
-      }
-      setBoundaries(next);
+      setBoundaries([...handles(css, "columns"), ...handles(css, "rows")]);
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(grid);
-    return () => observer.disconnect();
-  }, [revision]);
-  function resize(boundary: Boundary, delta: number) {
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(measure);
+    observer?.observe(grid);
+    // Diff can gain or lose its sidebar without changing the outer dimensions.
+    const classes = new MutationObserver(measure);
+    classes.observe(grid, { attributes: true, attributeFilter: ["class"] });
+    window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      classes.disconnect();
+      window.removeEventListener("resize", measure);
+      // Sync reuses the same grid when switching operations.
+      reset(grid);
+    };
+  }, []);
+
+  function resize({ axis, index }: Boundary, delta: number) {
     const grid = marker.current?.parentElement;
     if (!grid) return;
-    const property =
-      boundary.axis === "columns" ? "gridTemplateColumns" : "gridTemplateRows";
-    const sizes = tracks(getComputedStyle(grid)[property]);
-    const { index } = boundary;
-    if (!Number.isFinite(sizes[index + 1])) return;
+    const css = getComputedStyle(grid);
+    const tracks = readTracks(css, axis);
+    if (!tracks || index + 1 >= tracks.sizes.length) return;
+    const { sizes, limits } = tracks;
     const movement = Math.max(
-      80 - sizes[index],
-      Math.min(sizes[index + 1] - 80, delta),
+      limits[index] - sizes[index],
+      Math.min(sizes[index + 1] - limits[index + 1], delta),
     );
+    if (!movement) return;
     sizes[index] += movement;
     sizes[index + 1] -= movement;
-    grid.style[property] = sizes
-      .map((size) => `minmax(80px, ${size}fr)`)
+    const { track, token } = axes[axis];
+    grid.style[track] = sizes
+      .map((size, i) => `minmax(var(${token}${i + 1}), ${size}fr)`)
       .join(" ");
-    // ResizeObserver does not fire when only the tracks change.
+    // Grid track changes don't resize the grid itself. Both neighbouring
+    // separators can acquire new ranges, even when only one of them moved.
+    const next = handles(css, axis, tracks);
     setBoundaries((previous) =>
       previous.map((entry) =>
-        entry.axis === boundary.axis && entry.index === index
-          ? {
-              ...entry,
-              offset: entry.offset + movement,
-              value: Math.round(
-                (sizes[index] / (sizes[index] + sizes[index + 1])) * 100,
-              ),
-            }
-          : entry,
+        entry.axis === axis ? next[entry.index] : entry,
       ),
     );
   }
@@ -103,8 +142,8 @@ export function IslandResizers() {
           aria-orientation={
             boundary.axis === "columns" ? "vertical" : "horizontal"
           }
-          aria-valuemin={0}
-          aria-valuemax={100}
+          aria-valuemin={boundary.min}
+          aria-valuemax={boundary.max}
           aria-valuenow={boundary.value}
           tabIndex={0}
           className={`island-resizer ${boundary.axis}`}
@@ -116,9 +155,12 @@ export function IslandResizers() {
           onDoubleClick={() => {
             const grid = marker.current?.parentElement;
             if (grid) {
-              grid.style.gridTemplateColumns = "";
-              grid.style.gridTemplateRows = "";
-              setRevision((value) => value + 1);
+              reset(grid);
+              const css = getComputedStyle(grid);
+              setBoundaries([
+                ...handles(css, "columns"),
+                ...handles(css, "rows"),
+              ]);
             }
           }}
           onKeyDown={(event) => {
@@ -126,9 +168,19 @@ export function IslandResizers() {
               boundary.axis === "columns" ? "ArrowLeft" : "ArrowUp";
             const positive =
               boundary.axis === "columns" ? "ArrowRight" : "ArrowDown";
-            if (event.key === negative || event.key === positive) {
+            const delta =
+              event.key === "Home"
+                ? -Infinity
+                : event.key === "End"
+                  ? Infinity
+                  : event.key === negative
+                    ? -20
+                    : event.key === positive
+                      ? 20
+                      : 0;
+            if (delta) {
               event.preventDefault();
-              resize(boundary, event.key === negative ? -20 : 20);
+              resize(boundary, delta);
             }
           }}
           onPointerDown={(event) => {

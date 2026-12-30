@@ -1,4 +1,10 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowLeft,
   CalendarDays,
@@ -12,6 +18,7 @@ import "./log-filters.css";
 
 type Key = "search" | "author" | "path" | "since" | "until";
 type Props = {
+  children?: ReactNode;
   head?: string | null;
   query: Pick<Query, Key>;
   onChange: (key: Key, value: string) => void;
@@ -55,7 +62,13 @@ function readDate(value: string) {
 const plus = (date: Date, days: number) =>
   makeDate(date.getFullYear(), date.getMonth() + 1, date.getDate() + days);
 
-export function LogFilters({ head, query, onChange, onReset }: Props) {
+export function LogFilters({
+  children,
+  head,
+  query,
+  onChange,
+  onReset,
+}: Props) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -172,7 +185,7 @@ export function LogFilters({ head, query, onChange, onReset }: Props) {
         aria-controls={id}
         onClick={() => (open ? close() : setOpen(true))}
       >
-        <ListFilter size={17} /> Filters
+        <ListFilter size={17} /> <span>Filters</span>
         {count > 0 && (
           <span
             className="log-filter-count"
@@ -182,6 +195,7 @@ export function LogFilters({ head, query, onChange, onReset }: Props) {
           </span>
         )}
       </button>
+      {children}
       {open && (
         <div
           ref={panel}
@@ -250,7 +264,7 @@ export function LogFilters({ head, query, onChange, onReset }: Props) {
                       }}
                     >
                       <CalendarDays size={15} />
-                      {query[key] || "Any date"}
+                      <span>{query[key] || "Any date"}</span>
                     </button>
                   </label>
                 ))}
@@ -331,7 +345,7 @@ export function LogFilters({ head, query, onChange, onReset }: Props) {
                     onClick={returnToDate}
                   >
                     <ArrowLeft size={14} aria-hidden="true" />
-                    Back
+                    <span>Back</span>
                   </button>
                   <button
                     type="button"

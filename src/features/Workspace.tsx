@@ -1,3 +1,4 @@
+import { openConflictWindow } from "../ipc/windows";
 import { RepositoryLabel } from "../shared/ScrollingLabel";
 import { ActionRail } from "../shared/ActionRail";
 import { ErrorNotice } from "../shared/ErrorNotice";
@@ -283,6 +284,10 @@ export function Workspace({
     setOpening(true);
     setToolError("");
     try {
+      if (id && root.files.some((f) => f.id === id && conflict(f))) {
+        await openConflictWindow(root.repoId, id);
+        return;
+      }
       const file = await editor.open(root, id);
       if (!file) return;
       if (!alive.current) {
@@ -416,66 +421,76 @@ export function Workspace({
           />
         </Suspense>
       )}
-      <ActionRail className="changes-rail" label="Change tools">
-        <Tooltip label="Refresh (F5)">
-          <button
-            aria-label="Refresh"
-            disabled={loading || paused || busy}
-            onClick={refresh}
-          >
-            <RefreshCw size={15} />
-          </button>
-        </Tooltip>
-        <Tooltip label="Git Log for the selected repository">
-          <button
-            className="open-log"
-            aria-label="Git Log"
-            onClick={() => openHistory(commitRoot.repoId)}
-          >
-            <History size={17} />
-          </button>
-        </Tooltip>
-        {file && file.xy !== "??" && (
-          <Tooltip label="File history">
+      {!local && (
+        <ActionRail className="changes-rail" label="Change tools">
+          <Tooltip label="Refresh (F5)">
             <button
-              className="file-log"
-              aria-label="File history"
-              onClick={() =>
-                openHistory(repo.repoId, file.oldPath ?? file.path)
-              }
+              aria-label="Refresh"
+              disabled={loading || paused || busy}
+              onClick={refresh}
             >
-              <FileClock size={16} />
+              <RefreshCw size={15} />
             </button>
           </Tooltip>
-        )}
-        {file && (
-          <Tooltip label={"Edit working file · " + file.path}>
+          <Tooltip label="Git Log for the selected repository">
             <button
-              className="edit-working"
-              disabled={
-                busy ||
-                paused ||
-                opening ||
-                (conflict(file) && repo.operation?.kind === "unsupported")
-              }
-              aria-label="Edit working file"
-              onClick={() => void edit(repo, file.id)}
+              className="open-log"
+              aria-label="Git Log"
+              onClick={() => openHistory(commitRoot.repoId)}
             >
-              <FilePenLine size={16} />
+              <History size={17} />
             </button>
           </Tooltip>
-        )}
-        <Tooltip label={"Open file · " + commitRoot.path}>
-          <button
-            className="choose-working"
-            disabled={busy || paused || opening}
-            aria-label="Open working copy file"
-            onClick={() => void edit(commitRoot, null)}
-          >
-            <FileSearch size={16} />
-          </button>
-        </Tooltip>
-      </ActionRail>
+          {file && file.xy !== "??" && (
+            <Tooltip label="File history">
+              <button
+                className="file-log"
+                aria-label="File history"
+                onClick={() =>
+                  openHistory(repo.repoId, file.oldPath ?? file.path)
+                }
+              >
+                <FileClock size={16} />
+              </button>
+            </Tooltip>
+          )}
+          {file && (
+            <Tooltip
+              label={
+                (conflict(file)
+                  ? "Resolve conflicts · "
+                  : "Edit working file · ") + file.path
+              }
+            >
+              <button
+                className="edit-working"
+                disabled={
+                  busy ||
+                  paused ||
+                  opening ||
+                  (conflict(file) && repo.operation?.kind === "unsupported")
+                }
+                aria-label={
+                  conflict(file) ? "Resolve conflicts" : "Edit working file"
+                }
+                onClick={() => void edit(repo, file.id)}
+              >
+                <FilePenLine size={16} />
+              </button>
+            </Tooltip>
+          )}
+          <Tooltip label={"Open file · " + commitRoot.path}>
+            <button
+              className="choose-working"
+              disabled={busy || paused || opening}
+              aria-label="Open working copy file"
+              onClick={() => void edit(commitRoot, null)}
+            >
+              <FileSearch size={16} />
+            </button>
+          </Tooltip>
+        </ActionRail>
+      )}
       {toolError && (
         <ErrorNotice message={toolError} onDismiss={() => setToolError("")} />
       )}

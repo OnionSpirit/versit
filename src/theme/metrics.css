@@ -1,0 +1,42 @@
+/* Shared spacing scale. Component tokens below describe recurring roles. */
+:root {
+  --radius-weak: 3px;
+  --radius-medium: 10px;
+  --radius-strong: 16px;
+  --menu-item-height: 40px;
+  --list-visible-rows: 5;
+  /* At an arbitrary scroll offset the two partial edge rows share one slot. */
+  --list-viewport-rows: calc(var(--list-visible-rows) + 1);
+  --commit-row-height: 34px;
+  --change-row-height: 32px;
+  --tree-row-height: 28px;
+  --commit-list-min: calc(var(--list-viewport-rows) * var(--commit-row-height));
+  --tree-viewport-min: calc(var(--list-viewport-rows) * var(--tree-row-height));
+  --space-1: 1px;
+  --space-2: 2px;
+  --space-3: 3px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-14: 14px;
+  --space-16: 16px;
+  --space-18: 18px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-28: 28px;
+  --space-32: 32px;
+  --island-gap: var(--space-8);
+  --tile-padding: var(--space-16);
+  --menu-gap: var(--space-8);
+  --menu-inset: var(--space-6);
+  --tree-indent: var(--space-18);
+  --separator-inset: 1em;
+  --callout-inset: 1em 1.25em;
+}
+@media (max-width: 930px), (max-height: 610px) {
+  :root {
+    --island-gap: var(--space-6);
+  }
+}

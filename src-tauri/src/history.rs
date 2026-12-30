@@ -5,7 +5,10 @@ type Result<T> = std::result::Result<T, GitError>;
 
 pub(crate) async fn check(window: &WebviewWindow, repos: &Repositories, id: &str) -> Result<()> {
     let owner = repos.project_for_root(id).await?;
-    if !authorized(window, &owner) {
+    if !authorized(window, &owner)
+        || (window.label().starts_with("conflict-")
+            && !crate::windows::authorized_repository(window, &owner, id))
+    {
         return Err(GitError {
             code: "wrongWindow",
             message: "This project is unavailable in this window.",

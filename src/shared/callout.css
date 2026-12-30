@@ -1,5 +1,5 @@
 .versit-tooltip.is-callout {
-  padding: 1em 1.25em;
+  padding: var(--callout-inset);
   border: 1px solid var(--frame);
   border-radius: var(--radius-strong);
   background: var(--callout-fill);

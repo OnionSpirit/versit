@@ -47,16 +47,9 @@ export function HeaderActionLayout({
             : Array.from(node.querySelectorAll("[data-header-action]")).filter(
                 visible,
               );
-          // An open header tab extends into both gaps. Measure its reserved
-          // space, including when using the hidden full-label copy.
-          const overhang =
-            parseFloat(
-              getComputedStyle(node).getPropertyValue("--extra-inset"),
-            ) || 0;
           return (
             sum +
-            node.getBoundingClientRect().width -
-            2 * overhang +
+            node.getBoundingClientRect().width +
             buttons.reduce(
               (delta, button) =>
                 delta +

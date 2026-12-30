@@ -1,8 +1,13 @@
 .batch-commit-content {
   display: grid;
-  grid-template-columns: minmax(180px, 30%) minmax(0, 1fr);
-  gap: 10px;
-  min-height: 0;
+  --island-col-1: 160px;
+  --island-col-2: 220px;
+  grid-template-columns: minmax(var(--island-col-1), 30%) minmax(
+      var(--island-col-2),
+      1fr
+    );
+  gap: var(--island-gap);
+  min-height: 260px;
   height: 100%;
 }
 .batch-commit-tree,
@@ -13,10 +18,13 @@
   background: var(--base);
   border: var(--edge);
   border-radius: var(--island-radius);
-  padding: 8px;
+  padding: var(--space-8);
 }
 .batch-commit-tree h3 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
+}
+.batch-commit-tree {
+  min-height: 260px;
 }
 .batch-commit-preview {
   display: flex;
@@ -26,8 +34,16 @@
   flex: 1;
   min-height: 0;
 }
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   .batch-commit-content {
-    grid-template-columns: minmax(140px, 40%) minmax(0, 1fr);
+    --island-row-1: 260px;
+    --island-row-2: 140px;
+    grid-template-rows: minmax(var(--island-row-1), 1fr) minmax(
+        var(--island-row-2),
+        1fr
+      );
+    min-height: calc(
+      var(--island-row-1) + var(--island-row-2) + var(--island-gap)
+    );
   }
 }

@@ -4,9 +4,8 @@ import {
   type CSSProperties,
   type RefObject,
 } from "react";
+import { commitRowHeight as rowHeight } from "../theme/metrics";
 import "./virtual-commit-gaps.css";
-
-const rowHeight = 34;
 
 export function virtualCommitWindow(
   count: number,

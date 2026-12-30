@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Commit } from "../../ipc/history";
-import { globalGraph, repositoryColor } from "./globalGraph";
+import { globalGraph, repositoryColor, repositoryColors } from "./globalGraph";
 const commit = (
   oid: string,
   timestamp: number,
@@ -22,7 +22,10 @@ it("keeps identical hashes in separate repository lanes", () => {
   expect(result.rows.map((row) => row.repoId)).toEqual(["b", "a"]);
   expect(new Set(result.rows.map((row) => row.key)).size).toBe(2);
   expect(result.rows.map((row) => row.graph.lane)).toEqual([1, 0]);
-  expect(result.laneRepos).toEqual(["a", "b"]);
+  expect(result.rows.map((row) => row.laneRepos)).toEqual([
+    ["a", "b"],
+    ["a", "b"],
+  ]);
 });
 it("preserves within-repository order even when a parent clock is newer", () => {
   const result = globalGraph([
@@ -83,6 +86,10 @@ it("continues after appending the next page, including a skewed parent", () => {
   expect(result.more).toEqual([]);
 });
 it("assigns colors independently of filtering and input order", () => {
+  const ids = [..."abcdefghi"];
+  const colors = repositoryColors(ids);
+  expect(new Set(colors.values()).size).toBe(ids.length);
+  expect(repositoryColors([...ids].reverse())).toEqual(colors);
   expect(repositoryColor("a")).toBe(repositoryColor("a"));
   expect(repositoryColor("a")).toMatch(
     /^var\(--(blue|mauve|green|peach|teal|red)\)$/,
@@ -90,7 +97,6 @@ it("assigns colors independently of filtering and input order", () => {
   expect(globalGraph([])).toEqual({
     rows: [],
     lanes: 0,
-    laneRepos: [],
     more: [],
   });
 });
@@ -112,7 +118,8 @@ it("reserves all lanes of a merge without crossing repositories", () => {
       hasMore: false,
     },
   ]);
-  expect(result.laneRepos).toEqual(["a", "a", "b"]);
+  expect(result.rows[0].laneRepos).toEqual(["a", "b"]);
+  expect(result.rows[1].laneRepos).toEqual(["a", "a", "b"]);
   expect(result.rows[1].graph.lane).toBe(2);
   expect(result.rows[1].graph.edges).toEqual(
     expect.arrayContaining([
@@ -123,5 +130,137 @@ it("reserves all lanes of a merge without crossing repositories", () => {
   );
   for (const row of result.rows)
     for (const edge of row.graph.edges)
-      expect(result.laneRepos[edge.from]).toBe(result.laneRepos[edge.to]);
+      expect(row.laneRepos[edge.from]).toBe(
+        JSON.parse(row.graph.after[edge.to])[0],
+      );
+});
+
+it("keeps neighboring repositories adjacent before and after a temporary merge lane", () => {
+  const result = globalGraph([
+    {
+      repoId: "a",
+      commits: [
+        commit("tip", 110, ["merge"]),
+        commit("merge", 70, ["left", "right"]),
+        commit("left", 50, ["base"]),
+        commit("right", 40, ["base"]),
+        commit("base", 30),
+      ],
+      hasMore: false,
+    },
+    {
+      repoId: "b",
+      commits: [
+        commit("other-tip", 120, ["before-merge"]),
+        commit("before-merge", 100, ["during-merge"]),
+        commit("during-merge", 60, ["after-merge"]),
+        commit("after-merge", 5),
+      ],
+      hasMore: false,
+    },
+  ]);
+  const byId = (oid: string) =>
+    result.rows.find((row) => row.commit.oid === oid)!;
+  expect(byId("other-tip").graph.lane).toBe(1);
+  expect(byId("before-merge").graph.lane).toBe(1);
+  expect(byId("during-merge").graph.lane).toBe(2);
+  expect(byId("after-merge").graph.lane).toBe(1);
+  expect(byId("merge").graph.edges).toContainEqual({ from: 1, to: 2 });
+  expect(byId("right").graph.edges).toContainEqual({ from: 2, to: 1 });
+  expect(result.lanes).toBe(3);
+  for (const [index, row] of result.rows.entries()) {
+    for (const edge of row.graph.edges) {
+      expect(row.laneRepos[edge.from]).toBe(
+        JSON.parse(row.graph.after[edge.to])[0],
+      );
+    }
+    row.graph.after.forEach((value, lane) => {
+      if (result.rows[index + 1])
+        expect(result.rows[index + 1].graph.before[lane]).toBe(value);
+    });
+  }
+});
+
+it("does not reserve primary lanes for empty repositories", () => {
+  const result = globalGraph([
+    { repoId: "a", commits: [], hasMore: false },
+    { repoId: "b", commits: [commit("b-tip", 20)], hasMore: false },
+    { repoId: "c", commits: [], hasMore: false },
+    { repoId: "d", commits: [commit("d-tip", 10)], hasMore: false },
+  ]);
+  expect(result.lanes).toBe(2);
+  expect(result.rows.map((row) => row.graph.lane)).toEqual([0, 1]);
+  expect(result.rows.every((row) => row.laneRepos.join() === "b,d")).toBe(true);
+});
+
+it("makes room for introduced branch tips without breaking other repository lines", () => {
+  const result = globalGraph([
+    {
+      repoId: "a",
+      commits: [
+        commit("first-tip", 100, ["first-parent"]),
+        commit("second-tip", 80, ["second-parent"]),
+        commit("first-parent", 60),
+        commit("second-parent", 40),
+      ],
+      hasMore: false,
+    },
+    {
+      repoId: "b",
+      commits: [
+        commit("b-first", 110, ["b-middle"]),
+        commit("b-middle", 90, ["b-last"]),
+        commit("b-last", 30),
+      ],
+      hasMore: false,
+    },
+  ]);
+  for (const [index, row] of result.rows.entries()) {
+    for (const edge of row.graph.edges)
+      expect(row.laneRepos[edge.from]).toBe(
+        JSON.parse(row.graph.after[edge.to])[0],
+      );
+    row.graph.after.forEach((value, lane) => {
+      if (result.rows[index + 1])
+        expect(result.rows[index + 1].graph.before[lane]).toBe(value);
+    });
+  }
+  const introduced = result.rows.find(
+    (row) => row.commit.oid === "second-tip",
+  )!;
+  expect(introduced.graph.introduced).toBe(true);
+  expect(introduced.graph.lane).toBe(1);
+  expect(introduced.laneRepos).toEqual(["a", "a", "b"]);
+});
+
+it("keeps compact lane geometry when the next page extends a merge", () => {
+  const first = {
+    repoId: "a",
+    commits: [
+      commit("merge", 50, ["left", "right"]),
+      commit("left", 30, ["base"]),
+    ],
+    hasMore: true,
+  };
+  const other = {
+    repoId: "b",
+    commits: [commit("b-tip", 40, ["b-base"]), commit("b-base", 5)],
+    hasMore: false,
+  };
+  const partial = globalGraph([first, other]);
+  expect(partial.more).toEqual(["a"]);
+  const complete = {
+    ...first,
+    hasMore: false,
+    commits: [
+      ...first.commits,
+      commit("right", 20, ["base"]),
+      commit("base", 10),
+    ],
+  };
+  const result = globalGraph([complete, other]);
+  expect(result.rows.slice(0, partial.rows.length)).toEqual(partial.rows);
+  expect(result.rows.at(-1)!.graph.lane).toBe(1);
+  expect(result.more).toEqual([]);
+  expect(globalGraph([other, complete])).toEqual(result);
 });

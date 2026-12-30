@@ -1,3 +1,5 @@
+import { readRadius } from "./metrics";
+
 // WebKitGTK versions without corner-shape can stretch the straight edges of
 // an SVG independently of its corners. Never stretch a whole rounded box.
 export function updateCorners() {
@@ -25,7 +27,7 @@ export function updateCorners() {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}"><path fill="${fill}" stroke="${stroke}" d="${outline}"/></svg>`;
     return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${radius} fill / ${radius}px`;
   }
-  const medium = parseFloat(color("radius-medium"));
+  const medium = readRadius("medium", root);
   if (!medium || !surface || !frame) return;
   root.style.setProperty("--tile-corners", image(medium, surface, frame));
   root.dataset.continuous = "";

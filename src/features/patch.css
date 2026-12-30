@@ -31,21 +31,21 @@
   border-left: 2px solid var(--accent);
 }
 .unified-hunk .line {
-  padding-left: 20px;
+  padding-left: var(--space-20);
 }
 .unified-hunk > .patch-hunk {
-  padding-left: 30px;
+  padding-left: var(--space-32);
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .patch-hunk {
   background: var(--mantle);
   color: var(--muted);
-  padding: 5px 12px;
+  padding: var(--space-4) var(--space-12);
 
   overflow-wrap: anywhere;
 }
 .patch-message {
-  padding: 16px;
+  padding: var(--space-16);
   margin: 0;
   color: var(--muted);
   font: var(--ui-size)/1.6 var(--app-font);
@@ -67,10 +67,10 @@
 }
 @media (max-width: 900px) {
   .real-diff .diffbar {
-    padding-inline: 7px;
-    gap: 6px;
+    padding-inline: var(--space-6);
+    gap: var(--space-6);
   }
   .real-diff .views button {
-    padding-inline: 5px;
+    padding-inline: var(--space-4);
   }
 }

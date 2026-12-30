@@ -44,7 +44,7 @@
 }
 .is-extension .hint-panel {
   display: block;
-  padding: var(--surround) calc(var(--surround) + 10px);
+  padding: var(--surround) calc(var(--surround) + var(--space-10));
   min-height: calc(var(--source-height) + 2 * var(--surround));
   align-content: center;
   position: relative;

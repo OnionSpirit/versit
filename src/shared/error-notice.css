@@ -22,9 +22,9 @@ dialog:has(dialog:modal) > .error-stack,
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-  gap: 10px;
+  gap: var(--space-10);
   margin: var(--island-gap) 0 0;
-  padding: 14px;
+  padding: var(--space-14);
   border-radius: var(--island-radius);
   border: 1px solid
     color-mix(in srgb, var(--notice-color, var(--negative)) 52%, var(--frame));
@@ -44,7 +44,7 @@ dialog:has(dialog:modal) > .error-stack,
 }
 .error-stack :is(.operation-notice, .error-island) > svg {
   color: var(--notice-color, var(--negative));
-  margin-top: 1px;
+  margin-top: var(--space-1);
 }
 .error-stack button.dismiss-notice {
   position: relative;
@@ -52,7 +52,7 @@ dialog:has(dialog:modal) > .error-stack,
   width: 28px;
   height: 28px;
   padding: 0;
-  margin: -4px;
+  margin: calc(-1 * var(--space-4));
   color: var(--text);
 }
 @media (prefers-reduced-motion: no-preference) {

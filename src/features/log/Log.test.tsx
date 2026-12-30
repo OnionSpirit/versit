@@ -57,7 +57,23 @@ it("loads branch groups, filters history and opens file history", async () => {
   });
   const open = vi.fn();
   render(<Log roots={roots} tabId="test" openHistory={open} />);
-  await screen.findByText("First commit", { selector: ".log-subject" });
+  const subject = await screen.findByText("First commit", {
+    selector: ".log-subject",
+  });
+  const commit = subject.closest("button")!;
+  expect(commit.hasAttribute("data-hint")).toBe(false);
+  expect(commit.getAttribute("aria-description")).toContain(
+    "alice@example.org",
+  );
+  expect(commit.querySelectorAll(".scroll-viewport")).toHaveLength(3);
+  expect(commit.querySelector(".scroll-track .log-ref")?.textContent).toBe(
+    "main",
+  );
+  expect(
+    document.querySelectorAll(
+      ".log-center .log-column-heading [role=separator]",
+    ),
+  ).toHaveLength(2);
   await screen.findByText("README");
   expect(history.diff).not.toHaveBeenCalled();
   expect(document.querySelector(".log-preview")).toBeNull();
@@ -307,9 +323,10 @@ it("selects disjoint commits and a range while retaining their individual trees"
   expect(screen.getByText("HEAD abc")).toBeTruthy();
   expect(screen.getByText("release")).toBeTruthy();
   expect(history.containing).toHaveBeenLastCalledWith("repo", "C");
-  expect((screen.getByText("Show Diff") as HTMLButtonElement).disabled).toBe(
-    false,
-  );
+  expect(
+    (screen.getByRole("button", { name: "Show Diff" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(false);
   fireEvent.click(c, { shiftKey: true });
   await screen.findByText("3 selected commits");
   await screen.findByRole("button", { name: "B · Commit B" });

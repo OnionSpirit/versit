@@ -1025,6 +1025,8 @@ async fn read_active(root: Root, id: String, all: &[Root]) -> Result<Active> {
             other: None,
             token: String::new(),
             can_abort: false,
+            can_amend: false,
+            can_skip: false,
             can_continue: false,
             conflicts: vec![],
             diagnostic: Some("Could not safely determine the Git state. Check git status and lock files, then refresh the project.".into()),

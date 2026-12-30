@@ -36,6 +36,50 @@ const patch = (content: string) => ({
   patch: "@@ -1 +1 @@\n-old\n+" + content + "\n",
   message: null,
 });
+it("keeps the action rail in common Changes and omits it from local Commit while preserving F5", async () => {
+  const { commits } = await import("../ipc/commit");
+  const root = { ...snapshot, files: [] };
+  const project = { repoId: root.repoId, roots: [root], warnings: [] };
+  vi.spyOn(commits, "info").mockResolvedValue({
+    canCommit: true,
+    reason: null,
+    message: "",
+    files: [],
+    published: false,
+  });
+  vi.spyOn(commits, "drafts").mockResolvedValue({
+    message: "",
+    amend: "",
+    head: null,
+  });
+  const refresh = vi.spyOn(repositories, "refresh").mockResolvedValue(project);
+  const { rerender } = render(
+    <Workspace
+      local
+      project={project}
+      tabId="test"
+      openHistory={() => {}}
+      update={() => {}}
+      paused={false}
+    />,
+  );
+  expect(screen.queryByRole("navigation", { name: "Change tools" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Git Log" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Open working copy file" }),
+  ).toBeNull();
+  expect(screen.getByLabelText("Commit message")).toBeTruthy();
+  fireEvent.keyDown(window, { key: "F5" });
+  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  rerender(view(root));
+  expect(screen.getByRole("navigation", { name: "Change tools" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Git Log" })).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Open working copy file" }),
+  ).toBeTruthy();
+});
 it("drops a late reply and keeps the selected file across refreshes", async () => {
   let finish!: (value: Patch) => void;
   const delayed = new Promise<Patch>((resolve) => {

@@ -71,7 +71,7 @@ export function Demo({ exit }: { exit: () => void }) {
               onClick={() => setLog(Boolean(i))}
             >
               <Icon size={16} />
-              {label}
+              <span>{label}</span>
             </button>
           );
         })}
@@ -96,7 +96,7 @@ export function Demo({ exit }: { exit: () => void }) {
                       }
                     >
                       <ChevronRight size={15} />
-                      {title}
+                      <span>{title}</span>
                       <small>
                         {count ? count + "/" : ""}
                         {group.length}
@@ -152,7 +152,7 @@ export function Demo({ exit }: { exit: () => void }) {
                             onClick={() => setFile(f)}
                           >
                             <Icon size={15} />
-                            {name}
+                            <span>{name}</span>
                             <small>{parts.join("/")}</small>
                             <span className={i ? "plus" : "modified"}>
                               {i ? "?" : "M"}

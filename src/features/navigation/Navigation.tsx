@@ -168,7 +168,7 @@ export function NavigationContent({
       )}
       {demo && (
         <button className="show-demo" disabled={busy} onClick={demo}>
-          View demo <ArrowRight size={14} />
+          <span>View demo</span> <ArrowRight size={14} />
         </button>
       )}
     </div>

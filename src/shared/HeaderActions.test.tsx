@@ -18,7 +18,7 @@ afterEach(() => {
 
 it("keeps labels visible when they fit and preserves focus and actions when compacting", () => {
   vi.useFakeTimers();
-  let width = 900;
+  let width = 1040;
   const resize: (() => void)[] = [];
   vi.stubGlobal(
     "ResizeObserver",
@@ -68,6 +68,9 @@ it("keeps labels visible when they fit and preserves focus and actions when comp
     document.querySelectorAll(".common-action > .attached-join"),
   ).toHaveLength(1);
   expect(log.querySelector(".attached-join")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Patch" }));
+  expect(onSelect).toHaveBeenCalledWith("patch");
+  onSelect.mockClear();
   log.focus();
   width = 600;
   act(() => {
@@ -80,7 +83,7 @@ it("keeps labels visible when they fit and preserves focus and actions when comp
   expect(document.activeElement).toBe(log);
   fireEvent.click(log);
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("log");
-  width = 900;
+  width = 1040;
   act(() => {
     resize.forEach((callback) => callback());
     vi.runOnlyPendingTimers();
@@ -91,5 +94,5 @@ it("keeps labels visible when they fit and preserves focus and actions when comp
   ).toBeNull();
   expect(
     screen.getAllByRole("button").map((b) => b.getAttribute("aria-label")),
-  ).toEqual(["Changes", "Git Log", "Sync", "Stash"]);
+  ).toEqual(["Changes", "Git Log", "Sync", "Stash", "Patch"]);
 });

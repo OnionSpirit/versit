@@ -1,7 +1,7 @@
 .sync-remotes {
   width: min(670px, 94vw);
   max-height: 92vh;
-  padding: 18px;
+  padding: var(--space-18);
   overflow: auto;
   font-size: var(--ui-size);
 }
@@ -10,7 +10,7 @@
 .sync-progress {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--space-10);
   align-items: center;
 }
 .sync-remotes header {
@@ -23,10 +23,10 @@
 }
 .sync-remotes fieldset {
   border: 0;
-  padding: 8px 0;
+  padding: var(--space-8) 0;
 }
 .sync-remotes p {
-  margin: 12px 0;
+  margin: var(--space-12) 0;
   width: 100%;
   overflow-wrap: anywhere;
 }
@@ -35,7 +35,7 @@
   color: var(--text);
   background: var(--mantle);
   border: var(--edge);
-  padding: 7px;
+  padding: var(--space-6);
   max-width: 65vw;
 }
 .sync-remotes button:disabled {
@@ -46,22 +46,22 @@
 }
 .sync-remotes [role="alertdialog"] {
   border: var(--edge);
-  padding: 12px;
-  margin: 12px 0;
+  padding: var(--space-12);
+  margin: var(--space-12) 0;
 }
 .sync-remotes li {
   font: var(--ui-size) var(--app-font);
   overflow-wrap: anywhere;
-  padding: 4px 0;
+  padding: var(--space-4) 0;
 }
 .sync-remotes label {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   align-items: center;
 }
 .sync-remotes details {
-  margin: 14px 0;
+  margin: var(--space-14) 0;
 }
 .sync-remotes .sync-context,
 .sync-address {
@@ -79,7 +79,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .sync-dialog .force-confirm {
   width: min(490px, 90vw);

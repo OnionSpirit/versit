@@ -1,5 +1,6 @@
 import { shortcutKey } from "../../shared/shortcut";
-import { BranchLabel } from "../../shared/BranchLabel";
+import { BranchOperations } from "./BranchOperations";
+import { IntegrationDialog, type IntegrationKind } from "../replay/Integration";
 import { createPortal } from "react-dom";
 import { ErrorNotice, OperationNotice } from "../../shared/ErrorNotice";
 import { Tooltip } from "../../shared/Tooltip";
@@ -17,11 +18,9 @@ import {
   GitBranch,
   Search,
   Star,
-  Copy,
   X,
   EyeOff,
   Eye,
-  Plus,
 } from "lucide-react";
 import { history, type Branch } from "../../ipc/history";
 import {
@@ -70,6 +69,14 @@ export function BranchMenu({
     restoreDetached: string[],
   ) => Promise<void>;
 }) {
+  const [integration, setIntegration] = useState<{
+    repoId: string;
+    kind: IntegrationKind;
+    target: string;
+  }>();
+  const rootForIntegration = project.roots.find(
+    (r) => r.repoId === integration?.repoId,
+  );
   const preferences = useBranchPreferences();
   const preferenceRoots = project.repositories ?? project.roots;
   const [repoSearch, setRepoSearch] = useState("");
@@ -288,7 +295,7 @@ export function BranchMenu({
       if (
         !button ||
         !popup ||
-        popup.querySelector("dialog[open]") ||
+        popup.querySelector("dialog[open],.branch-operations") ||
         flight.current
       )
         return;
@@ -513,27 +520,12 @@ export function BranchMenu({
           }
         }}
       >
-        <button
-          className="menu-row branch-menu-item"
-          aria-current={branch.current || undefined}
-          disabled={
-            busy ||
-            disabled ||
-            branch.readOnly ||
-            branch.current ||
-            !!branch.worktree ||
-            (!!root.operation && root.operation.kind !== "idle")
-          }
-          data-hint={
-            branch.current
-              ? "Current branch"
-              : branch.worktree
-                ? "Worktree · " + branch.worktree
-                : branch.kind === "remote"
-                  ? branch.refName
-                  : "Switch to " + branch.name
-          }
-          onClick={() => {
+        <BranchOperations
+          branch={branch}
+          disabled={busy || disabled}
+          locked={!!root.operation && root.operation.kind !== "idle"}
+          known={known}
+          switchBranch={() => {
             if (branch.kind === "remote") {
               setRemote({
                 root,
@@ -549,34 +541,21 @@ export function BranchMenu({
               setError("");
             } else void switchBranch(root, branch, known);
           }}
-        >
-          <BranchLabel branch={branch} hint={branch.name} />
-          <small
-            className="menu-text branch-upstream"
-            data-hint={branch.upstream ?? undefined}
-          >
-            {branch.upstream?.replace("refs/remotes/", "")}
-          </small>
-        </button>
-        <Tooltip inline label="Create branch from this branch">
-          <button
-            className="branch-row-action"
-            aria-label={"Create branch from " + branch.name}
-            disabled={
-              busy ||
-              disabled ||
-              branch.readOnly ||
-              (!!root.operation && root.operation.kind !== "idle")
-            }
-            onClick={() => {
-              setCreate({ root, branch, known });
-              setCreateName("");
-              setError("");
-            }}
-          >
-            <Plus size={14} />
-          </button>
-        </Tooltip>
+          create={() => {
+            setCreate({ root, branch, known });
+            setCreateName("");
+            setError("");
+          }}
+          integrate={(kind) => {
+            close();
+            setIntegration({
+              repoId: root.repoId,
+              kind,
+              target: branch.refName,
+            });
+          }}
+          copy={() => void copyName(branch.name)}
+        />
         <Tooltip inline label="Favorite branch">
           <button
             className="branch-row-action"
@@ -599,15 +578,6 @@ export function BranchMenu({
                   : "none"
               }
             />
-          </button>
-        </Tooltip>
-        <Tooltip inline label="Copy branch name">
-          <button
-            className="branch-row-action"
-            aria-label={"Copy branch name " + branch.name}
-            onClick={() => void copyName(branch.name)}
-          >
-            <Copy size={14} />
           </button>
         </Tooltip>
       </div>
@@ -673,7 +643,11 @@ export function BranchMenu({
         aria-label={
           selectable ? (isSelected ? label + ", selected" : label) : undefined
         }
-        aria-keyshortcuts={selectable ? "Control+Space Shift+Space" : undefined}
+        aria-keyshortcuts={
+          selectable
+            ? "Control+Space Shift+Space Control+A Control+Shift+A"
+            : undefined
+        }
         data-selected={isSelected || undefined}
         onClickCapture={(event) => {
           if (
@@ -688,6 +662,28 @@ export function BranchMenu({
           }
         }}
         onKeyDownCapture={(event) => {
+          if (
+            trackingEnabled &&
+            !busy &&
+            !disabled &&
+            !event.defaultPrevented &&
+            !event.altKey &&
+            (event.ctrlKey || event.metaKey) &&
+            (event.target as Element).closest(".repository-tracking-row") ===
+              event.currentTarget &&
+            !(event.target as Element).closest(
+              "input,textarea,select,[contenteditable=true]",
+            ) &&
+            shortcutKey(event.nativeEvent)?.toLowerCase() === "a"
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            setSelected(event.shiftKey ? new Set() : new Set(visibleIds));
+            selectionAnchor.current = event.shiftKey
+              ? null
+              : (visibleIds[0] ?? null);
+            return;
+          }
           if (
             selectable &&
             event.currentTarget.contains(event.target as Node) &&
@@ -820,35 +816,6 @@ export function BranchMenu({
       {loadError && <ErrorNotice message={loadError} />}
       {notice && (
         <OperationNotice message={notice} onDismiss={() => setNotice("")} />
-      )}
-      {trackingEnabled && metadata.some((item) => !item.isRoot) && (
-        <div className="repository-selection-tools">
-          <Tooltip
-            inline
-            label="Ctrl-click to toggle a repository. Shift-click to select a range."
-          >
-            <button
-              disabled={busy || disabled || !visibleIds.length}
-              onClick={() => {
-                setSelected(new Set(visibleIds));
-                selectionAnchor.current = visibleIds[0] ?? null;
-              }}
-            >
-              {repoQuery ? "Select filtered" : "Select all"}
-            </button>
-          </Tooltip>
-          <span role="status">{selected.size} selected</span>
-          <button
-            disabled={busy || disabled || !selected.size}
-            aria-label="Clear selection"
-            onClick={() => {
-              setSelected(new Set());
-              selectionAnchor.current = null;
-            }}
-          >
-            Clear
-          </button>
-        </div>
       )}
       {loading && <p role="status">Loading branches…</p>}
       {create && (
@@ -1014,6 +981,21 @@ export function BranchMenu({
         )}
       </button>
       {compact && popup ? createPortal(popup, document.body) : popup}
+      {integration &&
+        rootForIntegration &&
+        createPortal(
+          <IntegrationDialog
+            kind={integration.kind}
+            root={rootForIntegration}
+            initialTarget={integration.target}
+            refresh={changed}
+            close={() => {
+              setIntegration(undefined);
+              trigger.current?.focus();
+            }}
+          />,
+          document.body,
+        )}
     </>
   );
 }

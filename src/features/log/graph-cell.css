@@ -1,0 +1,49 @@
+@import "../../shared/tooltip.css";
+
+.graph-commit-dot {
+  cursor: help;
+}
+.graph-repository-reveal {
+  --from: -100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-strong);
+  background: transparent;
+  overflow: hidden;
+  pointer-events: auto;
+  font: normal var(--ui-large)/1.2 var(--app-font);
+  cursor: pointer;
+}
+.graph-repository-reveal .hint-panel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--space-32);
+  padding: var(--space-4) var(--space-12);
+  border-radius: inherit;
+  background: var(--hint-fill);
+}
+.graph-repository-dot {
+  flex: none;
+  width: var(--space-8);
+  height: var(--space-8);
+  background: currentColor;
+  border-radius: var(--radius-strong);
+}
+.graph-repository-reveal .hint-text {
+  color: var(--text);
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.graph-repository-reveal[data-side="left"] {
+  --from: 100%;
+  .hint-panel {
+    flex-direction: row-reverse;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .graph-repository-reveal .hint-panel {
+    animation: extend-action 180ms ease-out;
+  }
+}

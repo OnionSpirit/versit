@@ -1,3 +1,4 @@
+import { openConflictWindow } from "./ipc/windows";
 import { ErrorNotice } from "./shared/ErrorNotice";
 import { AppBrand } from "./shared/AppBrand";
 import { useTiles } from "./shared/useTiles";
@@ -173,9 +174,29 @@ export function App() {
     );
   }, []);
   const [projects, setProjects] = useState<Record<string, Project>>({});
+  // Auto-open once per conflicting revision, including operations restored at startup.
+  // Staging a file must not steal focus or reopen a window the user just closed.
+  const conflicts = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!isTauri()) return;
+    const active = new Map<string, string>();
+    for (const project of Object.values(projects)) {
+      for (const root of project.roots) {
+        const state = root.operation;
+        if (!state?.conflicts.length || state.kind === "unsupported") continue;
+        const key = JSON.stringify([state.kind, state.head, state.other]);
+        active.set(root.repoId, key);
+        if (conflicts.current.get(root.repoId) !== key)
+          void openConflictWindow(root.repoId).catch((e) =>
+            setError(errorText(e)),
+          );
+      }
+    }
+    conflicts.current = active;
+  }, [projects]);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [areas, setAreas] = useState<
-    Record<string, "changes" | "stash" | "log" | "sync">
+    Record<string, "changes" | "stash" | "log" | "sync" | "patch">
   >({});
   const [active, setActive] = useState("");
   const [out, setOut] = useState<string[]>([]);

@@ -90,7 +90,11 @@ it.each([false, true])(
     const current = await screen.findByRole("button", { name: "main" });
     expect(current.getAttribute("aria-current")).toBe("true");
     expect(current.querySelector(".lucide-check")).toBeTruthy();
-    expect(current.hasAttribute("disabled")).toBe(true);
+    expect(current.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(current);
+    expect(
+      screen.getByRole("menuitem", { name: "Switch" }).hasAttribute("disabled"),
+    ).toBe(true);
     expect(current.dataset.hint).toBe("Current branch");
     expect(
       screen
@@ -125,6 +129,7 @@ it("switches a nested repository with its own snapshot", async () => {
   const { update } = setup();
   const switches = await screen.findAllByRole("button", { name: "feature" });
   fireEvent.click(switches[0]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Switch" }));
   await waitFor(() =>
     expect(change).toHaveBeenCalledWith("child", "1", "abc", "main", {
       kind: "switch",
@@ -194,6 +199,9 @@ it("requires an explicit local name before checking out a remote branch", async 
       name: "origin/topic",
     });
     fireEvent.click(buttons[0]);
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Check out as local branch…" }),
+    );
     expect(change).not.toHaveBeenCalled();
     expect(
       (
@@ -238,6 +246,7 @@ it("preserves a branch operation error after refreshing the branch list", async 
   const { update, rerender } = setup();
   const buttons = await screen.findAllByRole("button", { name: "feature" });
   fireEvent.click(buttons[0]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Switch" }));
   await screen.findByText("Git refused to switch");
   await waitFor(() => expect(update).toHaveBeenCalled());
   rerender(
@@ -277,6 +286,7 @@ it("records successful switches as recent for their working copy", async () => {
   setup();
   const switches = await screen.findAllByRole("button", { name: "feature" });
   fireEvent.click(switches[0]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Switch" }));
   await waitFor(() =>
     expect(
       within(screen.getByRole("region", { name: child.path })).getByText(
@@ -461,6 +471,7 @@ it("opens known branches only on demand and routes changes without tracking", as
   expect(screen.queryByRole("button", { name: "main" })).toBeNull();
   expect(read).toHaveBeenCalledTimes(1);
   fireEvent.click(await screen.findByRole("button", { name: "feature" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Switch" }));
   await waitFor(() =>
     expect(change).toHaveBeenCalledWith("root", "child", "1", "abc", "main", {
       kind: "switch",
@@ -492,8 +503,9 @@ it("keeps a flush left edge and space for the right curve on a wide trigger", ()
 it("creates a branch from the selected branch without switching HEAD", async () => {
   setup();
   const change = vi.spyOn(history, "changeBranch").mockResolvedValue();
+  fireEvent.click(await screen.findByRole("button", { name: "feature" }));
   fireEvent.click(
-    await screen.findByRole("button", { name: "Create branch from feature" }),
+    screen.getByRole("menuitem", { name: "New branch from here…" }),
   );
   const tile = screen.getByRole("dialog", { name: "Create branch" });
   fireEvent.change(within(tile).getByRole("textbox", { name: "Branch name" }), {
@@ -540,9 +552,14 @@ it("opens the repository rail directly on the shared branch list", async () => {
   expect(popup.querySelector(".branch-menu-root")).toBeNull();
   expect(document.activeElement).toBe(popup);
   expect(await screen.findByRole("button", { name: "feature" })).toBeTruthy();
+  const trigger = screen.getByRole("button", { name: "feature" });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
   expect(
-    screen.getByRole("button", { name: "Create branch from feature" }),
+    screen.getByRole("menuitem", { name: "New branch from here…" }),
   ).toBeTruthy();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(trigger);
   fireEvent.keyDown(document, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(
@@ -607,7 +624,9 @@ it("selects a range and changes all selected repository visibility together", as
   expect(rootButton.closest("[data-selected]")).toBeNull();
   expect(rootButton.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(rootButton);
-  expect(screen.getByText("2 selected")).toBeTruthy();
+  expect(
+    document.querySelectorAll(".repository-tracking-row[data-selected=true]"),
+  ).toHaveLength(2);
   fireEvent.click(
     screen.getByRole("button", { name: "Stop tracking " + child.path }),
   );
@@ -653,7 +672,9 @@ it("sets a common target for a mixed selection and retains selections while filt
   fireEvent.click(screen.getByRole("button", { name: other.path }), {
     ctrlKey: true,
   });
-  expect(screen.getByText("2 selected")).toBeTruthy();
+  expect(
+    document.querySelectorAll(".repository-tracking-row[data-selected=true]"),
+  ).toHaveLength(2);
   fireEvent.change(
     screen.getByRole("textbox", { name: "Search repositories" }),
     { target: { value: "other" } },
@@ -706,7 +727,7 @@ it("retains selection and visibility when the grouped transition fails", async (
   }
 });
 
-it("selects only visible nested repositories and clears the whole selection", async () => {
+it("selects visible nested repositories and clears them with layout-independent shortcuts", async () => {
   const second = { ...child, repoId: "second", path: "/tmp/project/second" };
   const roots = [root, child, second];
   const repositories = roots.map((item, index) => ({
@@ -724,15 +745,38 @@ it("selects only visible nested repositories and clears the whole selection", as
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Repos" }));
-  fireEvent.click(screen.getByRole("button", { name: "Select all" }));
-  expect(screen.getByText("2 selected")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
-  expect(screen.getByText("0 selected")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Select all" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
+  expect(screen.queryByText(/\d+ selected/)).toBeNull();
+  const row = screen.getByRole("button", { name: child.path });
+  fireEvent.keyDown(row, { ctrlKey: true, key: "ф", code: "KeyA" });
+  expect(
+    document.querySelectorAll(".repository-tracking-row[data-selected=true]"),
+  ).toHaveLength(2);
+  fireEvent.keyDown(row, {
+    ctrlKey: true,
+    shiftKey: true,
+    key: "Ф",
+    code: "KeyA",
+  });
+  expect(
+    document.querySelectorAll(".repository-tracking-row[data-selected=true]"),
+  ).toHaveLength(0);
   const search = screen.getByRole("textbox", { name: "Search repositories" });
   fireEvent.change(search, { target: { value: "child" } });
-  fireEvent.click(screen.getByRole("button", { name: "Select filtered" }));
+  expect(
+    fireEvent.keyDown(search, { ctrlKey: true, key: "ф", code: "KeyA" }),
+  ).toBe(true);
+  expect(document.querySelectorAll("[data-selected=true]")).toHaveLength(0);
+  fireEvent.keyDown(screen.getByRole("button", { name: child.path }), {
+    ctrlKey: true,
+    key: "a",
+    code: "KeyA",
+  });
   fireEvent.change(search, { target: { value: "" } });
-  expect(screen.getByText("1 selected")).toBeTruthy();
+  expect(
+    document.querySelectorAll(".repository-tracking-row[data-selected=true]"),
+  ).toHaveLength(1);
   fireEvent.click(
     screen.getByRole("button", { name: "Stop tracking " + second.path }),
   );
@@ -766,5 +810,10 @@ it("keeps repository selection shortcuts inside the row and out of its branch su
   expect(
     fireEvent.keyDown(search, { shiftKey: true, key: " ", code: "Space" }),
   ).toBe(true);
-  expect(screen.getByText("0 selected")).toBeTruthy();
+  expect(
+    fireEvent.keyDown(search, { ctrlKey: true, key: "ф", code: "KeyA" }),
+  ).toBe(true);
+  expect(
+    document.querySelectorAll(".repository-tracking-row[data-selected=true]"),
+  ).toHaveLength(0);
 });

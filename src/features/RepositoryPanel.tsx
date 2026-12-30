@@ -1,9 +1,9 @@
 import { ActionRail } from "../shared/ActionRail";
 import { ErrorNotice, OperationNotice } from "../shared/ErrorNotice";
 import { operationButtons } from "./sync/buttons";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Archive, GitCommitHorizontal, GitMerge, History } from "lucide-react";
-import { editor, type EditorFile } from "../ipc/editor";
+import { useEffect, useRef, useState } from "react";
+import { Archive, GitCommitHorizontal, History } from "lucide-react";
+
 import {
   errorText,
   repositories,
@@ -11,7 +11,7 @@ import {
   type Snapshot,
 } from "../ipc/repository";
 import { Log } from "./log/Log";
-import { Merge } from "./merge/Merge";
+import { Integration, integrationKinds } from "./replay/Integration";
 import { Stash } from "./stash/Stash";
 import { BranchMenu } from "./log/BranchMenu";
 import { Workspace } from "./Workspace";
@@ -27,11 +27,16 @@ import { Sync, type SyncMode } from "./sync/Sync";
 import "./repository-panel.css";
 import { Tooltip } from "../shared/Tooltip";
 
-const Editor = lazy(() =>
-  import("./editor/Editor").then((module) => ({ default: module.Editor })),
-);
+const afterCommit =
+  operationButtons.findIndex(([kind]) => kind === "commit") + 1;
+const sideOperations = [
+  ...operationButtons.slice(0, afterCommit),
+  ...integrationKinds,
+  ...operationButtons.slice(afterCommit),
+];
+
 type Tool = Exclude<SyncMode, "remotes"> | "commit";
-type Area = "log" | "stash" | "merge" | "remotes";
+type Area = "log" | "stash" | "merge" | "rebase" | "remotes";
 type Props = {
   root: Snapshot;
   project: Project;
@@ -73,23 +78,18 @@ export function RepositoryPanel({
   const [area, setArea] = useState<Area>("log");
   const [areaBusy, setAreaBusy] = useState(false);
 
-  const [working, setWorking] = useState<EditorFile | null>(null);
-  const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [revision, setRevision] = useState(0);
   const alive = useRef(true);
-  const session = useRef<{ root: Snapshot; file: EditorFile } | null>(null);
+
   const inFlight = useRef(false);
-  const blocked =
-    inactive || paused || opening || !!working || !!tool || areaBusy;
+  const blocked = inactive || paused || !!tool || areaBusy;
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      const active = session.current;
-      if (active) void editor.close(active.root, active.file).catch(() => {});
     };
   }, []);
 
@@ -133,40 +133,6 @@ export function RepositoryPanel({
     };
   }, [blocked, project.repoId]);
 
-  async function edit(fileId: string | null) {
-    if (opening || session.current) return;
-    setOpening(true);
-    setError("");
-    try {
-      const file = await editor.open(root, fileId);
-      if (!file) return;
-      if (!alive.current) {
-        await editor.close(root, file);
-        return;
-      }
-      session.current = { root, file };
-      setWorking(file);
-    } catch (failure) {
-      if (alive.current) setError(errorText(failure));
-    } finally {
-      if (alive.current) setOpening(false);
-    }
-  }
-  async function finishEdit() {
-    const active = session.current;
-    if (!active) return;
-    session.current = null;
-    setWorking(null);
-    setOpening(true);
-    try {
-      await editor.close(active.root, active.file);
-      await refresh();
-    } catch (failure) {
-      if (alive.current) setError(errorText(failure));
-    } finally {
-      if (alive.current) setOpening(false);
-    }
-  }
   async function showTool(action: Tool | Area, source?: HTMLElement) {
     if (blocked || inFlight.current) return;
     try {
@@ -182,10 +148,6 @@ export function RepositoryPanel({
       if (alive.current) setError(errorText(failure));
     }
   }
-  const actions = [
-    { tool: "stash" as const, label: "Stash", Icon: Archive },
-    { tool: "merge" as const, label: "Merge and conflicts", Icon: GitMerge },
-  ];
   return (
     <section
       hidden={inactive}
@@ -206,24 +168,37 @@ export function RepositoryPanel({
                 update={update}
                 disabled={blocked || refreshing || !!operation?.running}
               />
-              {operationButtons.map(([kind, Icon]) => (
-                <Tooltip key={kind} label={operationLabels[kind]}>
-                  <button
-                    className={"open-" + kind}
-                    data-operation-kind={kind}
-                    aria-label={operationLabels[kind]}
-                    aria-busy={!!operation?.running && operation.kind === kind}
-                    disabled={blocked || refreshing || !!operation?.running}
-                    onClick={(event) =>
-                      kind === "fetch" || kind === "update"
-                        ? void quickOperation(root, kind, refresh)
-                        : void showTool(kind, event.currentTarget)
-                    }
-                  >
-                    <Icon size={19} />
-                  </button>
-                </Tooltip>
-              ))}
+              {sideOperations.map(([kind, Icon]) => {
+                const integration = kind === "merge" || kind === "rebase";
+                const label =
+                  kind === "merge"
+                    ? "Merge and conflicts"
+                    : operationLabels[kind];
+                return (
+                  <Tooltip key={kind} label={label}>
+                    <button
+                      className={"open-" + kind}
+                      data-operation-kind={kind}
+                      data-operation={
+                        integration ? root.operation?.kind : undefined
+                      }
+                      aria-pressed={integration ? area === kind : undefined}
+                      aria-label={label}
+                      aria-busy={
+                        !!operation?.running && operation.kind === kind
+                      }
+                      disabled={blocked || refreshing || !!operation?.running}
+                      onClick={(event) =>
+                        kind === "fetch" || kind === "update"
+                          ? void quickOperation(root, kind, refresh)
+                          : void showTool(kind, event.currentTarget)
+                      }
+                    >
+                      <Icon size={19} />
+                    </button>
+                  </Tooltip>
+                );
+              })}
             </ActionRail>
             <ActionRail
               className="repository-rail-group side-navigation"
@@ -240,28 +215,24 @@ export function RepositoryPanel({
                   <History size={19} />
                 </button>
               </Tooltip>
-              {actions.map(({ tool: action, label, Icon }) => (
-                <Tooltip key={action} label={label}>
-                  <button
-                    className={"open-" + action}
-                    data-operation={
-                      action === "merge" ? root.operation?.kind : undefined
-                    }
-                    aria-label={label}
-                    aria-pressed={area === action}
-                    disabled={blocked || refreshing}
-                    onClick={() => void showTool(action)}
-                  >
-                    <Icon size={19} />
-                  </button>
-                </Tooltip>
-              ))}
+              <Tooltip label="Stash">
+                <button
+                  className="open-stash"
+                  aria-label="Stash"
+                  aria-pressed={area === "stash"}
+                  disabled={blocked || refreshing}
+                  onClick={() => void showTool("stash")}
+                >
+                  <Archive size={19} />
+                </button>
+              </Tooltip>
             </ActionRail>
           </nav>
           <div className="repository-content">
             {operation?.error &&
               !operation.batch &&
               operation.kind !== area &&
+              !(area === "merge" || area === "rebase") &&
               operation.kind !== tool && (
                 <ErrorNotice
                   key={operation.id}
@@ -273,9 +244,9 @@ export function RepositoryPanel({
               !operation.batch &&
               (operation.running || operation.message) &&
               operation.kind !== tool &&
-              (operation.running ||
-                operation.kind !== area ||
-                area === "merge") && (
+              area !== "rebase" &&
+              area !== "merge" &&
+              (operation.running || operation.kind !== area) && (
                 <OperationNotice
                   key={operation.id}
                   pending={operation.running}
@@ -283,7 +254,9 @@ export function RepositoryPanel({
                     operation.running
                       ? operationLabels[operation.kind] +
                         (operation.kind === "stash" ||
-                        operation.kind === "merge"
+                        ["merge", "rebase", "cherryPick"].includes(
+                          operation.kind,
+                        )
                           ? "…"
                           : "… " + operation.progress + "%")
                       : operation.message
@@ -309,12 +282,12 @@ export function RepositoryPanel({
                 refresh={refresh}
                 onBusy={setAreaBusy}
               />
-            ) : area === "merge" ? (
-              <Merge
+            ) : area === "merge" || area === "rebase" ? (
+              <Integration
+                kind={area}
                 root={root}
                 refresh={refresh}
                 onBusy={setAreaBusy}
-                resolve={(file) => void edit(file.id)}
               />
             ) : (
               <Log
@@ -376,16 +349,6 @@ export function RepositoryPanel({
             />
           </div>
         </OverlayTile>
-      )}
-      {working && (
-        <Suspense fallback={<p role="status">Opening editor…</p>}>
-          <Editor
-            root={root}
-            file={working}
-            close={() => void finishEdit()}
-            saved={refreshSafely}
-          />
-        </Suspense>
       )}
     </section>
   );

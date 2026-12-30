@@ -1,5 +1,5 @@
 .branch-picker {
-  padding: 6px 9px;
+  padding: var(--space-6) var(--space-8);
   border-radius: var(--radius-medium);
 }
 .live-header .branch-picker:focus-visible {
@@ -37,10 +37,10 @@ dialog.branch-menu[open] {
 }
 .branch-menu .branch-menu-search {
   margin: 0;
-  padding: 4px;
+  padding: var(--space-4);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   border-radius: var(--menu-radius);
   background: var(--mantle);
   margin-bottom: var(--tracking-inset, var(--menu-inset));
@@ -50,10 +50,10 @@ dialog.branch-menu[open] {
   min-width: 0;
   border: 0;
   background: transparent;
-  padding: 6px;
+  padding: var(--space-6);
 }
 .branch-menu-search button {
-  padding: 5px;
+  padding: var(--space-4);
 }
 .branch-menu .branch-menu-roots {
   display: block;
@@ -63,7 +63,7 @@ dialog.branch-menu[open] {
   overscroll-behavior: contain;
 }
 .branch-menu-roots section {
-  padding: 8px 0;
+  padding: var(--space-8) 0;
 }
 .branch-menu-roots section + section {
   border-top: var(--edge);
@@ -77,38 +77,44 @@ dialog.branch-menu[open] {
   background: var(--active);
 }
 .branch-menu .branch-menu-row {
-  --menu-columns: minmax(0, 1fr) repeat(3, var(--menu-action-width));
+  --menu-columns: minmax(0, 1fr) var(--menu-action-width);
   gap: 0;
 }
 .branch-menu .branch-menu-item {
-  --menu-columns: 16px minmax(0, 1fr) minmax(0, 28%);
+  --menu-columns: 16px minmax(0, 1fr) minmax(0, 22%) 14px;
   padding: 0 var(--menu-gap);
   text-align: left;
   font-size: var(--ui-size);
+}
+.branch-menu .branch-menu-item:has(.branch-upstream:empty) {
+  --menu-columns: 16px minmax(0, 1fr) 14px;
+}
+.branch-menu-item .branch-upstream:empty {
+  display: none;
 }
 .branch-menu-item:disabled {
   opacity: 0.7;
 }
 .branch-menu p {
   font-size: var(--ui-small);
-  padding: 4px 8px;
+  padding: var(--space-4) var(--space-8);
   overflow-wrap: anywhere;
 }
 .branch-menu [role="alert"] {
   color: var(--negative);
 }
 .branch-menu .remote-checkout {
-  padding: 8px;
+  padding: var(--space-8);
   border-bottom: var(--edge);
 }
 .remote-checkout label {
   display: grid;
-  gap: 6px;
+  gap: var(--space-6);
   font-size: var(--ui-size);
 }
 .remote-checkout input {
   width: 100%;
-  padding: 6px;
+  padding: var(--space-6);
   color: var(--text);
   background: var(--mantle);
   border: var(--edge);
@@ -116,15 +122,15 @@ dialog.branch-menu[open] {
 .remote-checkout > div {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
 }
 .remote-checkout button {
   font-size: var(--ui-size);
 }
 .branch-menu-row .branch-row-action {
   flex-shrink: 0;
-  padding: 7px;
+  padding: var(--space-6);
   color: var(--muted);
 }
 .branch-menu-row .branch-row-action[aria-pressed="true"] {
@@ -139,7 +145,7 @@ dialog.branch-menu[open] {
 .tracked-heading {
   color: var(--accent);
   font-size: inherit;
-  margin: 0.6em 0.4em;
+  margin: var(--space-8) var(--space-6);
 }
 .repository-tracking-row {
   --menu-columns: var(--menu-action-width) minmax(0, 1fr);
@@ -148,13 +154,13 @@ dialog.branch-menu[open] {
 }
 .repository-tracking-row > button:not(.branch-menu-root) {
   justify-content: center;
-  padding: 0.4em;
+  padding: var(--space-6);
 }
 .repository-tracking-row > .menu-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding-inline: 0.5em;
+  padding-inline: var(--space-6);
 }
 .repository-tracking-row .tracking-root-slot {
   font-size: var(--ui-small);
@@ -199,7 +205,7 @@ dialog.branch-menu[open] {
 .known-repositories h3 {
   color: var(--muted);
   font-size: inherit;
-  margin: 0.6em 0.4em;
+  margin: var(--space-8) var(--space-6);
 }
 .known-repositories {
   padding-inline: var(--menu-inset);
@@ -209,11 +215,11 @@ dialog.branch-menu[open] {
 }
 .create-branch-tile {
   width: min(360px, calc(100vw - 32px));
-  padding: 24px;
+  padding: var(--space-24);
 }
 .create-branch-tile label {
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .create-branch-tile input {
   min-width: 0;
@@ -222,8 +228,8 @@ dialog.branch-menu[open] {
 .create-branch-tile form > div {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-  margin-top: 20px;
+  gap: var(--space-8);
+  margin-top: var(--space-20);
 }
 
 /* The repository rail opens the same branch list as a tracking submenu. */
@@ -237,6 +243,7 @@ dialog.branch-menu.repository-branches-menu {
 .repository-tracking-row[data-selected="true"] {
   background: var(--accent);
   color: var(--on-accent);
+  overflow: hidden;
   border-radius: 0;
   &:not([data-selected="true"] + *) {
     border-top-left-radius: var(--menu-radius);
@@ -247,29 +254,50 @@ dialog.branch-menu.repository-branches-menu {
     border-bottom-right-radius: var(--menu-radius);
   }
 }
+.repository-tracking-row[data-selected="true"] button {
+  border-radius: 0;
+}
 .repository-tracking-row[data-selected="true"]
   button:is(:hover, [aria-expanded="true"]) {
   background: color-mix(in srgb, var(--text) 16%, var(--accent));
-  border-radius: var(--menu-radius);
 }
 .repository-tracking-row[data-selected="true"] :focus-visible {
   outline-color: var(--on-accent);
 }
 .stopped-repository[data-selected="true"]::before {
-  opacity: 0.12;
+  display: none;
 }
-.repository-selection-tools {
+.branch-operations {
+  width: min(max(var(--trigger-width), 280px), calc(100vw - 16px));
+  padding: 0;
+  color: var(--text);
+}
+.branch-operations-list {
+  max-height: calc(var(--dropdown-height) - 2px);
+  overflow: auto;
+  padding: var(--menu-inset);
+  border-radius: inherit;
+}
+.branch-operations-list button {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  margin: 0 0 var(--menu-inset);
-  flex: none;
-  color: var(--muted);
-  font-size: var(--ui-small);
+  gap: var(--space-10);
+  width: 100%;
+  height: var(--menu-item-height);
+  padding: 0 var(--menu-gap);
+  text-align: left;
+  font-size: var(--ui-size);
 }
-.repository-selection-tools button {
-  padding: 5px 7px;
+.branch-operations-list button:focus-visible {
+  background: var(--active);
   color: var(--accent);
-  font-size: inherit;
+}
+.branch-operations-list button:disabled {
+  opacity: 0.5;
+}
+.branch-operations-list [data-action="rebase"] svg {
+  color: var(--red);
+}
+.branch-operations-list [data-action="merge"] svg {
+  color: var(--mauve);
 }

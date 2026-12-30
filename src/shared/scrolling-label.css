@@ -6,6 +6,26 @@
   overflow: hidden;
   white-space: nowrap;
 }
+/* Animate edge widths in CSS so the central line stays sharp and virtual
+   rows need no per-frame React updates. Replicas exist only while hovered. */
+@property --scroll-edge-left {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --scroll-edge-right {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.scroll-main {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+.scroll-edge {
+  display: none;
+}
 .scroll-track {
   display: block;
   width: max-content;
@@ -17,7 +37,7 @@
   display: grid;
   grid-template-columns: minmax(0, max-content) auto minmax(0, max-content);
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
 }
 .scroll-track > :is(.tab-title, .menu-text, .ref-badge) {
   min-width: 0;
@@ -28,15 +48,60 @@
 .scroll-track > .ref-badge {
   font-weight: 400;
 }
-:is(:hover, :focus-visible)
-  > .scroll-viewport[data-overflow="true"]
-  > .scroll-track {
+.scroll-viewport[data-active="true"] .scroll-track {
   max-width: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(:hover, :focus-visible)
-    > .scroll-viewport[data-overflow="true"]
-    > .scroll-track {
+  .scroll-viewport[data-active="true"] {
+    --scroll-edge-width: min(2ch, calc(var(--scroll-clip-width) / 4));
+    animation:
+      label-left-edge var(--scroll-duration) infinite alternate,
+      label-right-edge var(--scroll-duration) infinite alternate;
+    animation-timing-function:
+      linear(0, 0 var(--scroll-pause), 1 calc(var(--scroll-pause) + 1%), 1),
+      linear(
+        0,
+        0 calc(100% - var(--scroll-pause) - 1%),
+        1 calc(100% - var(--scroll-pause)),
+        1
+      );
+  }
+  .scroll-viewport[data-active="true"] .scroll-main {
+    clip-path: inset(
+      0 calc(var(--scroll-edge-width) * var(--scroll-edge-right)) 0
+        calc(var(--scroll-edge-width) * var(--scroll-edge-left))
+    );
+  }
+  .scroll-viewport[data-active="true"] .scroll-edge {
+    display: block;
+    position: absolute;
+    inset-block: 0;
+    overflow: hidden;
+    width: var(--edge-size);
+    pointer-events: none;
+    user-select: none;
+  }
+  .scroll-edge-left {
+    --edge-size: calc(var(--scroll-edge-width) * var(--scroll-edge-left));
+    left: var(--scroll-edge-offset, 0px);
+  }
+  .scroll-edge-right {
+    --edge-size: calc(var(--scroll-edge-width) * var(--scroll-edge-right));
+    right: calc(-1 * var(--scroll-edge-offset, 0px));
+  }
+  .scroll-edge-squeeze {
+    display: block;
+    width: var(--scroll-clip-width);
+    transform: scaleX(0.7);
+    transform-origin: left center;
+  }
+  .scroll-edge-left .scroll-edge-track {
+    margin-left: calc(var(--edge-size) * (1 / 0.7 - 1));
+  }
+  .scroll-edge-right .scroll-edge-track {
+    margin-left: calc(var(--edge-size) - var(--scroll-clip-width));
+  }
+  .scroll-viewport[data-active="true"] .scroll-track {
     animation: label-scroll var(--scroll-duration) linear infinite alternate;
     animation-timing-function: linear(
       0,
@@ -44,6 +109,22 @@
       1 calc(100% - var(--scroll-pause)),
       1
     );
+  }
+}
+@keyframes label-left-edge {
+  from {
+    --scroll-edge-left: 0;
+  }
+  to {
+    --scroll-edge-left: 1;
+  }
+}
+@keyframes label-right-edge {
+  from {
+    --scroll-edge-right: 1;
+  }
+  to {
+    --scroll-edge-right: 0;
   }
 }
 @keyframes label-scroll {

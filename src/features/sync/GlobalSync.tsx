@@ -1,3 +1,8 @@
+import {
+  Integration,
+  integrationKinds,
+  type IntegrationKind,
+} from "../replay/Integration";
 import { RepositoryLabel } from "../../shared/ScrollingLabel";
 import { ActionRail } from "../../shared/ActionRail";
 import { ErrorNotice } from "../../shared/ErrorNotice";
@@ -15,7 +20,7 @@ import { BatchCommit } from "./BatchCommit";
 import { Outgoing } from "./Outgoing";
 import { TransferView, transferBlock } from "./TransferView";
 import type { TargetProps } from "./TargetFields";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { operationLabels } from "./operations";
 import { operationButtons } from "./buttons";
 import {
@@ -61,6 +66,8 @@ function Synchronization({
         ?.focus();
   }, [visible, disabled]);
   const report = useBatch(project.repoId);
+  const [integration, setIntegration] = useState<IntegrationKind>();
+  const [integrationBusy, setIntegrationBusy] = useState(false);
   const [mode, setMode] = useState<Kind>(report?.kind ?? "push");
   const [checked, setChecked] = useState<string[]>([]);
   const [preview, setPreview] = useState(project.roots[0]?.repoId);
@@ -151,7 +158,7 @@ function Synchronization({
       if (ticket === serial.current) setReading(false);
     }
   }
-  const locked = !!review || reading || !!report;
+  const locked = !!review || reading || !!report || integrationBusy;
   const valid = review?.items.filter((i) => i.action || i.commit).length ?? 0;
   const stale = config.generation && config.generation !== root?.generation;
   const transfer =
@@ -161,7 +168,10 @@ function Synchronization({
     !stale &&
     (kind === "push" || kind === "pull");
   const repositoryList = (
-    <div className="batch-repositories">
+    <div
+      className="batch-repositories"
+      style={{ "--repository-count": roots.length } as CSSProperties}
+    >
       <h3>Repositories · {ids.length} selected</h3>
       <div className="batch-repository-list" data-scroll-list>
         {roots.map((r) => {
@@ -217,9 +227,10 @@ function Synchronization({
               className={"batch-" + id}
               data-operation-kind={id}
               disabled={locked}
-              aria-pressed={kind === id}
+              aria-pressed={!integration && kind === id}
               aria-busy={!!report?.running && report.kind === id}
               onClick={() => {
+                setIntegration(undefined);
                 setMode(id);
                 setError("");
               }}
@@ -228,240 +239,320 @@ function Synchronization({
             </button>
           </Tooltip>
         ))}
-      </ActionRail>
-      <div className={transfer ? "batch-body transfer-layout" : "batch-body"}>
-        {transfer ? (
-          <BatchTransfer
-            project={project}
-            root={root}
-            kind={kind}
-            visible={visible}
-            disabled={reading}
-            force={!!options.force}
-            config={config}
-            configure={configure}
-            repositoryList={repositoryList}
-            previewOnly={!ids.includes(root.repoId)}
-            inspecting={inspecting}
-            setInspecting={setInspecting}
-          />
-        ) : (
-          <>
-            <IslandResizers />
-            <aside>{repositoryList}</aside>
-            <section className="batch-main" aria-live="polite">
-              {report ? (
-                <>
-                  <h3>
-                    {report.running ? "Running" : "Finished"} ·{" "}
-                    {report.rows.filter((r) => r.status === "success").length}{" "}
-                    of {report.rows.length} succeeded
-                  </h3>
-                  {report.rows.map((r) => (
-                    <div
-                      className="batch-result"
-                      key={r.repoId}
-                      data-status={r.status}
-                    >
-                      <strong>
-                        {r.status === "partial" ? "Partial success" : r.status}
-                      </strong>
-                      <div>
-                        {repositoryName(r.path)}
-                        <small>{r.detail}</small>
-                      </div>
-                    </div>
-                  ))}
-                  {report.warning && <p role="alert">{report.warning}</p>}
-                </>
-              ) : review ? (
-                <Review projectId={project.repoId} plan={review} />
-              ) : root ? (
-                <>
-                  <h3
-                    className="batch-preview-title"
-                    data-hint={root.path + " · " + root.branch}
-                  >
-                    {repositoryName(root.path)} · {root.branch}
-                  </h3>
-                  {!ids.includes(root.repoId) && (
-                    <p className="batch-note">
-                      Preview only. This repository is not selected.
-                    </p>
-                  )}
-                  {stale ? (
-                    <p role="alert">
-                      Repository changed. Review your selection or{" "}
-                      <button
-                        onClick={() =>
-                          patch({
-                            byId: { ...options.byId, [root.repoId]: {} },
-                          })
-                        }
-                      >
-                        Reset settings
-                      </button>
-                    </p>
-                  ) : kind === "commit" ? (
-                    <>
-                      <div className="batch-messages">
-                        <label>
-                          Shared commit message
-                          <textarea
-                            disabled={reading}
-                            value={options.message ?? ""}
-                            onChange={(e) => patch({ message: e.target.value })}
-                          />
-                        </label>
-                        <label>
-                          Override for this repository
-                          <textarea
-                            disabled={reading}
-                            placeholder="Use shared message"
-                            value={config.message ?? ""}
-                            onChange={(e) =>
-                              configure({
-                                message: e.target.value || undefined,
-                              })
-                            }
-                          />
-                        </label>
-                      </div>
-                      <BatchCommit
-                        project={project}
-                        root={root}
-                        selection={config.selection ?? {}}
-                        onSelection={(selection) => configure({ selection })}
-                        disabled={reading}
-                      />
-                    </>
-                  ) : (
-                    <Destination
-                      visible={visible}
-                      key={JSON.stringify([kind, root.repoId, root.generation])}
-                      root={root}
-                      kind={kind}
-                      config={config}
-                    />
-                  )}
-                </>
-              ) : (
-                <p>No tracked repositories.</p>
-              )}
-            </section>
-          </>
-        )}
-      </div>
-      <div className="batch-controls">
-        {refreshError && (
-          <>
-            <ErrorNotice message={refreshError} />
+        {integrationKinds.map(([id, Icon, label]) => (
+          <Tooltip label={label} key={id}>
             <button
+              aria-label={label}
+              data-operation-kind={id}
+              className={"batch-" + id}
+              disabled={locked}
+              aria-pressed={integration === id}
               onClick={() => {
-                setRefreshError("");
-                setRetry((n) => n + 1);
+                setIntegration(id);
+                setError("");
               }}
             >
-              Retry refresh
+              <Icon size={19} />
             </button>
-          </>
-        )}
-        {error && (
-          <ErrorNotice message={error} onDismiss={() => setError("")} />
-        )}
-        {report ? (
-          <button
-            disabled={report.running}
-            onClick={() => {
-              dismissBatch(project.repoId);
-              const byId = { ...options.byId };
-              for (const row of report.rows) {
-                if (row.status === "success" || row.status === "partial")
-                  delete byId[row.repoId];
+          </Tooltip>
+        ))}
+      </ActionRail>
+      {integration && !report ? (
+        <div className="sync-integration">
+          {refreshError && (
+            <ErrorNotice
+              message={refreshError}
+              onDismiss={() => setRetry((n) => n + 1)}
+            />
+          )}
+          {root ? (
+            <Integration
+              kind={integration}
+              root={root}
+              onBusy={setIntegrationBusy}
+              refresh={async () =>
+                update(await repositories.refresh(project.repoId))
               }
-              patch({
-                byId,
-                force: false,
-                andPush: false,
-                message: Object.keys(byId).length ? options.message : undefined,
-              });
-              setChecked([]);
-              setMode(kind);
-            }}
+              selector={
+                <label className="integration-repo-selector">
+                  Repository
+                  <select
+                    aria-label="Repository"
+                    disabled={integrationBusy}
+                    value={root.repoId}
+                    onChange={(event) => setPreview(event.target.value)}
+                  >
+                    {roots.map((item) => (
+                      <option key={item.repoId} value={item.repoId}>
+                        {repositoryName(item.path)} · {item.branch} —{" "}
+                        {item.path}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              }
+            />
+          ) : (
+            <p>No tracked repositories.</p>
+          )}
+        </div>
+      ) : (
+        <>
+          <div
+            className={transfer ? "batch-body transfer-layout" : "batch-body"}
           >
-            Done
-          </button>
-        ) : review ? (
-          <>
-            <button disabled={preparing} onClick={() => setReview(undefined)}>
-              Back
-            </button>
-            {!approved ? (
-              <button
-                className="batch-run primary"
-                disabled={reading || !ids.length}
-                onClick={() => void prepare()}
-              >
-                {reading
-                  ? "Preparing…"
-                  : "Review " + operationLabels[kind] + " again"}
-              </button>
+            {transfer ? (
+              <BatchTransfer
+                project={project}
+                root={root}
+                kind={kind}
+                visible={visible}
+                disabled={reading}
+                force={!!options.force}
+                config={config}
+                configure={configure}
+                repositoryList={repositoryList}
+                previewOnly={!ids.includes(root.repoId)}
+                inspecting={inspecting}
+                setInspecting={setInspecting}
+              />
             ) : (
+              <>
+                <IslandResizers />
+                <aside>{repositoryList}</aside>
+                <section className="batch-main" aria-live="polite">
+                  {report ? (
+                    <>
+                      <h3>
+                        {report.running ? "Running" : "Finished"} ·{" "}
+                        {
+                          report.rows.filter((r) => r.status === "success")
+                            .length
+                        }{" "}
+                        of {report.rows.length} succeeded
+                      </h3>
+                      {report.rows.map((r) => (
+                        <div
+                          className="batch-result"
+                          key={r.repoId}
+                          data-status={r.status}
+                        >
+                          <strong>
+                            {r.status === "partial"
+                              ? "Partial success"
+                              : r.status}
+                          </strong>
+                          <div>
+                            {repositoryName(r.path)}
+                            <small>{r.detail}</small>
+                          </div>
+                        </div>
+                      ))}
+                      {report.warning && <p role="alert">{report.warning}</p>}
+                    </>
+                  ) : review ? (
+                    <Review projectId={project.repoId} plan={review} />
+                  ) : root ? (
+                    <>
+                      <h3
+                        className="batch-preview-title"
+                        data-hint={root.path + " · " + root.branch}
+                      >
+                        {repositoryName(root.path)} · {root.branch}
+                      </h3>
+                      {!ids.includes(root.repoId) && (
+                        <p className="batch-note">
+                          Preview only. This repository is not selected.
+                        </p>
+                      )}
+                      {stale ? (
+                        <p role="alert">
+                          Repository changed. Review your selection or{" "}
+                          <button
+                            onClick={() =>
+                              patch({
+                                byId: { ...options.byId, [root.repoId]: {} },
+                              })
+                            }
+                          >
+                            Reset settings
+                          </button>
+                        </p>
+                      ) : kind === "commit" ? (
+                        <>
+                          <div className="batch-messages">
+                            <label>
+                              Shared commit message
+                              <textarea
+                                disabled={reading}
+                                value={options.message ?? ""}
+                                onChange={(e) =>
+                                  patch({ message: e.target.value })
+                                }
+                              />
+                            </label>
+                            <label>
+                              Override for this repository
+                              <textarea
+                                disabled={reading}
+                                placeholder="Use shared message"
+                                value={config.message ?? ""}
+                                onChange={(e) =>
+                                  configure({
+                                    message: e.target.value || undefined,
+                                  })
+                                }
+                              />
+                            </label>
+                          </div>
+                          <BatchCommit
+                            project={project}
+                            root={root}
+                            selection={config.selection ?? {}}
+                            onSelection={(selection) =>
+                              configure({ selection })
+                            }
+                            disabled={reading}
+                          />
+                        </>
+                      ) : (
+                        <Destination
+                          visible={visible}
+                          key={JSON.stringify([
+                            kind,
+                            root.repoId,
+                            root.generation,
+                          ])}
+                          root={root}
+                          kind={kind}
+                          config={config}
+                        />
+                      )}
+                    </>
+                  ) : (
+                    <p>No tracked repositories.</p>
+                  )}
+                </section>
+              </>
+            )}
+          </div>
+          <div className="batch-controls">
+            {refreshError && (
+              <>
+                <ErrorNotice message={refreshError} />
+                <button
+                  onClick={() => {
+                    setRefreshError("");
+                    setRetry((n) => n + 1);
+                  }}
+                >
+                  Retry refresh
+                </button>
+              </>
+            )}
+            {error && (
+              <ErrorNotice message={error} onDismiss={() => setError("")} />
+            )}
+            {report ? (
               <button
-                className="batch-confirm primary"
-                disabled={!valid || reading || !visible}
+                disabled={report.running}
                 onClick={() => {
-                  void executeBatch(review, update);
-                  setReview(undefined);
+                  dismissBatch(project.repoId);
+                  const byId = { ...options.byId };
+                  for (const row of report.rows) {
+                    if (row.status === "success" || row.status === "partial")
+                      delete byId[row.repoId];
+                  }
+                  patch({
+                    byId,
+                    force: false,
+                    andPush: false,
+                    message: Object.keys(byId).length
+                      ? options.message
+                      : undefined,
+                  });
                   setChecked([]);
+                  setMode(kind);
                 }}
               >
-                Confirm{" "}
-                {review.force
-                  ? "Force Push"
-                  : review.andPush
-                    ? "Commit and Push"
-                    : operationLabels[kind]}{" "}
-                · {valid}
+                Done
               </button>
+            ) : review ? (
+              <>
+                <button
+                  disabled={preparing}
+                  onClick={() => setReview(undefined)}
+                >
+                  Back
+                </button>
+                {!approved ? (
+                  <button
+                    className="batch-run primary"
+                    disabled={reading || !ids.length}
+                    onClick={() => void prepare()}
+                  >
+                    {reading
+                      ? "Preparing…"
+                      : "Review " + operationLabels[kind] + " again"}
+                  </button>
+                ) : (
+                  <button
+                    className="batch-confirm primary"
+                    disabled={!valid || reading || !visible}
+                    onClick={() => {
+                      void executeBatch(review, update);
+                      setReview(undefined);
+                      setChecked([]);
+                    }}
+                  >
+                    Confirm{" "}
+                    {review.force
+                      ? "Force Push"
+                      : review.andPush
+                        ? "Commit and Push"
+                        : operationLabels[kind]}{" "}
+                    · {valid}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                {kind === "push" && (
+                  <label>
+                    <input
+                      disabled={reading}
+                      type="checkbox"
+                      checked={!!options.force}
+                      onChange={(e) => patch({ force: e.target.checked })}
+                    />
+                    Force Push
+                  </label>
+                )}
+                {kind === "commit" && (
+                  <label>
+                    <input
+                      disabled={reading}
+                      type="checkbox"
+                      checked={!!options.andPush}
+                      onChange={(e) => patch({ andPush: e.target.checked })}
+                    />
+                    Commit and Push
+                  </label>
+                )}
+                <button
+                  className="batch-run primary"
+                  disabled={!ids.length || reading}
+                  onClick={() => void prepare()}
+                >
+                  {reading && !inspecting
+                    ? "Preparing…"
+                    : "Review " + operationLabels[kind] + " · " + ids.length}
+                </button>
+              </>
             )}
-          </>
-        ) : (
-          <>
-            {kind === "push" && (
-              <label>
-                <input
-                  disabled={reading}
-                  type="checkbox"
-                  checked={!!options.force}
-                  onChange={(e) => patch({ force: e.target.checked })}
-                />
-                Force Push
-              </label>
-            )}
-            {kind === "commit" && (
-              <label>
-                <input
-                  disabled={reading}
-                  type="checkbox"
-                  checked={!!options.andPush}
-                  onChange={(e) => patch({ andPush: e.target.checked })}
-                />
-                Commit and Push
-              </label>
-            )}
-            <button
-              className="batch-run primary"
-              disabled={!ids.length || reading}
-              onClick={() => void prepare()}
-            >
-              {reading && !inspecting
-                ? "Preparing…"
-                : "Review " + operationLabels[kind] + " · " + ids.length}
-            </button>
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      )}
     </section>
   );
 }

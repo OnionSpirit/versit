@@ -1,3 +1,5 @@
+import { CherryPick } from "../replay/CherryPick";
+import type { Snapshot } from "../../ipc/repository";
 import { useEffect, useState, type ReactNode } from "react";
 import { GitBranch, GitCommitHorizontal, Tag } from "lucide-react";
 import {
@@ -22,6 +24,8 @@ export type Revision = {
 };
 type Props = {
   revisions: Revision[];
+  root?: Snapshot;
+  refresh?: () => Promise<void>;
   projectId?: string;
   openHistory: (repoId: string, path: string) => void;
   onParent: (parent: string) => void;
@@ -79,6 +83,8 @@ function Membership({ repoId, commit }: Revision) {
 // place so a partial response never promotes a different commit to the footer.
 export function CommitChanges({
   revisions,
+  root,
+  refresh,
   projectId,
   openHistory,
   onParent,
@@ -188,6 +194,18 @@ export function CommitChanges({
         onHistory={(file) => openHistory(file.repoId, file.path)}
         showDiff={
           projectId && contexts.length === revisions.length ? show : undefined
+        }
+        companion={
+          root &&
+          commit &&
+          refresh && (
+            <CherryPick
+              key={key + root.generation}
+              root={root}
+              revisions={revisions}
+              refresh={refresh}
+            />
+          )
         }
         footer={
           commit ? (

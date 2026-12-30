@@ -1,0 +1,47 @@
+/* Move the content, leaving pointer targets, menu anchors and tab outlines
+   stationary. Only a selected main header tab overrides the resting offset. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, summary, .theme label, .theme-descriptions label) {
+    --press-depth: var(--space-2);
+    --press-offset: none;
+    --press-duration: 120ms;
+  }
+  :is(
+      button:enabled,
+      summary,
+      .theme label,
+      .theme-descriptions label
+    ):active:not(
+      [aria-disabled="true"],
+      [aria-busy="true"],
+      .sliding > .activate-tab
+    ) {
+    --press-offset: 0 var(--press-depth);
+    --press-duration: var(--press-down, 0s);
+
+    /* A text-only control moves as a unit. Keep its original top edge
+       clickable while the pointer is down. */
+    &:is(summary, button:not(:has(> *), .list-chevron))::before {
+      content: "";
+      position: absolute;
+      inset: calc(-1 * var(--press-depth)) 0 100%;
+    }
+  }
+
+  button
+    > :not(
+      .attached-join,
+      .header-actions-measure,
+      .footer-tab-shape,
+      .versit-tooltip,
+      .notice-countdown
+    ),
+  button.list-chevron::after,
+  .theme label > svg,
+  .theme-descriptions label > *,
+  summary,
+  button:not(:has(> *), .list-chevron) {
+    translate: var(--press-offset);
+    transition: translate var(--press-duration) ease-out;
+  }
+}

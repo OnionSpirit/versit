@@ -1,7 +1,7 @@
 /* Shared repository heading and branch source controls. */
 .log-repository.branch-repository {
   min-width: 0;
-  padding-block: 4px;
+  padding-block: var(--space-4);
   background: transparent;
 }
 .log-root-header {
@@ -11,13 +11,13 @@
   min-width: 0;
 }
 .log-root-header .log-root-toggle {
-  margin-inline: 3px 5px;
+  margin-inline: var(--space-3) var(--space-4);
 }
 .log-repository .root-heading {
   width: 100%;
   height: var(--menu-item-height);
   min-height: var(--menu-item-height);
-  padding: 6px 12px;
+  padding: var(--space-6) var(--space-12);
   min-width: 0;
   text-align: left;
   overflow: hidden;
@@ -39,13 +39,13 @@
 .log-repository .branch-source-pill {
   width: min(224px, calc(100% - 10px));
   height: 32px;
-  margin: 5px 5px 0;
+  margin: var(--space-4) var(--space-4) 0;
 }
 .log-repository .branch-source-results {
-  margin: 8px 5px;
+  margin: var(--space-8) var(--space-4);
 }
 .root-heading .scroll-track {
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 /* A single checkout owns the entire sidebar. The selected source supplies
@@ -56,11 +56,11 @@
 }
 .single-repository .log-repository.branch-repository {
   margin: 0;
-  padding: 6px;
+  padding: var(--space-6);
   border: 0;
 }
 .single-repository .log-branch-actions {
-  padding-right: 2px;
+  padding-right: var(--space-2);
 }
 .single-repository .root-heading[aria-pressed="true"]:not(:hover) {
   background: transparent;
@@ -69,15 +69,15 @@
 .single-repository .log-branch-search {
   display: block;
   width: calc(100% - 12px);
-  margin: 5px 6px 10px;
+  margin: var(--space-4) var(--space-6) var(--space-10);
 }
 .single-repository .log-repository .branch-source-pill {
   width: calc(100% - 12px);
-  margin: 0 6px;
+  margin: 0 var(--space-6);
 }
 .single-repository .log-repository .branch-source-results {
   padding: 0;
-  margin: 8px 0;
+  margin: var(--space-8) 0;
   background: transparent;
 }
 
@@ -95,9 +95,9 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
-  padding: 3px 12px 5px;
+  padding: var(--space-3) var(--space-12) var(--space-4);
 }
 .log-viewed-branch > strong {
   color: var(--viewed-branch-label);
@@ -110,4 +110,21 @@
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 48%, transparent);
   background: color-mix(in srgb, var(--accent) 12%, var(--base));
+}
+/* A collapsed repository is a two-line list entry. Keep both lines when
+   the common log contains enough repositories to fill a short window. */
+@media (max-height: 660px) {
+  .project-branches:has(> .log-repository:nth-of-type(5))
+    > .log-repository:has(.log-root-toggle[aria-expanded="false"]) {
+    margin-top: var(--space-4);
+    padding-block: 0;
+    & .root-heading {
+      height: 32px;
+      min-height: 32px;
+      padding-block: var(--space-4);
+    }
+    & .log-viewed-branch {
+      padding-block: 0 var(--space-2);
+    }
+  }
 }

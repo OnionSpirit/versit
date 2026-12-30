@@ -15,6 +15,8 @@ export type MergeState = {
   conflicts: string[];
   canContinue: boolean;
   canAbort: boolean;
+  canSkip?: boolean;
+  canAmend?: boolean;
   diagnostic: string | null;
 };
 export type MergePreview = {

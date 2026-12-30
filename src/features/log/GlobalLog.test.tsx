@@ -82,9 +82,10 @@ it("keeps identical commit and file IDs separate and drops stopped repositories"
     },
   );
   await waitFor(() =>
-    expect((screen.getByText("Show Diff") as HTMLButtonElement).disabled).toBe(
-      false,
-    ),
+    expect(
+      (screen.getByRole("button", { name: "Show Diff" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false),
   );
   const selectedRows = [
     ...document.querySelectorAll<HTMLButtonElement>(
@@ -92,6 +93,26 @@ it("keeps identical commit and file IDs separate and drops stopped repositories"
     ),
   ];
   expect(selectedRows).toHaveLength(2);
+  expect(selectedRows[1].hasAttribute("data-hint")).toBe(false);
+  expect(selectedRows[1].getAttribute("aria-description")).toContain(
+    "/tmp/main/lib",
+  );
+  expect(selectedRows[1].querySelectorAll(".scroll-viewport")).toHaveLength(3);
+  expect(selectedRows[1].querySelector(".log-repository-name")).toBeNull();
+  expect(document.querySelector(".log-repository-measure")).toBeNull();
+  expect(
+    document.querySelectorAll(".global-graph .log-column-name"),
+  ).toHaveLength(3);
+  expect(
+    document.querySelectorAll(
+      '.log-column-name[aria-label="Repository column"]',
+    ),
+  ).toHaveLength(0);
+  expect(
+    document.querySelectorAll(
+      ".global-graph .log-column-heading [role=separator]",
+    ),
+  ).toHaveLength(2);
   expect(selectedRows[0].dataset.selectedBefore).toBe("false");
   expect(selectedRows[0].dataset.selectedAfter).toBe("true");
   expect(selectedRows[1].dataset.selectedBefore).toBe("true");
@@ -304,6 +325,31 @@ it("shows a branch named null when the checkout has a detached HEAD", async () =
       ?.textContent,
   ).toBe("detached abc");
 });
+it("keeps colliding repository colors distinct and stable when isolating a repository", async () => {
+  const { view, project } = setup();
+  // Both IDs have the same default color. The menu and graph must agree.
+  const roots = [project.roots[0], { ...project.roots[1], repoId: "f" }];
+  view.rerender(
+    <GlobalLog project={{ ...project, roots }} openHistory={vi.fn()} />,
+  );
+  const graph = within(screen.getByLabelText("Commit Graph"));
+  await graph.findByText("change f", { selector: ".log-subject" });
+  const color = (name: string) =>
+    document
+      .querySelector(`.graph-commit-dot[data-repository="${name}"]`)
+      ?.getAttribute("fill");
+  const main = graph.getByRole("button", { name: "main" });
+  const lib = graph.getByRole("button", { name: "lib" });
+  const initial = color("main");
+  expect(initial).toBe(main.style.color);
+  expect(color("lib")).toBe(lib.style.color);
+  expect(initial).not.toBe(color("lib"));
+  fireEvent.click(main, { ctrlKey: true });
+  await graph.findByText("change root", { selector: ".log-subject" });
+  expect(color("lib")).toBeUndefined();
+  expect(color("main")).toBe(initial);
+});
+
 it("isolates a repository with Ctrl-click and restores all on the second Ctrl-click", async () => {
   const { log } = setup();
   const timeline = within(screen.getByLabelText("Commit Graph"));
@@ -320,6 +366,11 @@ it("isolates a repository with Ctrl-click and restores all on the second Ctrl-cl
   );
   expect(root.getAttribute("aria-pressed")).toBe("false");
   expect(nested.getAttribute("aria-pressed")).toBe("true");
+  expect(
+    [...document.querySelectorAll(".log-repo-items button")].map((row) =>
+      row.getAttribute("aria-label"),
+    ),
+  ).toEqual(["main", "lib"]);
   expect(log.mock.calls.map(([id]) => id)).toEqual(["nested"]);
   expect(screen.getByLabelText("Commit message").textContent).toBe(
     "change nested",
@@ -352,8 +403,8 @@ it("isolates a repository with Ctrl-click and restores all on the second Ctrl-cl
     timeline.queryByText("change root", { selector: ".log-subject" }),
   ).toBeNull();
 });
-it("shows Repos only on overflow and keeps all tracked repositories selectable from one menu", async () => {
-  let available = 200;
+function repositoryHeaderWidths(initial = 200) {
+  let available = initial;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
       const width = this.matches(".log-repo-space")
@@ -364,55 +415,183 @@ it("shows Repos only on overflow and keeps all tracked repositories selectable f
       return new DOMRect(0, 0, width, 32);
     },
   );
+  return (width: number) => {
+    available = width;
+    fireEvent.resize(window);
+  };
+}
+
+it("keeps inline repository order and replaces it with one Visibility menu on overflow", async () => {
+  const resize = repositoryHeaderWidths();
   setup();
   const graph = within(screen.getByLabelText("Commit Graph"));
   await graph.findByText("change nested", { selector: ".log-subject" });
-  const repos = () => graph.queryByRole("button", { name: "Repos" });
-  expect(repos()).toBeNull();
-  available = 199;
-  fireEvent.resize(window);
-  const trigger = repos()!;
-  fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  const menu = graph.getByRole("menu", { name: "Repositories" });
+  const inline = () =>
+    [...document.querySelectorAll(".log-repo-items button")].map((button) => [
+      button.getAttribute("aria-label"),
+      button.getAttribute("aria-pressed"),
+    ]);
+  expect(graph.queryByRole("button", { name: "Visibility" })).toBeNull();
+  expect(inline()).toEqual([
+    ["main", "true"],
+    ["lib", "true"],
+  ]);
+  fireEvent.click(graph.getByRole("button", { name: "main" }));
+  expect(inline()).toEqual([
+    ["main", "false"],
+    ["lib", "true"],
+  ]);
+  resize(199);
+  const visibility = graph.getByRole("button", { name: "Visibility" });
+  expect(document.querySelectorAll(".log-repo-trigger")).toHaveLength(1);
+  expect(visibility.querySelector(".lucide-eye")).toBeTruthy();
+  expect(graph.queryByRole("button", { name: "main" })).toBeNull();
+  expect(graph.queryByRole("button", { name: "lib" })).toBeNull();
+  fireEvent.keyDown(visibility, { key: "ArrowDown" });
+  const menu = graph.getByRole("menu", { name: "Repository visibility" });
   expect(menu.querySelector(":scope > .attached-join")).toBeTruthy();
-  const choices = within(menu).getAllByRole("menuitemcheckbox");
-  expect(choices.map((el) => el.getAttribute("aria-label"))).toEqual([
+  const rows = within(menu).getAllByRole("menuitemcheckbox");
+  expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
     "main",
     "lib",
   ]);
-  expect(document.activeElement).toBe(choices[0]);
-  fireEvent.keyDown(choices[0], { key: "End" });
-  expect(document.activeElement).toBe(choices[1]);
-  fireEvent.click(choices[1], { ctrlKey: true });
-  expect(choices[0].getAttribute("aria-checked")).toBe("false");
+  expect(rows.map((row) => row.getAttribute("aria-checked"))).toEqual([
+    "false",
+    "true",
+  ]);
+  expect(document.activeElement).toBe(rows[0]);
+  expect(rows[0].querySelector(".lucide-eye-off")).toBeTruthy();
   expect(
-    graph.getByRole("button", { name: "main" }).getAttribute("aria-pressed"),
-  ).toBe("false");
+    rows[1].querySelector(".lucide-eye:not(.lucide-eye-off)"),
+  ).toBeTruthy();
+  fireEvent.keyDown(rows[0], { key: "Escape" });
+  expect(document.activeElement).toBe(visibility);
+  expect(graph.queryByRole("menu")).toBeNull();
+  resize(200);
+  expect(graph.queryByRole("button", { name: "Visibility" })).toBeNull();
+  expect(inline()).toEqual([
+    ["main", "false"],
+    ["lib", "true"],
+  ]);
+});
+
+it("toggles eyes in place and retains every repository after the menu is reopened", async () => {
+  repositoryHeaderWidths(199);
+  setup();
+  const graph = within(screen.getByLabelText("Commit Graph"));
   await graph.findByText("change nested", { selector: ".log-subject" });
-  expect(graph.queryByText("change root")).toBeNull();
-  fireEvent.click(choices[1], { ctrlKey: true });
+  const visibility = graph.getByRole("button", { name: "Visibility" });
+  fireEvent.click(visibility);
+  const menu = graph.getByRole("menu", { name: "Repository visibility" });
+  const rows = within(menu).getAllByRole("menuitemcheckbox");
+  fireEvent.keyDown(rows[0], { key: "End" });
+  expect(document.activeElement).toBe(rows[1]);
+  fireEvent.click(rows[1]);
+  expect(within(menu).getAllByRole("menuitemcheckbox")).toEqual(rows);
+  expect(rows[1].getAttribute("aria-checked")).toBe("false");
+  expect(rows[1].querySelector(".lucide-eye-off")).toBeTruthy();
+  await waitFor(() =>
+    expect(
+      graph.queryByText("change nested", { selector: ".log-subject" }),
+    ).toBeNull(),
+  );
+  fireEvent.keyDown(rows[1], { key: "Home" });
+  expect(document.activeElement).toBe(rows[0]);
+  fireEvent.keyDown(rows[0], { key: "Escape" });
+  expect(document.activeElement).toBe(visibility);
+  fireEvent.click(visibility);
+  const reopened = graph.getByRole("menu", { name: "Repository visibility" });
+  const sameRows = within(reopened).getAllByRole("menuitemcheckbox");
+  expect(sameRows.map((row) => row.getAttribute("aria-label"))).toEqual([
+    "main",
+    "lib",
+  ]);
+  expect(sameRows.map((row) => row.getAttribute("aria-checked"))).toEqual([
+    "true",
+    "false",
+  ]);
+  fireEvent.click(sameRows[1]);
+  expect(sameRows[1].getAttribute("aria-checked")).toBe("true");
+  await graph.findByText("change nested", { selector: ".log-subject" });
+  fireEvent.keyDown(sameRows[1], { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(visibility);
+  expect(graph.queryByRole("menu")).toBeNull();
+});
+
+it("retains Ctrl isolation and restores focus to the matching inline repository after resize", async () => {
+  const resize = repositoryHeaderWidths(199);
+  setup();
+  const graph = within(screen.getByLabelText("Commit Graph"));
+  await graph.findByText("change nested", { selector: ".log-subject" });
+  const visibility = graph.getByRole("button", { name: "Visibility" });
+  fireEvent.click(visibility);
+  const menu = graph.getByRole("menu", { name: "Repository visibility" });
+  const rows = within(menu).getAllByRole("menuitemcheckbox");
+  fireEvent.click(rows[1], { ctrlKey: true });
+  await waitFor(() =>
+    expect(
+      graph.queryByText("change root", { selector: ".log-subject" }),
+    ).toBeNull(),
+  );
+  expect(rows.map((row) => row.getAttribute("aria-checked"))).toEqual([
+    "false",
+    "true",
+  ]);
+  expect(within(menu).getAllByRole("menuitemcheckbox")).toEqual(rows);
+  fireEvent.keyDown(rows[1], { key: "Enter", ctrlKey: true });
   await graph.findByText("change root", { selector: ".log-subject" });
+  expect(rows.map((row) => row.getAttribute("aria-checked"))).toEqual([
+    "true",
+    "true",
+  ]);
+  fireEvent.click(rows[1], { ctrlKey: true });
+  rows[0].focus();
+  resize(200);
+  expect(graph.queryByRole("menu")).toBeNull();
+  expect(graph.queryByRole("button", { name: "Visibility" })).toBeNull();
+  const inlineMain = graph.getByRole("button", { name: "main" });
+  expect(inlineMain.getAttribute("aria-pressed")).toBe("false");
+  expect(document.activeElement).toBe(inlineMain);
   expect(
-    choices.every((el) => el.getAttribute("aria-checked") === "true"),
+    [...document.querySelectorAll(".log-repo-items button")].map((row) =>
+      row.getAttribute("aria-label"),
+    ),
+  ).toEqual(["main", "lib"]);
+  fireEvent.click(inlineMain);
+  inlineMain.focus();
+  resize(199);
+  expect(document.activeElement).toBe(
+    graph.getByRole("button", { name: "Visibility" }),
+  );
+});
+
+it("keeps one complete visibility list when every repository is hidden", async () => {
+  repositoryHeaderWidths(199);
+  setup();
+  const graph = within(screen.getByLabelText("Commit Graph"));
+  await graph.findByText("change nested", { selector: ".log-subject" });
+  const visibility = graph.getByRole("button", { name: "Visibility" });
+  fireEvent.click(visibility);
+  let menu = graph.getByRole("menu", { name: "Repository visibility" });
+  const rows = within(menu).getAllByRole("menuitemcheckbox");
+  rows.forEach((row) => fireEvent.click(row));
+  expect(
+    rows.every((row) => row.getAttribute("aria-checked") === "false"),
   ).toBe(true);
-  fireEvent.click(choices[1]);
-  expect(choices[1].getAttribute("aria-checked")).toBe("false");
-  fireEvent.keyDown(choices[1], { key: "Escape" });
-  expect(document.activeElement).toBe(trigger);
-  expect(graph.queryByRole("menu")).toBeNull();
-  fireEvent.click(trigger);
-  expect(graph.getAllByRole("menuitemcheckbox")).toHaveLength(2);
-  fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
-  expect(document.activeElement).toBe(trigger);
-  expect(graph.queryByRole("menu")).toBeNull();
-  fireEvent.click(trigger);
-  available = 200;
-  fireEvent.resize(window);
-  expect(repos()).toBeNull();
-  expect(graph.queryByRole("menu")).toBeNull();
+  fireEvent.keyDown(rows[0], { key: "Escape" });
+  fireEvent.click(visibility);
+  menu = graph.getByRole("menu", { name: "Repository visibility" });
+  const reopened = within(menu).getAllByRole("menuitemcheckbox");
+  expect(reopened.map((row) => row.getAttribute("aria-label"))).toEqual([
+    "main",
+    "lib",
+  ]);
   expect(
-    graph.getByRole("button", { name: "lib" }).getAttribute("aria-pressed"),
-  ).toBe("false");
+    reopened.every((row) => row.getAttribute("aria-checked") === "false"),
+  ).toBe(true);
+  fireEvent.click(reopened[0]);
+  await graph.findByText("change root", { selector: ".log-subject" });
+  expect(reopened[0].getAttribute("aria-checked")).toBe("true");
 });
 it("keeps successful histories and branch lists if one repository fails", async () => {
   const { log, project, view } = setup();
@@ -508,9 +687,10 @@ it("keeps the readable selection when another revision cannot be loaded", async 
   );
   await screen.findByText(/Missing revision/);
   await screen.findByText("a.txt");
-  expect((screen.getByText("Show Diff") as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  expect(
+    (screen.getByRole("button", { name: "Show Diff" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
 });
 it("refocuses the tip on repeated selection of a branch", async () => {
   setup();

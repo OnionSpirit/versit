@@ -2,6 +2,7 @@ import { useId } from "react";
 import type { Dock } from "./tabDock";
 
 import { roundedDivider } from "../../shared/roundedDivider";
+import { readRadius } from "../../theme/metrics";
 
 export function FooterTabShape({
   dock,
@@ -15,13 +16,14 @@ export function FooterTabShape({
   last: boolean;
 }) {
   const gradient = useId();
-  const left = roundedDivider(0, 41.5, 10, index <= selected ? 1 : -1);
-  const right = roundedDivider(220, 41.5, 10, index < selected ? 1 : -1);
+  const radius = Math.min(readRadius("medium"), 41.5 / 2);
+  const left = roundedDivider(0, 41.5, radius, index <= selected ? 1 : -1);
+  const right = roundedDivider(220, 41.5, radius, index < selected ? 1 : -1);
   const l = dock.left === null ? null : dock.left + 0.5;
   const r = dock.right === null ? null : dock.right - 0.5;
   const side =
     l !== null
-      ? `M${l} 0 V31.5 A10 10 0 0 0 ${l + 10} 41.5`
+      ? `M${l} 0 V${41.5 - radius} A${radius} ${radius} 0 0 0 ${l + radius} 41.5`
       : index || index === selected
         ? `M${left.start} 0 ${left.down}`
         : "M0 0 V41.5";
@@ -29,7 +31,7 @@ export function FooterTabShape({
     r !== null
       ? index !== selected
         ? `H${r + 0.5} V0`
-        : `H${r - 10} A10 10 0 0 0 ${r} 31.5 V0`
+        : `H${r - radius} A${radius} ${radius} 0 0 0 ${r} ${41.5 - radius} V0`
       : `H${right.end} ${right.up}`;
   const outline = `${side} ${end}`;
   const divider = [

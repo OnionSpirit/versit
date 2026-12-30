@@ -12,8 +12,8 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  gap: 2px;
-  padding: 3px;
+  gap: var(--space-2);
+  padding: var(--space-3);
 }
 .tabs-bar-controls button {
   width: 30px;
@@ -26,9 +26,9 @@
   background: transparent;
   align-items: stretch;
   /* Let the active fill open the one-pixel frame above the strip. */
-  margin-top: -1px;
-  padding: 1px 20px 0 0;
-  scroll-padding-inline: 20px;
+  margin-top: calc(-1 * var(--space-1));
+  padding: var(--space-1) var(--space-20) 0 0;
+  scroll-padding-inline: var(--space-20);
   overflow-y: hidden;
   gap: 0;
   min-width: 0;
@@ -61,18 +61,18 @@
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) 24px;
   align-items: center;
-  padding: 0 14px;
-  gap: 2px;
+  padding: 0 var(--space-14);
+  gap: var(--space-2);
 }
 .tabs-bar .activate-tab {
   min-width: 0;
   grid-column: 1 / -1;
-  padding: 0 26px;
+  padding: 0 var(--space-24);
   position: static;
   grid-row: 1;
   justify-content: center;
   text-align: center;
-  gap: 6px;
+  gap: var(--space-6);
   overflow: visible;
 }
 .tabs-bar .activate-tab .scroll-viewport {
@@ -90,7 +90,7 @@
 }
 .tabs-menu .menu-row {
   user-select: none;
-  padding: 0 8px;
+  padding: 0 var(--space-8);
   text-align: left;
 }
 .tabs-menu .menu-text {
@@ -109,12 +109,12 @@
 .tabs-menu [role="separator"] {
   height: 1px;
   background: var(--surface);
-  margin: 0.5em 1em;
+  margin: var(--space-6) var(--space-14);
 }
 .tabs-menu-heading {
   color: var(--muted);
   font-size: var(--ui-small);
-  margin: 0.6em 8px;
+  margin: var(--space-8);
 }
 .tabs-menu .away {
   color: var(--accent-secondary);
@@ -148,7 +148,7 @@
 }
 
 .tabs-bar .project-tab[data-root] .activate-tab {
-  padding: 0 4px;
+  padding: 0 var(--space-4);
 }
 .tabs-bar .project-tab > :is(.detach, .close-tab) {
   position: relative;

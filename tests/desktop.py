@@ -26,11 +26,23 @@ def test_window(profile):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=root, env=git_env)
 
+    def graph_time(second):
+        # Interleave two real histories around the merge, independent of how
+        # quickly this machine creates the fixtures or orders repository IDs.
+        if viewport:
+            stamp = f"2026-01-15T12:00:{second:02d}+00:00"
+            git_env.update(GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
+
     git("init", "--quiet", "-b", "feature/cache")
     git("config", "user.name", "Test")
     git("config", "user.email", "test@example.invalid")
     git("config", "commit.gpgsign", "false")
     git("config", "core.hooksPath", str(Path(profile) / "no-hooks"))
+    if viewport:
+        # Both history views must overflow even on a tall display.
+        for i in range(36):
+            graph_time(i)
+            git("commit", "--allow-empty", "-qm", f"Update cache policy {i + 1}")
     (root / "src").mkdir()
     source = root / "src/cache.rs"
     def content(size):
@@ -50,14 +62,18 @@ impl Cache {{
     source.write_text(content(64))
     (root / "README.md").write_text("# Orbit")
     git("add", ".")
+    graph_time(37)
     git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
     git("switch", "-qc", "feature/expiry")
     source.write_text(content(80))
+    graph_time(39)
     git("commit", "-qam", "Add expiry support")
     git("switch", "-q", "feature/cache")
     (root / "LICENSE").write_text("Example")
     git("add", "LICENSE")
+    graph_time(40)
     git("commit", "-qm", "Include license")
+    graph_time(42)
     git("merge", "-q", "--no-ff", "-m", "Merge expiry changes", "feature/expiry")
     git("tag", "v0.1")
     nested = root / "vendor" / "parser"
@@ -70,7 +86,12 @@ impl Cache {{
         setup("init", "-q", "-b", "develop")
         (path / "nested.txt").write_text("nested base")
         setup("add", ".")
+        graph_time(28)
         setup("commit", "-qm", "Nested commit")
+        if viewport and path == nested:
+            for second, title in [(36, "Handle empty input"), (38, "Parse timestamps"), (41, "Update parser tests")]:
+                graph_time(second)
+                setup("commit", "--allow-empty", "-qm", title)
         (path / "nested.txt").write_text("nested edit")
     apps = Path(profile) / "applications"
     apps.mkdir()
@@ -149,15 +170,36 @@ impl Cache {{
 
     def header_positions():
         return run("""const header=document.querySelector('.live-header');
-            return [...header.querySelectorAll('.brand, .project-menu-trigger, .branch-picker, .common-action, .settings-trigger, .window-buttons button')]
+            return [...header.querySelectorAll('.brand, .project-menu-trigger, .branch-picker, .header-divider, .common-action, .settings-trigger, .window-buttons button')]
                 .map(el=>{
                     const rect=el.getBoundingClientRect();
                     const icon=el.querySelector(':scope > svg')?.getBoundingClientRect();
                     const text=el.querySelector(':scope > span:not([hidden],.attached-join,.header-actions-measure)')?.getBoundingClientRect();
-                    return [el.className,(rect.left+rect.right)/2,icon?.x??null,icon?.y??null,text?.x??null,text?.width??null];
+                    return [el.className,(rect.left+rect.right)/2,icon?.x??null,text?.x??null,text?.width??null];
                 })""")
 
+    def check_header_dividers():
+        gaps = run("""const header=document.querySelector('.live-header');
+            const start=document.querySelector('.window-workspace').getBoundingClientRect().top;
+            const brand=header.querySelector('.brand'), controls=header.querySelector('.window-buttons');
+            const pseudo=(host,side)=>{
+                const rect=host.getBoundingClientRect(), style=getComputedStyle(host,side);
+                const height=parseFloat(style.height);
+                const top=rect.top+(style.position==='absolute'?parseFloat(style.top):(rect.height-height)/2);
+                return [top,start-top-height];
+            };
+            const gaps=[pseudo(brand,'::after'),pseudo(controls,'::before')];
+            for(const line of header.querySelectorAll('.header-divider')){
+                const r=line.getBoundingClientRect();
+                gaps.push([r.top,start-r.bottom]);
+            }
+            return gaps""")
+        assert all(abs(gap - 11) < 0.5 for pair in gaps for gap in pair), gaps
+
     def check_header_spacing():
+        wait("""[...document.querySelectorAll('.live-header :is(.project-menu-trigger,.branch-picker,.common-action) > svg')]
+            .every(icon=>!icon.getAnimations().some(animation=>animation.transitionProperty==='translate'))""")
+        check_header_dividers()
         assert run("""const header=document.querySelector('.live-header');
             const repos=header.querySelector('.branch-picker');
             const buttons=[...header.querySelectorAll('.project-menu-trigger,.branch-picker,.common-action')];
@@ -171,25 +213,69 @@ impl Cache {{
                 gearBox.width===34 && gearBox.height===34 && Math.abs(center(gear.querySelector('svg'))-axis)<0.6 &&
                 Math.abs(controls.getBoundingClientRect().left-gearBox.right-gap)<0.6 &&
                 !gear.textContent && gear.dataset.hint==='Settings' && gear.getAttribute('aria-label')==='Settings' &&
-                buttons.length===6 && buttons.every(b=>{
+                buttons.length===7 && buttons.every(b=>{
                     const style=getComputedStyle(b);
                     const text=b.querySelector(':scope > span');
-                    const selected=b.matches('.common-action[aria-pressed=true]');
-                    const padding=selected?'24px':'14px';
+                    const selected=b.matches('[aria-pressed=true],[aria-expanded=true]');
+                    const padding='14px', contentAxis=axis+(selected?8:0);
                     if(style.columnGap!=='8px' || style.paddingLeft!==padding || style.paddingRight!==padding) return false;
                     const rect=b.getBoundingClientRect();
                     const svg=b.querySelector(':scope > svg');
-                    if(Math.abs(axis-center(b))>0.5 || Math.abs(axis-center(svg))>0.6 || rect.height!==(selected?52:34)) return false;
+                    if(Math.abs(contentAxis-center(svg))>0.6 || rect.height!==(selected?36:34)) return false;
                     if(selected) {
-                        const icon=svg.getBoundingClientRect(), start=document.querySelector('.tab-body').getBoundingClientRect().top;
-                        if(Math.abs(icon.top-rect.top-17)>0.6 || Math.abs(start-icon.bottom-17)>0.6) return false;
-                    }
-                    if(b.dataset.headerLabels==='compact') return rect.width===(selected?66:46);
+                        const start=document.querySelector('.tab-body').getBoundingClientRect().top;
+                        if(rect.top-header.getBoundingClientRect().top!==16 || rect.bottom!==start) return false;
+                    } else if(Math.abs(axis-center(b))>0.5) return false;
+                    if(b.dataset.headerLabels==='compact') return rect.width===46;
                     const icon=svg.getBoundingClientRect();
                     const label=text.getBoundingClientRect();
-                    return Math.abs(axis-center(text))<0.6 && icon.left-rect.left>=parseFloat(padding)-1 &&
+                    return Math.abs(contentAxis-center(text))<0.6 && icon.left-rect.left>=parseFloat(padding)-1 &&
                         label.left-icon.right>=7 && rect.right-label.right>=parseFloat(padding)-1;
                 })""")
+
+    def check_button_press(selector, depth, *, text_only=False):
+        hover_action(selector, top_edge=text_only)
+        def pointer(action):
+            request("POST", session + "/actions", {"actions": [
+                {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"},
+                 "actions": [{"type": action, "button": 0}]}]})
+
+        def positions():
+            return run(f"""const b=document.querySelector('{selector}');
+                return [b, ...b.querySelectorAll(':scope > svg, :scope > span:not([hidden],[aria-hidden])')]
+                    .map(el=>el.getBoundingClientRect().top)""")
+        before = positions()
+        travel = depth if run("return matchMedia('(prefers-reduced-motion: no-preference)').matches") else 0
+        pointer("pointerDown")
+        try:
+            wait(f"document.querySelector('{selector}').matches(':active')")
+            if travel == 8:
+                # Main header tabs ease down as well as up.
+                assert run(f"""const icon=document.querySelector('{selector} > svg');
+                    return parseFloat(getComputedStyle(icon).transitionDuration)>0""")
+                wait(f"document.querySelector('{selector} > svg').getBoundingClientRect().top==={before[1]+travel}")
+            pressed = positions()
+            if text_only:
+                assert pressed == [before[0]+travel], (selector,before,pressed)
+            else:
+                assert len(before)>1 and pressed == [before[0], *(y+travel for y in before[1:])], (selector,before,pressed)
+        finally:
+            pointer("pointerUp")
+
+    def check_header_press():
+        resting = header_positions()
+        for selector in (".header-log", ".header-changes"):
+            check_button_press(selector, 8)
+            wait(f"document.querySelector('{selector}').getAttribute('aria-pressed')==='true'")
+            check_header_spacing()
+            check_common_frame()
+            assert header_positions() == resting, (resting, header_positions())
+        check_button_press(".settings-trigger", 2)
+        wait("document.querySelector('.settings-tile[open]') && !document.querySelector('.settings-trigger svg').getAnimations().length")
+        check_header_spacing()
+        keys("\ue00c")
+        wait("!document.querySelector('.settings-tile')")
+        hover_action(".branch-picker")
 
     def check_dropdown(trigger, popup, edge, up=False):
         assert run(f"""const b=document.querySelector('{trigger}'), p=document.querySelector('{popup}');
@@ -216,6 +302,306 @@ impl Cache {{
                 getComputedStyle(name).fontWeight==='600' && getComputedStyle(name).textDecorationLine==='none' &&
                 !panel.querySelector('.branch-source-results button:not([aria-current]) .lucide-check')"""), selector
 
+    def check_log_columns(selector):
+        common = selector == ".global-timeline"
+        count = 3
+        scope = ".global-graph" if common else ".git-log"
+        handle = scope + " .log-column-heading .log-column-handle"
+        trigger = scope + " .log-view-trigger"
+        row = selector + " .log-row"
+        wait(f"document.querySelectorAll('{handle}').length==={count-1} && !!document.querySelector('{row}')")
+        run(f"document.querySelector('{trigger}').focus()")
+        keys("\ue007")
+        wait("document.activeElement.matches('.log-view-popup .menu-row')")
+        check_dropdown(trigger, ".log-view-popup", "right")
+        check_layout("view-common" if common else "view-local", [trigger, ".log-view-list"])
+        labels = ["Commit message", "Revision", "Author", "Date"]
+        def menu_rows():
+            return run("""return [...document.querySelectorAll('.log-view-popup .menu-row')].map(el=>
+                [el.textContent,el.getBoundingClientRect().top])""")
+        before = menu_rows()
+        assert [item[0] for item in before]==labels
+        assert not run(f"return !!document.querySelector('{row} code')")
+        keys("\ue015" * labels.index("Revision"))
+        wait("document.activeElement.textContent==='Revision' && document.activeElement.getAttribute('aria-checked')==='false'")
+        keys(" ")
+        wait(f"!!document.querySelector('{row} code') && document.querySelectorAll('{handle}').length==={count}")
+        assert menu_rows()==before and run("return document.activeElement.getAttribute('aria-checked')==='true'")
+        keys(" ")
+        wait(f"!document.querySelector('{row} code') && document.querySelectorAll('{handle}').length==={count-1}")
+        keys("\ue00c")
+        wait(f"!document.querySelector('.log-view-popup') && document.activeElement.matches('{trigger}')")
+        hover_action(trigger)
+        wait(f"""(()=>{{
+            const h=document.querySelector('{handle}'), head=h.parentElement, button=document.querySelector('{row}');
+            const rect=head.getBoundingClientRect(), rowBox=button.getBoundingClientRect();
+            const tracks=getComputedStyle(button).gridTemplateColumns.split(' ').map(parseFloat);
+            return !head.querySelector('button,.log-column-name svg') &&
+                Math.abs(rect.bottom-document.querySelector('{selector}').getBoundingClientRect().top)<1 &&
+                Math.abs(rect.left-rowBox.left-tracks[0])<1 &&
+                Math.abs(rect.right-rowBox.right)<1 &&
+                getComputedStyle(head).fontSize===getComputedStyle(button).fontSize &&
+                [...head.querySelectorAll('.log-column-handle')].every((handle,i)=>{{
+                    const bounds=handle.getBoundingClientRect();
+                    const edge=rowBox.left+tracks.slice(0,i+2).reduce((a,b)=>a+b);
+                    return Math.abs(bounds.left+bounds.width/2-edge)<1;
+                }});
+        }})()""")
+        names = scope + " .log-column-name"
+        grid = scope + " .log-columns"
+        assert run(f"""const dots=[...document.querySelectorAll('{row} > svg circle')];
+            const xs=[...new Set(dots.map(dot=>dot.getBoundingClientRect().left))].sort((a,b)=>a-b);
+            const step=dots[0].closest('.log-row').getBoundingClientRect().height/2;
+            return xs.length==={3 if common else 2} && xs.every((x,i)=>i===0 || Math.abs(x-xs[i-1]-step)<0.1) &&
+                dots.every(dot=>dot.getBoundingClientRect().width===8)"""), selector
+        def check_titles():
+            wait(f"!document.querySelector('{scope} .log-column-heading').getAnimations({{subtree:true}}).length")
+            measurements = run(f"""const labels=[...document.querySelectorAll('{names}')];
+                const fields=[...document.querySelector('{row}').querySelectorAll('.scroll-viewport')];
+                return labels.map((el,i)=>{{
+                    const rect=el.getBoundingClientRect(), title=el.querySelector('.log-column-title').getBoundingClientRect();
+                    const text=document.createRange(); text.selectNodeContents(el.querySelector('.log-column-title'));
+                    const x=text.getBoundingClientRect().left;
+                    return [el.textContent,el.dataset.columnName,title.width,rect.width,x-rect.left,x-fields[i].getBoundingClientRect().left];
+                }})""")
+            for text, name, natural, width, inset, shift in measurements:
+                assert text==name and natural<=width+0.5 and abs(inset-6)<1 and abs(shift)<1, (selector, measurements)
+        check_titles()
+        idle = run(f"""const head=document.querySelector('{scope} .log-heading-island');
+            return [getComputedStyle(head).backgroundColor, getComputedStyle(head).boxShadow,
+                [...head.querySelectorAll('.log-column-name')].every(el=>getComputedStyle(el,'::after').content==='none')]""")
+        assert idle[1:]==["none", True], idle
+        def check_hover(active, *, split=False):
+            assert run(f"""const labels=[...document.querySelectorAll('{names}')], label=labels.at({active});
+                const top=getComputedStyle(label,'::before'), guide=getComputedStyle(label,'::after');
+                const clear='rgba(0, 0, 0, 0)';
+                const head=label.closest('.log-heading-island'), list=document.querySelector('{selector}');
+                const surface=head.getBoundingClientRect(), records=list.getBoundingClientRect();
+                const gap=records.top-surface.bottom;
+                const bottom=label.getBoundingClientRect().top+parseFloat(guide.top)+parseFloat(guide.height);
+                const separated={json.dumps(split)};
+                const edge=label===labels.at(-1)
+                    ? top.borderRightWidth==='0px' && top.borderTopRightRadius==='0px' && top.maskImage.includes('to right')
+                    : top.borderRightWidth===top.borderTopWidth && top.borderRightColor===guide.borderRightColor &&
+                        top.maskImage.includes('to left') && top.maskImage.includes('33.333%') && top.maskImage.includes('93%');
+                return edge && gap===(separated ? 4 : 0) &&
+                    surface.left===records.left && surface.right===records.right &&
+                    (getComputedStyle(head).backgroundColor!=={json.dumps(idle[0])})===separated &&
+                    (top.maskImage.includes('66.667%') && guide.maskImage.includes('34px'))===separated &&
+                    labels.every(el=>getComputedStyle(el).backgroundColor===clear) &&
+                    labels.every(el=>el===label || (getComputedStyle(el,'::after').content==='none' && getComputedStyle(el,'::before').content==='none')) &&
+                    top.borderTopWidth==='2px' && top.borderLeftWidth==='0px' &&
+                    guide.borderRightWidth===top.borderRightWidth && guide.borderLeftWidth==='0px' &&
+                    Math.abs(bottom-document.querySelector('{selector}').getBoundingClientRect().bottom)<1 &&
+                    top.backgroundColor!==clear && guide.backgroundColor===top.backgroundColor &&
+                    guide.maskImage.startsWith(top.maskImage.split(', linear-gradient(')[0] + ',') &&
+                    guide.maskImage.includes('to top') && guide.maskComposite.includes('intersect') &&
+                    guide.pointerEvents==='none'"""), (selector,active)
+        def check_last_column():
+            check_titles()
+            run(f"const grid=document.querySelector('{grid}');grid.scrollLeft=grid.scrollWidth")
+            hover_action(names + ":last-child")
+            check_hover(-1)
+        hover_action(names)
+        check_hover(0)
+        hover_action(handle)
+        check_hover(0)
+        # With history above the viewport only the header shrinks. The blur,
+        # row geometry and the heading all stay anchored as the seam opens.
+        def list_bounds():
+            return run(f"""const list=document.querySelector('{selector}'), box=list.getBoundingClientRect();
+                return [box.top,box.bottom,list.clientHeight,document.querySelector('{names}').getBoundingClientRect().top]""")
+        joined = list_bounds()
+        run(f"document.querySelector('{selector}').scrollTop=204")
+        wait(f"!!document.querySelector('{selector}[data-scroll-above][data-scroll-below] [data-scroll-jump=top]:not([hidden])')")
+        assert list_bounds()==joined
+        check_five_rows(selector, ".log-row")
+        hover_action(names)
+        check_hover(0, split=True)
+        check_layout("split-common" if common else "split-local", [scope])
+        assert run(f"""const list=document.querySelector('{selector}'), header=document.querySelector('{names}').parentElement;
+            const style=getComputedStyle(header.parentElement), blur=getComputedStyle(list,'::before');
+            return style.backgroundColor===getComputedStyle(list).backgroundColor &&
+                style.borderRadius===getComputedStyle(list).borderRadius &&
+                parseInt(getComputedStyle(header).zIndex)>parseInt(blur.zIndex) && blur.backdropFilter.includes('blur')""")
+        run(f"document.querySelector('{selector} [data-scroll-jump=top]').focus({{preventScroll:true}})")
+        keys("\ue007")
+        wait(f"document.querySelector('{selector}').scrollTop===0 && !document.querySelector('{selector}[data-scroll-above]')")
+        assert list_bounds()==joined
+        hover_action(names)
+        check_hover(0)
+        run(f"document.querySelector('{names}:nth-of-type(2)').scrollIntoView({{block:'nearest',inline:'nearest'}})")
+        hover_action(names + ":nth-of-type(2)")
+        check_hover(1)
+        check_layout("guides-common" if common else "guides-local", [scope])
+        overflow = run(f"const grid=document.querySelector('{grid}');return grid.scrollWidth-grid.clientWidth")
+        if overflow>1:
+            run(f"document.querySelector('{grid}').scrollLeft={overflow}")
+            wait(f"document.querySelector('{grid}').scrollLeft>0")
+            assert run(f"""const label=[...document.querySelectorAll('{names}')].at(-1).getBoundingClientRect();
+                const row=document.querySelector('{row}').getBoundingClientRect(), box=document.querySelector('{grid}').getBoundingClientRect();
+                return label.right<=box.right && Math.abs(label.right-row.right)<1""")
+        check_last_column()
+        check_layout("last-common" if common else "last-local", [scope])
+        run(f"document.querySelector('{grid}').scrollLeft=0")
+        def widths():
+            return run(f"""const row=document.querySelector('{row}');
+                return getComputedStyle(row).gridTemplateColumns.split(' ').map(parseFloat)""")
+        wait(f"document.querySelector('{handle}').getAttribute('aria-valuenow')>0")
+        initial = widths()
+        assert len(initial)==count+1 and min(initial)>0, (selector,initial)
+        assert run(f"""const list=document.querySelector('{selector}');
+            return list.scrollWidth<=list.clientWidth+1 && !list.querySelector('.log-row[data-hint],.log-row [data-hint],.log-row[title]') &&
+                [...list.querySelectorAll('.log-row')].every(b=>b.getBoundingClientRect().height===34 &&
+                    b.querySelectorAll('.scroll-viewport').length==={count})""")
+        chosen = run(f"return document.querySelector('{row}[aria-pressed=true]')?.getAttribute('aria-description')")
+        point = run(f"""const h=document.querySelector('{handle}').getBoundingClientRect();
+            const list=document.querySelector('{selector}').getBoundingClientRect();
+            return {{x:Math.round(h.x+h.width/2),y:Math.round(list.y+list.height/2)}}""")
+        request("POST", session + "/actions", {"actions": [
+            {"id":"mouse","type":"pointer","parameters":{"pointerType":"mouse"},"actions":[
+                {"type":"pointerMove","origin":"viewport",**point}]}]})
+        wait(f"document.querySelector('{handle}').matches(':hover')")
+        check_hover(0)
+        check_layout("divider-common" if common else "divider-local", [scope])
+        request("POST", session + "/actions", {"actions": [
+            {"id":"mouse","type":"pointer","parameters":{"pointerType":"mouse"},"actions":[
+                {"type":"pointerDown","button":0},
+                {"type":"pointerMove","origin":"viewport","duration":160,"x":point["x"]-18,"y":point["y"]},
+                {"type":"pointerUp","button":0}]}]})
+        resized = widths()
+        if overflow>1:
+            assert resized==initial, (selector,initial,resized)
+        else:
+            assert resized[0]==initial[0] and resized[1]<initial[1] and resized[2]>initial[2] and resized[-1]==initial[-1], (selector,initial,resized)
+        check_titles()
+        assert run(f"return document.querySelector('{row}[aria-pressed=true]')?.getAttribute('aria-description')")==chosen
+        points = run(f"""const viewport=document.querySelector('{grid}').getBoundingClientRect();
+            return [...document.querySelectorAll('{names}')].map(node=>{{
+            const r=node.getBoundingClientRect();
+            return {{x:Math.round(Math.min(viewport.right-3,r.x+r.width/2)),y:Math.round(r.y+r.height/2)}};
+        }})""")
+        visible = [name for name in labels if name!="Revision"]
+        def order():
+            return run(f"return [...document.querySelectorAll('{names}')].map(node=>node.dataset.columnName)")
+        def cells():
+            return run(f"return [...document.querySelector('{row}').querySelectorAll('.scroll-main > .scroll-track')].map(node=>node.textContent)")
+        contents = cells()
+        assert order()==visible
+        request("POST", session + "/actions", {"actions": [
+            {"id":"mouse","type":"pointer","parameters":{"pointerType":"mouse"},"actions":[
+                {"type":"pointerMove","origin":"viewport",**points[0]},
+                {"type":"pointerDown","button":0},
+                *[{"type":"pointerMove","origin":"viewport","duration":120,**point} for point in points[1:]],
+                {"type":"pause","duration":350 if overflow>1 else 0},
+                {"type":"pointerUp","button":0}]}]})
+        wait(f"!document.querySelector('{scope} [data-column-dragging]')")
+        assert order()==visible[1:]+visible[:1], (selector,order())
+        assert cells()==contents[1:]+contents[:1], (selector,cells())
+        assert widths()==[resized[0],*resized[2:],resized[1]], (selector,resized,widths())
+        check_last_column()
+        run(f"document.querySelectorAll('{names}')[{count-1}].focus()")
+        request("POST", session + "/actions", {"actions": [
+            {"id":"commit-kbd","type":"key","actions":[
+                {"type":"keyDown","value":"\ue008"},
+                *[{"type":kind,"value":"\ue012"} for _ in range(count-1) for kind in ("keyDown","keyUp")],
+                {"type":"keyUp","value":"\ue008"}]}]})
+        assert order()==visible and cells()==contents and widths()==resized, (selector,order(),widths())
+        assert run(f"return document.activeElement===document.querySelector('{names}')")
+        run(f"document.querySelector('{handle}').focus()")
+        keys("\ue011")
+        wait(f"document.querySelector('{handle}').ariaValueNow===document.querySelector('{handle}').ariaValueMin")
+        check_titles()
+        run(f"document.querySelector('{grid}').scrollLeft=0")
+        clipped = row + ' > .scroll-viewport:nth-child(2)[data-overflow=true]'
+        wait(f"!!document.querySelector('{clipped}')")
+        hover_action(clipped)
+        if not run("return matchMedia('(prefers-reduced-motion: reduce)').matches"):
+            wait(f"document.querySelector('{clipped} .scroll-track').getAnimations().length>0")
+            def marquee_at(progress):
+                return run(f"""const clip=document.querySelector('{clipped}'), track=clip.querySelector('.scroll-track');
+                    for(const animation of clip.getAnimations({{subtree:true}})){{
+                        animation.pause();
+                        animation.currentTime=animation.effect.getTiming().duration*{progress};
+                    }}
+                    const css=getComputedStyle(clip), sides=[...clip.querySelectorAll('.scroll-edge')];
+                    const view=clip.getBoundingClientRect(), text=track.getBoundingClientRect();
+                    return [Number(css.getPropertyValue('--scroll-edge-left')),Number(css.getPropertyValue('--scroll-edge-right')),
+                        sides.length===2 && getComputedStyle(clip.querySelector('.scroll-main')).clipPath!=='none' &&
+                        sides.every(el=>el.inert && getComputedStyle(el).backdropFilter==='none' &&
+                            Math.abs(new DOMMatrix(getComputedStyle(el.firstElementChild).transform).a-.7)<.001),
+                        text.left<view.left && Math.abs(text.right-view.right)<2 && !document.querySelector('.versit-tooltip')]""")
+            assert marquee_at(0)[:3]==[0,1,True]
+            assert marquee_at(.5)[:3]==[1,1,True]
+            assert marquee_at(1)==[1,0,True,True]
+        run(f"document.querySelector('{handle}').dispatchEvent(new MouseEvent('dblclick',{{bubbles:true}}))")
+        assert widths()==initial, (selector,initial,widths())
+        run(f"document.querySelector('{handle}').blur()")
+        hover_action(trigger)
+        wait(f"[...document.querySelectorAll('{names}')].every(el=>getComputedStyle(el,'::after').content==='none')")
+        def toggle_date():
+            run(f"document.querySelector('{trigger}').focus()")
+            keys("\ue013")
+            wait("document.activeElement.matches('.log-view-popup .menu-row') && document.activeElement.textContent==='Date'")
+            keys(" \ue00c")
+            wait(f"!document.querySelector('.log-view-popup') && document.activeElement.matches('{trigger}')")
+        toggle_date()
+        assert order()==visible[:-1]
+        check_last_column()
+        toggle_date()
+        assert order()==visible
+        run(f"document.querySelector('{grid}').scrollLeft=0")
+        hover_action(trigger)
+        if common:
+            dot = ".global-timeline .graph-commit-dot[data-repository^=orbit-]"
+            wait(f"!!document.querySelector('{dot}')")
+            assert run("""const dots=document.querySelectorAll('.global-timeline .graph-commit-dot');
+                return new Set([...dots].map(dot=>getComputedStyle(dot).fill)).size===2""")
+            assert not run("return !!document.querySelector('.log-repository-name,.log-repository-measure')")
+            before = list_bounds(), widths()
+            hover_action(dot)
+            wait("!!document.querySelector('.graph-repository-reveal') && !document.querySelector('.graph-repository-reveal').getAnimations({subtree:true}).length")
+            assert run(f"""const dot=document.querySelector('{dot}'), tip=document.querySelector('.graph-repository-reveal');
+                const box=tip.getBoundingClientRect(), text=tip.querySelector('.hint-text');
+                const marker=tip.querySelector('.graph-repository-dot').getBoundingClientRect(), source=dot.getBoundingClientRect();
+                return text.textContent===dot.dataset.repository && text.scrollWidth<=text.clientWidth+1 &&
+                    text.scrollHeight<=text.clientHeight+1 && box.left>=0 && box.right<=innerWidth &&
+                    getComputedStyle(tip).borderRadius==='16px' && Math.abs(marker.left-source.left)<1""")
+            assert before==(list_bounds(), widths())
+            check_layout("repository-dot", [scope])
+            keys("\ue00c")
+            wait("!document.querySelector('.graph-repository-reveal')")
+            hover_action(trigger)
+            visibility_trigger = '.log-repo-trigger[aria-label=Visibility]'
+            wait("document.querySelectorAll('.log-repo-trigger').length===1")
+            assert run("""const buttons=[...document.querySelectorAll('.log-repo-trigger,.global-graph .log-filter-trigger,.global-graph .log-view-trigger')];
+                const rects=buttons.map(b=>b.getBoundingClientRect());
+                return !!document.querySelector('.log-repo-trigger > .lucide-eye') && rects.every((r,i)=>r.width>0 && (!i || (rects[i-1].right<=r.left && rects[i-1].bottom>r.top)))""")
+            for checked in (False, True):
+                run(f"document.querySelector('{visibility_trigger}').focus()")
+                keys("\ue007")
+                wait("document.activeElement?.matches('.log-repo-menu [role=menuitemcheckbox]')")
+                check_dropdown(visibility_trigger, ".log-repo-menu", "left")
+                assert run("""return [...document.querySelectorAll('.log-repo-list [role=menuitemcheckbox]')].map(el=>el.getAttribute('aria-label')).join()===[...document.querySelectorAll('.log-repo-items button')].map(el=>el.getAttribute('aria-label')).join()""")
+                keys("\ue010")
+                wait("document.activeElement?.getAttribute('aria-label')==='parser'")
+                position = run("return document.activeElement.getBoundingClientRect().top")
+                keys(" ")
+                wait(f"document.activeElement?.getAttribute('aria-checked')==='{str(checked).lower()}'")
+                assert run("return document.activeElement.getBoundingClientRect().top")==position
+                assert run("return !!document.activeElement.querySelector('.lucide-eye-off')")!=checked
+                check_layout("visibility-menu-restored" if checked else "visibility-menu-hidden", [".log-repo-list"])
+                keys("\ue00c")
+                wait(f"!document.querySelector('.log-repo-menu') && document.activeElement.matches('{visibility_trigger}')")
+
+    def check_transfer_islands():
+        assert run("""const tile=document.querySelector('.transfer-dialog[open]');
+            const layout=getComputedStyle(tile.querySelector('.transfer-layout'));
+            const islands=tile.querySelectorAll('.transfer-left,.transfer-target,.outgoing-tree');
+            return islands.length>=2 && layout.padding==='0px' && layout.backgroundColor==='rgba(0, 0, 0, 0)' &&
+                [...islands].every(el=>getComputedStyle(el).backgroundColor===getComputedStyle(document.querySelector('.tab-body')).backgroundColor &&
+                    getComputedStyle(el).backgroundColor!==getComputedStyle(tile).backgroundColor)""")
+
     def check_commit_range(selector):
         run(f"""const rows=document.querySelectorAll('{selector} .log-row');
             rows[0].click();
@@ -231,6 +617,32 @@ impl Cache {{
             }})""")
         run(f"document.querySelector('{selector} .log-row').click()")
         wait(f"document.querySelectorAll('{selector} .log-row[aria-pressed=true]').length===1")
+
+    def check_five_rows(selector, row):
+        sizes = run(f"""const list=document.querySelector('{selector}');
+            const style=getComputedStyle(list), item=list.querySelector('{row}');
+            const padding=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
+            const blur=parseFloat(style.getPropertyValue('--scroll-edge')) || 0;
+            const edges=Number(list.hasAttribute('data-scroll-above'))+Number(list.hasAttribute('data-scroll-below'));
+            return [list.clientHeight-padding, list.clientHeight-edges*blur, item.offsetHeight]""")
+        available, clear, height = sizes
+        assert height > 0 and min(available, clear) >= 5 * height - 1, (selector, sizes)
+
+    def check_island_limits(grid, limits, axis="columns"):
+        handles = f"{grid} > .island-resizers > .island-resizer.{axis}"
+        tracks = f"getComputedStyle(document.querySelector('{grid}')).gridTemplate{axis.title()}"
+        wait(f"document.querySelectorAll('{handles}').length === {len(limits) - 1}")
+        initial = run("return " + tracks)
+        for i in range(len(limits) - 1):
+            handle = f"document.querySelectorAll('{handles}')[{i}]"
+            run(f"{handle}.focus()")
+            for key, index in [("\ue011", i), ("\ue010", i+1)]:
+                keys(key)
+                wait(f"Math.abs(parseFloat({tracks}.split(' ')[{index}]) - {limits[index]}) < 1")
+                sizes = run(f"return {tracks}.split(' ').map(parseFloat)")
+                assert len(sizes) == len(limits) and all(size >= floor - 1 for size, floor in zip(sizes, limits)), (grid, sizes)
+            run(f"{handle}.dispatchEvent(new MouseEvent('dblclick', {{bubbles:true}}))")
+            wait(f"{tracks} === {json.dumps(initial)}")
 
     def check_window_corners():
         assert run("""const surface=document.querySelector('.window-workspace');
@@ -274,9 +686,10 @@ impl Cache {{
         select("Local branch", "refs/heads/feature/cache")
         run("document.querySelector('.branch-apply').click()")
 
-    def hover_action(selector):
+    # WebDriver pointer locations use CSS pixels, even on a HiDPI display.
+    def hover_action(selector, *, top_edge=False):
         point=run(f"""const b=document.querySelector('{selector}').getBoundingClientRect();
-            return {{x:Math.round((b.x+b.width/2)*devicePixelRatio),y:Math.round((b.y+b.height/2)*devicePixelRatio)}}""")
+            return {{x:Math.round(b.x+b.width/2),y:Math.round(b.y+{ '1' if top_edge else 'b.height/2' })}}""")
         request("POST", session + "/actions", {"actions": [
             {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                 {"type": "pointerMove", "origin": "viewport", **point}]}]})
@@ -331,7 +744,7 @@ impl Cache {{
         if not viewport and run("return innerWidth >= 1180"):
             # Short project and branch names leave room for the default header.
             time.sleep(.2)
-            assert run("return document.querySelectorAll('.common-action[data-header-labels=visible]').length===4"), run("""
+            assert run("return document.querySelectorAll('.common-action[data-header-labels=visible]').length===5"), run("""
                 return [...document.querySelector('.live-header').children].map(el=>[el.className,
                     el.offsetWidth,el.querySelector('.header-actions-measure')?.offsetWidth])""")
         if not viewport:
@@ -348,7 +761,7 @@ impl Cache {{
                     Path(os.environ["VERSIT_SCREENSHOTS"], f"{name}-{viewport}-{scale}x.png").write_bytes(base64.b64decode(request("GET", session + "/screenshot")))
                 unexpected = run("""return [...document.querySelectorAll('body *')].filter(el=>el.offsetWidth &&
                     [...el.childNodes].some(n=>n.nodeType===3 && n.textContent.trim()) &&
-                    !(el.closest('.brand') ? ['20px'] : el.closest('.show-diff,.versit-tooltip') ? ['16px'] : ['12px','14px']).includes(getComputedStyle(el).fontSize)
+                    !(el.closest('.brand') ? ['20px'] : el.closest('.tree-action-buttons:has(.cherry-pick)') ? ['14px','16px'] : el.closest('.show-diff,.versit-tooltip') ? ['16px'] : ['12px','14px']).includes(getComputedStyle(el).fontSize)
                 ).map(el=>[el.tagName,el.className,getComputedStyle(el).fontSize]).slice(0,5)""")
                 assert not unexpected, (name, unexpected)
                 for selector in selectors:
@@ -447,9 +860,9 @@ impl Cache {{
                         !document.querySelector('.versit-tooltip') && !!b.getAttribute('aria-label')"""),selector
             assert run("""const actions=[...document.querySelectorAll('.common-action')];
                 const controls=document.querySelector('.window-buttons');
-                return actions.map(el=>el.getAttribute('aria-label')).join()==='Changes,Git Log,Sync,Stash' &&
+                return actions.map(el=>el.getAttribute('aria-label')).join()==='Changes,Git Log,Sync,Stash,Patch' &&
                     !!document.querySelector('.branch-picker ~ .header-divider + .header-changes') &&
-                    !!document.querySelector('.header-stash + .settings-trigger + .window-buttons') &&
+                    !!document.querySelector('.header-patch + .settings-trigger + .window-buttons') &&
                     getComputedStyle(controls,'::before').width==='1px' && innerWidth-controls.getBoundingClientRect().right<24 &&
                     !document.querySelector('.common-action .lucide-chevron-down, .settings-trigger .lucide-chevron-down') &&
                     [...document.querySelectorAll('.commit-buttons button,button.repo-name,.real-commit textarea')].every(b=>getComputedStyle(b).borderRadius==='10px') &&
@@ -458,14 +871,15 @@ impl Cache {{
                         return !!b.querySelector('strong + .repository-branch-icon + .ref-badge') && badge.borderRadius==='16px' && badge.color===getComputedStyle(document.querySelector('.tab-branch')).color;
                     })""")
             check_header_spacing()
+            check_header_press()
             run("document.querySelector('.header-changes').focus()")
-            for selector in (".header-log", ".open-synchronization", ".header-stash", ".settings-trigger"):
+            for selector in (".header-log", ".open-synchronization", ".header-stash", ".header-patch", ".settings-trigger"):
                 keys("\ue004")
                 wait(f"document.activeElement.matches('{selector}')")
             wait("document.querySelector('.versit-tooltip.is-callout')?.textContent==='Settings'")
             keys("\ue004")
             wait("document.activeElement.matches('.window-buttons button:first-child') && !document.querySelector('.versit-tooltip')")
-            if width > 1200:
+            if width >= 1200:
                 check_layout("wide-header",[".live-header",".quit"])
                 labels = run("""return [...document.querySelectorAll('.common-action')].map(b=>{
                     const label=b.querySelector('.header-action-label');
@@ -476,11 +890,10 @@ impl Cache {{
                 assert all(not hint and w>0 and border=='0px' and text==name and right>text_right
                     for hint,w,border,text,name,right,text_right in labels), labels
                 assert run("""const buttons=[...document.querySelectorAll('.project-menu-trigger, .branch-picker, .common-action')];
-                    return buttons.length===6 && buttons.every(b=>{
-                        const rect=b.getBoundingClientRect();
-                        const label=b.querySelector(':scope > span'),style=getComputedStyle(label),r=label.getBoundingClientRect();
+                    return buttons.length===7 && buttons.every(b=>{
+                        const label=b.querySelector(':scope > span'),style=getComputedStyle(label);
                         return !!b.querySelector(':scope > .lucide-chevron-down')===b.matches('.project-menu-trigger,.branch-picker') && style.fontSize==='14px' &&
-                            style.fontWeight==='400' && style.lineHeight==='20px' && Math.abs(r.bottom+r.top-rect.top-rect.bottom)<=1;
+                            style.fontWeight==='400' && style.lineHeight==='20px';
                     })""")
                 hover_action(".header-changes")
                 time.sleep(.8)
@@ -499,6 +912,8 @@ impl Cache {{
                 check_layout("common-hover",[".versit-tooltip"])
                 keys("\ue00c")
             check_layout("changes", [".live-header", ".project-menu-trigger", ".branch-picker", ".quit", ".changes-panel", ".changes-rail"])
+            check_island_limits(".changes-panel > .live", [280, 300])
+            check_five_rows(".changes-panel .tree", ".file-row")
             assert run("return !document.querySelector('.tabs-menu-trigger')")
             # Constrain the actual strip to exercise overflow at either scale.
             run("document.querySelector('.tabs-bar').style.width='420px'")
@@ -534,6 +949,7 @@ impl Cache {{
                 keys("\ue007")
                 wait(f"document.querySelector('{popup} .menu-row') !== null")
                 check_dropdown(trigger, popup, "left")
+                check_header_spacing()
                 assert header_positions()==resting_header, (trigger, resting_header, header_positions())
                 assert run(f"""const b=document.querySelector('{trigger}'), tab=document.querySelector('.common-action[aria-pressed=true]');
                     const box=document.querySelector('{popup}').getBoundingClientRect(), r=b.getBoundingClientRect();
@@ -631,6 +1047,27 @@ impl Cache {{
             run("document.querySelector('.header-log').click()")
             badge = ".project-branches .log-viewed-branch .ref-badge"
             wait(f"document.querySelector('{badge} .scroll-viewport')?.dataset.overflow==='true'")
+            # A collapsed card includes the Displayed row and the gap to the next repository.
+            run("""const list=document.querySelector('.project-branches');
+                const card=list.querySelector('.log-repository:last-child');
+                const count=Math.ceil(list.clientHeight/card.offsetHeight)+8;
+                for(let i=0;i<count;i++){
+                    const copy=card.cloneNode(true);
+                    copy.dataset.edgeProbe='';
+                    list.appendChild(copy);
+                }
+                list.scrollTop=182""")
+            wait("!!document.querySelector('.project-branches[data-scroll-above][data-scroll-below]')")
+            assert run("""const list=document.querySelector('.project-branches'), rect=list.getBoundingClientRect();
+                const edge=parseFloat(getComputedStyle(list).getPropertyValue('--scroll-edge'));
+                return [...list.querySelectorAll('.log-repository')].filter(card=>{
+                    const r=card.getBoundingClientRect();
+                    return r.top>=rect.top+edge-1 && r.bottom<=rect.bottom-edge+1;
+                }).length>=5""")
+            run("""const list=document.querySelector('.project-branches');
+                list.scrollTop=0;
+                list.querySelectorAll('[data-edge-probe]').forEach(node=>node.remove())""")
+            wait("!document.querySelector('.project-branches[data-scroll-below]')")
             assert run("""const badges=document.querySelectorAll('.project-branches .log-viewed-branch .ref-badge');
                 window.displayedBadge=badges[0];
                 window.badgeStart=badges[0].getBoundingClientRect();
@@ -646,8 +1083,10 @@ impl Cache {{
                     return end>0 && !displayedBadge.getAnimations({subtree:true}).length""")
             if not reduced_motion:
                 wait("displayedBadge.querySelector('.scroll-track').getAnimations().length===1")
-                assert run("""const line=displayedBadge.querySelector('.scroll-track'), anim=line.getAnimations()[0];
-                    anim.pause(); anim.currentTime=anim.effect.getTiming().duration;
+                assert run("""const line=displayedBadge.querySelector('.scroll-track');
+                    for (const anim of displayedBadge.getAnimations({subtree:true})) {
+                        anim.pause(); anim.currentTime=anim.effect.getTiming().duration;
+                    }
                     const viewport=line.parentElement.getBoundingClientRect(), box=displayedBadge.getBoundingClientRect();
                     const text=document.createRange(); text.selectNodeContents(line);
                     const bounds=text.getBoundingClientRect();
@@ -658,6 +1097,8 @@ impl Cache {{
             hover_action(".project-branches .log-repository:last-child .log-viewed-branch .ref-badge")
             wait("!document.querySelector('.project-branches').getAnimations({subtree:true}).length")
             assert run("return getComputedStyle(displayedBadge.querySelector('.scroll-track')).transform==='none'")
+            check_log_columns(".global-timeline")
+            check_layout("common-columns", [".global-graph"])
             run("document.querySelector('.project-tab[data-kind=log] .activate-tab').click()")
             wait("document.querySelector('.log-row') !== null")
             check_frame()
@@ -685,7 +1126,7 @@ impl Cache {{
                     return getComputedStyle(probe).backgroundColor===expected;
                 });
                 probe.remove();
-                return valid && buttons.length===6""")
+                return valid && buttons.length===8 && buttons.map(b=>b.dataset.operationKind).join()===',push,update,commit,rebase,merge,fetch,pull' && document.querySelectorAll('.side-navigation button').length===2""")
             check_quiet_hover(".open-branch")
             assert run("""const button=document.querySelector('.open-branch');
                 const rail=button.closest('.repository-rail-group'), corners=getComputedStyle(rail);
@@ -715,11 +1156,14 @@ impl Cache {{
                 return !popup.closest('.repository-rail-group') &&
                     target.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2))""")
             check_layout("repository-branches", [".repository-branches-menu"])
-            point = run("const r=document.querySelector('.repository-branches-menu [aria-label^=\"Create branch from\"]:enabled').getBoundingClientRect();return {x:Math.round((r.left+r.width/2)*devicePixelRatio),y:Math.round((r.top+r.height/2)*devicePixelRatio)}")
+            point = run("const r=document.querySelector('.repository-branches-menu .branch-menu-item:enabled').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}")
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport", **point},
                     {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}]})
+            wait("!!document.querySelector('.branch-operations [data-action=create]:enabled')")
+            check_layout("branch-actions", [".branch-operations"])
+            run("document.querySelector('.branch-operations [data-action=create]').click()")
             wait("!!document.querySelector('.repository-branches-menu .create-branch-tile[open]')")
             run("document.querySelector('.create-branch-tile button[type=button]').click()")
             wait("!document.querySelector('.create-branch-tile')")
@@ -728,13 +1172,32 @@ impl Cache {{
             wait("document.querySelector('.log-branches .branch-filter') !== null")
             assert run("return !document.querySelector('.open-remotes')")
             wait("document.querySelector('.git-log .island-resizer.columns') !== null")
+            check_five_rows(".git-log .log-table", ".log-row")
+            check_log_columns(".git-log .log-table")
+            check_island_limits(".git-log", [210, 300] if width <= 1050 else [210, 300, 250])
+            if width <= 1050:
+                check_island_limits(".git-log", [248, 166], "rows")
+                assert run("""const handle=document.querySelector('.git-log .island-resizer.rows');
+                    const branches=document.querySelector('.git-log .log-branches');
+                    return handle.getBoundingClientRect().left >= branches.getBoundingClientRect().right""")
             run("window.beforeResize=document.querySelector('.log-branches').offsetWidth;document.querySelector('.git-log .island-resizer.columns').focus()")
             keys("\ue014")
             wait("document.querySelector('.log-branches').offsetWidth>window.beforeResize+10")
+            assert run("""const handle=document.querySelector('.git-log .island-resizer.columns');
+                const image=getComputedStyle(handle).backgroundImage;
+                return handle.matches(':focus-visible') && image.includes('linear-gradient') &&
+                    image.includes('20%') && image.includes('80%')""")
             run("document.querySelector('.git-log .island-resizer.columns').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
             wait("document.querySelector('.log-branches').offsetWidth===window.beforeResize")
             assert run("return getComputedStyle(document.querySelector('.git-log')).backgroundColor==='rgba(0, 0, 0, 0)'")
-            point = run("const r=document.querySelector('.git-log .island-resizer.columns').getBoundingClientRect();return {x:Math.round((r.left+r.width/2)*devicePixelRatio),y:Math.round((r.top+40)*devicePixelRatio)}")
+            hover_action(".git-log .island-resizer.columns")
+            check_layout("vertical-resizer", [".git-log .island-resizer.columns"])
+            point = run("""const handle=document.querySelector('.git-log .island-resizer.columns');
+                const r=handle.getBoundingClientRect(), x=r.left+r.width/2;
+                if(!getComputedStyle(handle).backgroundImage.includes('linear-gradient') ||
+                   ![r.top+2,r.bottom-2].every(y=>document.elementFromPoint(x,y)===handle)) return null;
+                return {x:Math.round(x),y:Math.round(r.top+2)}""")
+            assert point, "Faded ends must remain draggable"
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport", **point},
@@ -781,7 +1244,7 @@ impl Cache {{
                     window.draggedId = active.dataset.tabId;
                     return [active,nodes[{index}]].map(node=>{{
                         const b=node.querySelector('.activate-tab').getBoundingClientRect();
-                        return {{x:Math.round((b.x+b.width/2)*devicePixelRatio),y:Math.round((b.y+b.height/2)*devicePixelRatio)}};
+                        return {{x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)}};
                     }})""")
                 request("POST", session + "/actions", {"actions": [
                     {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
@@ -798,14 +1261,14 @@ impl Cache {{
                 check_frame()
             # Keep the second (inactive) tab over the bottom outline of the first.
             point=run("""const rect=document.querySelector('.project-tab:not(.active)').getBoundingClientRect();
-                return {x:Math.round((rect.left+rect.width/2)*devicePixelRatio),
-                    y:Math.round((rect.top+rect.height/2)*devicePixelRatio)}""")
+                return {x:Math.round(rect.left+rect.width/2),
+                    y:Math.round(rect.top+rect.height/2)}""")
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport", **point},
                     {"type": "pointerDown", "button": 0},
                     {"type": "pointerMove", "origin": "viewport", "duration": 200,
-                        "x": point["x"]-round(85*scale), "y": point["y"]}]}]})
+                        "x": point["x"]-85, "y": point["y"]}]}]})
             wait("!!document.querySelector('.project-tab.sliding:not(.active)')")
             check_layout("inactive-overlap", [".sliding .activate-tab"])
             assert run("""const active=document.querySelector('.project-tab.active').getBoundingClientRect();
@@ -886,11 +1349,13 @@ impl Cache {{
             wait("!!document.querySelector('.log-details .show-diff:enabled')")
             assert run("""const area=document.querySelector('.log-details');
                 const b=area.querySelector('.show-diff'), scroll=area.querySelector('.changes-tree-scroll');
-                return getComputedStyle(area.querySelector('.changes-tree-actions'),'::before').content==='none' &&
+                const actions=area.querySelector('.changes-tree-actions');
+                const a=actions.getBoundingClientRect(), t=scroll.getBoundingClientRect(), button=b.getBoundingClientRect();
+                return getComputedStyle(actions,'::before').content==='none' &&
                     !getComputedStyle(b).backgroundImage.includes('repeating-linear-gradient') &&
-                    Math.abs(b.getBoundingClientRect().left-area.getBoundingClientRect().left-12)<1 &&
-                    scroll.getBoundingClientRect().top-area.getBoundingClientRect().top<10 &&
-                    scroll.getBoundingClientRect().bottom<=area.querySelector('.commit-info').getBoundingClientRect().top &&
+                    Math.abs(button.left-a.left-parseFloat(getComputedStyle(actions).paddingLeft))<1 &&
+                    button.bottom<=area.getBoundingClientRect().bottom &&
+                    t.top-area.getBoundingClientRect().top<10 && (t.bottom<=a.top || t.right<=a.left) &&
                     !document.querySelector('.log-filter-popup, .log-center input[type=date]')""")
             # Use real rows to exercise the padded tree at both boundaries.
             run("""const tree=document.querySelector('.log-details .changes-tree-scroll');
@@ -906,6 +1371,13 @@ impl Cache {{
                 window.treeHeight=tree.scrollHeight;
                 tree.scrollTop=(tree.scrollHeight-tree.clientHeight)/2""")
             wait("!!document.querySelector('.log-details .changes-tree-scroll[data-scroll-below][data-scroll-above]')")
+            check_five_rows(".git-log .log-details .changes-tree-scroll", ".changes-file")
+            assert run("""const list=document.querySelector('.log-details .changes-tree-scroll');
+                const box=list.getBoundingClientRect(), edge=parseFloat(getComputedStyle(list).getPropertyValue('--scroll-edge'));
+                const rows=[...list.querySelectorAll('.changes-file')].map(e=>e.getBoundingClientRect());
+                const clear=rows.filter(r=>r.top>=box.top+edge-1 && r.bottom<=box.bottom-edge+1);
+                const jump=list.querySelector('[data-scroll-jump=top]').getBoundingClientRect();
+                return clear.length>=5 && (!list.hasAttribute('data-scroll-compact') || jump.right<=clear[0].left+1)""")
             assert run("""const tree=document.querySelector('.log-details .changes-tree-scroll');
                 const box=getComputedStyle(tree), top=getComputedStyle(tree,'::before'),bottom=getComputedStyle(tree,'::after');
                 return tree.scrollHeight===window.treeHeight &&
@@ -953,8 +1425,7 @@ impl Cache {{
                 return list.scrollHeight===window.probeHeight && list.scrollWidth===list.clientWidth &&
                     getComputedStyle(list,'::after').bottom==='-10px' && getComputedStyle(list,'::before').top==='-4px'""")
             run("document.querySelector('#edge-probe').remove()")
-            run("document.querySelector('.log-filter-trigger').focus()")
-            keys("\ue007")
+            check_button_press(".log-filter-trigger", 2)
             wait("document.activeElement?.getAttribute('aria-label')==='Search commits'")
             check_layout("filters",[".log-filter-popup"])
             check_dropdown(".log-filter-trigger", ".log-filter-popup", "right")
@@ -982,7 +1453,7 @@ impl Cache {{
                 return Math.abs(back.top+back.bottom-label.top-label.bottom)<2 &&
                     back.bottom<=rect('.log-calendar-apply').top && back.left>label.left &&
                     Math.abs(back.right-rect('.log-calendar-apply').right)<1""")
-            run("document.querySelector('[data-day=\"2024-02-28\"]').click()")
+            check_button_press('[data-day="2024-02-28"]', 2, text_only=True)
             wait("document.querySelector('.log-calendar-entry input')?.value==='28.02.2024' && !document.querySelector('.log-filter-count')")
             run("document.querySelector('.log-calendar-apply').focus()")
             keys("\ue007")
@@ -1006,7 +1477,7 @@ impl Cache {{
             keys("\ue00c")
             wait("!document.querySelector('.log-filter-popup') && document.activeElement.matches('.log-filter-trigger')")
             # WebKitGTK pointer actions take physical pixels, DOM bounds use CSS pixels.
-            location = run("const b=document.querySelector('.project-tab:not([data-root]) .detach').getBoundingClientRect(); return {x:Math.round((b.x+b.width/2)*devicePixelRatio),y:Math.round((b.y+b.height/2)*devicePixelRatio)}")
+            location = run("const b=document.querySelector('.project-tab:not([data-root]) .detach').getBoundingClientRect(); return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)}")
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport", **location}]}]})
@@ -1042,7 +1513,7 @@ impl Cache {{
             history = '.commit-files .changes-file button[aria-label^="History "]'
             wait(f"!!document.querySelector('{history}')")
             point = run(f"""const b=document.querySelector('{history}').getBoundingClientRect();
-                return {{x:Math.round((b.x+b.width/2)*devicePixelRatio),y:Math.round((b.y+b.height/2)*devicePixelRatio)}}""")
+                return {{x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)}}""")
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport", **point}]}]})
@@ -1052,7 +1523,7 @@ impl Cache {{
             assert run(f"""const button=document.querySelector('{history}'), hint=document.querySelector('.versit-tooltip');
                 return !button.dataset.extension && hint.classList.contains('is-callout') &&
                     getComputedStyle(hint).pointerEvents==='none' && getComputedStyle(hint,'::after').transform!=='none'""")
-            location = run("const b=document.querySelector('.open-pull').getBoundingClientRect(); return {x:Math.round((b.x+b.width/2)*devicePixelRatio),y:Math.round((b.y+b.height/2)*devicePixelRatio)}")
+            location = run("const b=document.querySelector('.open-pull').getBoundingClientRect(); return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)}")
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport", **location}]}]})
@@ -1074,7 +1545,7 @@ impl Cache {{
             check_layout("tooltip", [".versit-tooltip"])
             # Click the visible label beyond the original button bounds.
             point=run("""const rect=document.querySelector('.open-pull .hint-text').getBoundingClientRect();
-                return {x:Math.round((rect.x+rect.width/2)*devicePixelRatio),y:Math.round((rect.y+rect.height/2)*devicePixelRatio)}""")
+                return {x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2)}""")
             request("POST", session + "/actions", {"actions": [
                 {"id": "mouse", "type": "pointer", "parameters": {"pointerType": "mouse"}, "actions": [
                     {"type": "pointerMove", "origin": "viewport","duration":250,**point}]}]})
@@ -1082,6 +1553,8 @@ impl Cache {{
             request("POST",session+"/actions",{"actions":[{"id":"mouse","type":"pointer","parameters":{"pointerType":"mouse"},"actions":[
                 {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}]}]})
             wait("!!document.querySelector('.sync-pull-tile[open]')")
+            check_transfer_islands()
+            check_layout("pull-tile", [".sync-pull-tile", ".sync-pull-tile .transfer-layout"])
             keys("\ue00c")
             wait("!document.querySelector('dialog[open]')")
             # Park the mouse away from the action rails before keyboard tests.
@@ -1099,12 +1572,17 @@ impl Cache {{
                     ['.tabs-bar','.tab-strip','.repository-content','.repository-rail','.log-branches','.log-details'].every(
                        s => ['Top','Left','Right','Bottom'].every(edge => style(s)['border'+edge+'Width'] === '0px')) &&
                     style('.project-tab.active .footer-tab-outline').strokeWidth === '1px'""")
-            for action, workspace in [("merge", ".merge-dialog"), ("stash", ".stash-dialog")]:
+            for action, workspace in [("rebase", ".integration-workspace"), ("merge", ".integration-workspace"), ("stash", ".stash-dialog")]:
                 wait(f"document.querySelector('.open-{action}:enabled') !== null")
                 run(f"document.querySelector('.open-{action}').focus()")
                 keys("\ue007")
                 wait(f"document.querySelector('.repository-content > section{workspace}') !== null")
                 assert run("return !document.querySelector('dialog[open],.git-log')")
+                if action == "rebase":
+                    wait("document.querySelector('.integration-branch') !== null")
+                    assert run("return [...document.querySelectorAll('.integration-branches')].map(p=>p.querySelectorAll('.branch-source-pill button').length).join()==='3,4'")
+                    run("document.querySelector('.interactive-toggle').click()")
+                    wait("!!document.querySelector('.interactive-toggle[aria-pressed=true]')")
                 check_layout(action, [workspace, ".repository-content", ".side-navigation", ".side-operations"])
             wait("document.querySelector('.stash-message:enabled') !== null")
             run("document.querySelector('.stash-message').focus()")
@@ -1113,6 +1591,8 @@ impl Cache {{
             run("document.querySelector('.open-push').focus()")
             keys("\ue007")
             wait("document.querySelector('.sync-push-tile[open] .tile-close') !== null")
+            check_transfer_islands()
+            check_layout("push-tile", [".sync-push-tile", ".sync-push-tile .transfer-layout"])
             check_tooltip(".sync-push-tile .tile-close", ".overlay-heading button")
             assert run("return getComputedStyle(document.querySelector('.sync-push-tile')).borderTopWidth==='1px'")
             keys("\ue00c")
@@ -1124,6 +1604,7 @@ impl Cache {{
             keys("\ue007")
             wait("document.querySelector('.global-sync:not([hidden]) .sync-branch') !== null")
             wait("document.querySelector('.global-sync .sync-source:enabled') !== null")
+            check_island_limits(".batch-body.transfer-layout", [260, 300])
             check_header_spacing()
             check_common_frame()
             assert header_positions()==resting_header, (resting_header,header_positions())
@@ -1157,7 +1638,7 @@ impl Cache {{
             assert run("""const sync=document.querySelector('.global-sync');
                 const buttons=[...sync.querySelectorAll('.batch-actions button')];
                 const rail=sync.querySelector('.sync-heading').getBoundingClientRect();
-                return !sync.querySelector('.attached-tab,.attached-join') && buttons.length===5 &&
+                return !sync.querySelector('.attached-tab,.attached-join') && buttons.length===7 &&
                     rail.right<=sync.querySelector('.batch-body').getBoundingClientRect().left &&
                     buttons.every((button,i)=>{
                         const r=button.getBoundingClientRect();
@@ -1188,10 +1669,18 @@ impl Cache {{
             assert run("""const tile=document.querySelector('.local-commit-tile[open]');
                 const title=tile.querySelector('.operation-heading h2');
                 const name=title.querySelector('span');
-                return title.innerText.includes('Commit Changes') && !!title.querySelector('.lucide-git-commit-horizontal') &&
+                const panels=tile.querySelectorAll('.live > :is(aside,.real-diff,.empty)');
+                const context=tile.querySelector('.changes-context');
+                return !tile.querySelector('.changes-rail') && panels.length===2 &&
+                    getComputedStyle(context).backgroundColor===getComputedStyle(panels[0]).backgroundColor &&
+                    [...panels].every(el=>getComputedStyle(el).backgroundColor===getComputedStyle(document.querySelector('.tab-body')).backgroundColor &&
+                        getComputedStyle(el).backgroundColor!==getComputedStyle(tile).backgroundColor && getComputedStyle(el).borderTopWidth==='0px') &&
+                    Math.abs(panels[0].getBoundingClientRect().left-tile.querySelector('.changes-panel').getBoundingClientRect().left)<1 &&
+                    title.innerText.includes('Commit Changes') && !!title.querySelector('.lucide-git-commit-horizontal') &&
                     name.dataset.hint.endsWith(name.textContent) && name.textContent.startsWith('orbit-') &&
                     getComputedStyle(title).outlineStyle==='none' && title.scrollWidth<=title.clientWidth+1 &&
                     !!tile.querySelector('.commit-target .repository-branch-icon + .ref-badge')""")
+            wait("!document.querySelector('.local-commit-tile .live').innerText.includes('Loading changes…')")
             check_layout("commit", [".local-commit-tile", ".local-commit-tile .changes-panel", ".real-commit", ".local-commit-tile .commit-buttons"])
             keys("Session only")
             run("document.querySelector('.local-commit-tile button[aria-label=Minimize]').focus()")
@@ -1219,6 +1708,8 @@ impl Cache {{
             wait("document.querySelector('.local-commit-tile[open] textarea:enabled')?.value === ''")
             print("Viewport checks passed", viewport, flush=True)
             return
+        from patch_smoke import check_patches
+        check_patches(run, wait, keys, git, root)
         subprocess.check_call(["git", "branch", "nested-feature"], cwd=nested, env=git_env)
         location = run("const b=document.querySelector('.branch-picker').getBoundingClientRect(); return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2)}")
         request("POST", session + "/actions", {"actions": [
@@ -1234,7 +1725,9 @@ impl Cache {{
             Path(os.environ["VERSIT_SCREENSHOTS"], "branches.png").write_bytes(base64.b64decode(request("GET", session + "/screenshot")))
         # Branch creation must use the chosen ref without switching the working copy.
         before_head = subprocess.check_output(["git", "branch", "--show-current"], cwd=nested, env=git_env)
-        run("document.querySelector('[aria-label=\"Create branch from nested-feature\"]').click()")
+        run("document.querySelector('.branch-menu-item[aria-label=\"nested-feature\"]').click()")
+        wait("!!document.querySelector('.branch-operations [data-action=create]:enabled')")
+        run("document.querySelector('.branch-operations [data-action=create]').click()")
         wait("document.querySelector('.create-branch-tile[open] input') !== null")
         run("document.querySelector('.create-branch-tile input').focus()")
         keys("from-menu")
@@ -1242,10 +1735,12 @@ impl Cache {{
         wait("!document.querySelector('.create-branch-tile')")
         if not run("return !!document.querySelector('.side-submenu')"):
             run("document.querySelectorAll('.branch-menu-root')[1].click()")
-        wait("!document.querySelector('.create-branch-tile') && !!document.querySelector('[aria-label=\"Create branch from from-menu\"]')")
+        wait("!document.querySelector('.create-branch-tile') && !!document.querySelector('.branch-menu-item[aria-label=\"from-menu\"]')")
         assert subprocess.check_output(["git", "branch", "--show-current"], cwd=nested, env=git_env) == before_head
         assert subprocess.check_output(["git", "rev-parse", "from-menu"], cwd=nested, env=git_env) == subprocess.check_output(["git", "rev-parse", "nested-feature"], cwd=nested, env=git_env)
         run("Array.from(document.querySelectorAll('.branch-menu-item')).find(el=>el.innerText.includes('nested-feature')).click()")
+        wait("!!document.querySelector('.branch-operations [data-action=switch]:enabled')")
+        run("document.querySelector('.branch-operations [data-action=switch]').click()")
         wait("Array.from(document.querySelectorAll('.project-tab .tab-branch')).some(el=>el.textContent.includes('nested-feature'))")
         assert subprocess.check_output(["git", "branch", "--show-current"], cwd=nested, env=git_env).strip() == b"nested-feature"
         assert git("branch", "--show-current").strip() == b"feature/cache"
@@ -1283,6 +1778,8 @@ impl Cache {{
         run("document.querySelector('.side-submenu button[data-source=remote]').click()")
         wait("Array.from(document.querySelectorAll('.branch-menu-item')).some(el=>el.innerText.includes('origin/remote-topic'))")
         run("Array.from(document.querySelectorAll('.branch-menu-item')).find(el=>el.innerText.includes('origin/remote-topic')).click()")
+        wait("!!document.querySelector('.branch-operations [data-action=switch]:enabled')")
+        run("document.querySelector('.branch-operations [data-action=switch]').click()")
         wait("document.querySelector('.remote-checkout input')?.value==='remote-topic'")
         run("document.querySelector('.remote-checkout button[type=submit]').click()")
         wait("Array.from(document.querySelectorAll('.project-tab .tab-branch')).some(el=>el.textContent.includes('remote-topic'))")
@@ -1350,6 +1847,8 @@ impl Cache {{
             run("document.querySelector('.side-submenu button[data-source=local]').click()")
             wait(f"Array.from(document.querySelectorAll('.side-submenu .branch-menu-item:enabled')).some(el=>el.querySelector('.menu-text').textContent==='{target}')")
             run(f"Array.from(document.querySelectorAll('.side-submenu .branch-menu-item:enabled')).find(el=>el.querySelector('.menu-text').textContent==='{target}').click()")
+            wait("!!document.querySelector('.branch-operations [data-action=switch]:enabled')")
+            run("document.querySelector('.branch-operations [data-action=switch]').click()")
             wait(f"Array.from(document.querySelectorAll('.side-submenu .branch-menu-item')).some(el=>el.querySelector('.menu-text').textContent==='{target}' && el.querySelector('.lucide-check'))")
             assert subprocess.check_output(["git", "branch", "--show-current"], cwd=nested, env=git_env).strip().decode()==target
             assert run("return document.querySelectorAll('.project-tab').length===1 && !!document.querySelector('.known-repositories .start-tracking')")
@@ -1562,6 +2061,9 @@ impl Cache {{
         before_log = header_positions()
         run("document.querySelector('.header-log').click()")
         wait("document.querySelectorAll('.global-log .log-row').length === 5")
+        check_island_limits(".global-log", [210, 500])
+        check_island_limits(".global-graph", [260, 220])
+        check_five_rows(".global-timeline", ".log-row")
         check_common_frame()
         check_header_spacing()
         assert header_positions()==before_log, (before_log,header_positions())
@@ -1632,7 +2134,7 @@ impl Cache {{
             window.clickRoot('parser',true)""")
         wait("document.querySelectorAll('.global-timeline .log-row').length===1 && document.querySelector('.global-timeline').innerText.includes('Nested commit')")
         assert run("""const other=document.querySelector('.global-log-roots [aria-pressed=false]');
-            return other.textContent==='orbit' && parseFloat(getComputedStyle(other).opacity)<1""")
+            return other.textContent==='orbit' && parseFloat(getComputedStyle(other).opacity)<1 && getComputedStyle(other).textDecorationLine==='line-through' && [...document.querySelectorAll('.log-repo-items button')].map(b=>b.textContent).join()==='orbit,parser'""")
         if os.environ.get("VERSIT_SCREENSHOTS"):
             Path(os.environ["VERSIT_SCREENSHOTS"], "log-solo.png").write_bytes(base64.b64decode(request("GET", session + "/screenshot")))
         run("window.clickRoot('orbit',true)")
@@ -1650,7 +2152,7 @@ impl Cache {{
         run("document.querySelector('.log-repo-trigger').focus()")
         keys("\ue007")
         wait("document.activeElement?.matches('.log-repo-menu [role=menuitemcheckbox]')")
-        check_dropdown(".log-repo-trigger", ".log-repo-menu", "right")
+        check_dropdown(".log-repo-trigger", ".log-repo-menu", "left")
         assert run("""return [...document.querySelectorAll('.log-repo-list [aria-checked=true]')].map(el=>el.getAttribute('aria-label')).join()==='orbit,parser'""")
         keys("\ue010\ue007")
         wait("document.querySelectorAll('.global-timeline .log-row').length===4")
@@ -1660,6 +2162,14 @@ impl Cache {{
         wait("!document.querySelector('.log-repo-menu') && document.activeElement.matches('.log-repo-trigger')")
         run("document.querySelectorAll('.log-repo-items button').forEach(el=>el.style.minWidth='')")
         wait("!document.querySelector('.log-repo-trigger')")
+        # A pane resize can also switch modes while a repository has focus.
+        run("""document.querySelector('.log-repo-items [aria-label=parser]').focus();
+            document.querySelector('.log-repo-space').style.maxWidth='100px'""")
+        wait("document.activeElement?.matches('.log-repo-trigger[aria-label=Visibility]')")
+        keys("\ue007\ue010")
+        wait("document.activeElement?.matches('.log-repo-menu [aria-label=parser]')")
+        run("document.querySelector('.log-repo-space').style.maxWidth=''")
+        wait("!document.querySelector('.log-repo-trigger') && document.activeElement?.matches('.log-repo-items [aria-label=parser]')")
         assert run("""const bar=document.querySelector('.global-graph > header');
             const left=bar.querySelector('.global-log-roots').getBoundingClientRect(),right=bar.querySelector('.log-filter-trigger').getBoundingClientRect();
             const groups=[...document.querySelectorAll('.project-branches .branch-repository')];
@@ -1685,11 +2195,14 @@ impl Cache {{
                 getComputedStyle(pill).height];
         };window.commonRepositoryHeadingStyle=window.repositoryHeadingStyle(document.querySelector('.project-branches .log-repository'));""")
         check_commit_range(".global-timeline")
-        run("document.querySelector('.global-log .log-row').click();document.querySelector('.global-log .log-row:last-child').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))")
+        # Commit timestamps may straddle a second, changing the order of the two repositories.
+        run("""const rows=[...document.querySelectorAll('.global-timeline .log-row')];
+            rows.find(row=>row.textContent.includes('Merge expiry changes')).click();
+            rows.find(row=>row.textContent.includes('Nested commit')).dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))""")
         wait("document.querySelector('.global-details .show-diff:enabled') !== null")
         assert run("""const button=document.querySelector('.global-details .show-diff');
             const b=button.getBoundingClientRect(), tree=button.closest('.changes-tree').getBoundingClientRect(), style=getComputedStyle(button);
-            return style.borderTopLeftRadius==='10px' && style.fontSize==='16px' && style.borderTopWidth==='1px' && style.backgroundColor!=='rgba(0, 0, 0, 0)' &&
+            return style.borderTopLeftRadius==='10px' && ['14px','16px'].includes(style.fontSize) && style.borderTopWidth==='1px' && style.backgroundColor!=='rgba(0, 0, 0, 0)' &&
                 Math.abs(b.left-tree.left-12)<1""")
         if os.environ.get("VERSIT_SCREENSHOTS"):
             Path(os.environ["VERSIT_SCREENSHOTS"], "global-log.png").write_bytes(base64.b64decode(request("GET", session + "/screenshot")))
@@ -1706,6 +2219,8 @@ impl Cache {{
             assert run("""return [...document.querySelectorAll('.diff-graph button,.changes-commit-tabs button')]
                 .every(b=>getComputedStyle(b).borderRadius==='10px')""")
             wait("document.querySelectorAll('.changes-repository').length===2")
+            check_island_limits(".diff-window-content.with-tree", [180, 300])
+            check_five_rows(".diff-graph", "button[aria-pressed]")
             run("Array.from(document.querySelectorAll('.diff-graph button')).find(el=>el.innerText.includes('Nested commit')).click()")
             wait("document.querySelector('.diff-window header strong')?.innerText==='nested.txt'")
             wait("document.querySelector('.diff-window .source .added') !== null")
@@ -2233,6 +2748,9 @@ impl Cache {{
         run("document.querySelector('.stash-entry').click()")
         wait("document.querySelector('.stash-apply:enabled') !== null")
         wait("document.querySelectorAll('.stash-content .changes-file').length>=2")
+        check_island_limits(".stash-content", [180, 240])
+        check_five_rows(".stash-content aside", ".stash-entry")
+        check_five_rows(".stash-content .changes-tree-scroll", ".changes-file")
         original = request("GET", session + "/window")
         run("document.querySelector('.stash-content .show-diff').click()")
         for _ in range(50):
@@ -2364,6 +2882,7 @@ impl Cache {{
         for label in ("Light", "Dark"):
             set_theme(label)
             wait(f"document.documentElement.dataset.theme === '{label.lower()}'")
+            check_header_dividers()
             check_window_corners()
             for i in (3,2,1):
                 hover_action(f".navigation-actions button:nth-child({i})")
@@ -2433,12 +2952,36 @@ impl Cache {{
             run(f"document.querySelector('.open-{tool}').click()")
 
         restart_project(other, "merge")
-        wait("document.querySelector('.merge-source option[value=\"refs/heads/incoming\"]') !== null")
-        run("const el=document.querySelector('.merge-source');el.value='refs/heads/incoming';el.dispatchEvent(new Event('change',{bubbles:true}))")
+        wait("document.querySelector('.integration-branches[aria-label=\"Merge from\"] [data-ref=\"refs/heads/incoming\"]') !== null")
+        run("document.querySelector('.integration-branches[aria-label=\"Merge from\"] [data-ref=\"refs/heads/incoming\"]').click()")
         wait("document.querySelector('.merge-preview:enabled') !== null")
         run("document.querySelector('.merge-preview').click()")
         wait("document.querySelector('.merge-start:enabled') !== null")
         assert incoming.decode() in run("return document.querySelector('.merge-preview-details').innerText")
+        merge_main = request("GET", session + "/window")
+        def enter_resolver(main):
+            for _ in range(100):
+                handles = request("GET", session + "/window/handles")
+                if any(handle != main for handle in handles):
+                    break
+                time.sleep(.05)
+            assert len(handles) == 2, handles
+            child = next(handle for handle in handles if handle != main)
+            request("POST", session + "/window", {"handle": child})
+            wait("!!document.querySelector('.conflict-sidebar')")
+            return child
+
+        def close_resolver(main):
+            wait("!!document.querySelector('button[aria-label=\"Close resolver\"]:enabled')")
+            child = request("GET", session + "/window")
+            run("document.querySelector('button[aria-label=\"Close resolver\"]').click()")
+            for _ in range(100):
+                if child not in request("GET", session + "/window/handles"):
+                    break
+                time.sleep(.05)
+            assert child not in request("GET", session + "/window/handles")
+            request("POST", session + "/window", {"handle": main})
+
         run("document.querySelector('.merge-start').click()")
         wait("document.querySelector('.merge-resolve:enabled') !== null")
         assert other_git("rev-parse", "MERGE_HEAD").strip() == incoming
@@ -2450,31 +2993,49 @@ impl Cache {{
         run("document.querySelector('.merge-dialog [role=alertdialog] button').click()")
         wait("!document.querySelector('.merge-confirm')")
         run("document.querySelector('.merge-resolve').click()")
+        enter_resolver(merge_main)
         wait("document.querySelector('.accept-theirs:enabled') && document.querySelector('.editor-buffer .cm-content')")
+        assert run("""const result=document.querySelector('.conflict-result'), left=document.querySelector('.conflict-source-ours'), right=document.querySelector('.conflict-source-theirs');
+            return result && left && right && left.getBoundingClientRect().right<=result.getBoundingClientRect().left &&
+                result.getBoundingClientRect().right<=right.getBoundingClientRect().left &&
+                left.querySelector('.cm-content').getAttribute('contenteditable')==='false' &&
+                right.querySelector('.cm-content').getAttribute('contenteditable')==='false' &&
+                result.querySelector('.cm-content').getAttribute('contenteditable')==='true'""")
         run("document.querySelector('.accept-theirs').focus()")
         keys("\ue007")
         wait("document.querySelector('.editor-save:enabled') !== null")
         assert run("return document.querySelector('.stage-conflict').disabled")
+        # Closing a dirty resolver preserves its buffer until Save or Discard.
+        run("document.querySelector('button[aria-label=\"Close resolver\"]').click()")
+        wait("!!document.querySelector('.editor-discard[open]')")
+        assert run("return document.activeElement.matches('.discard-edits') && document.querySelector('.editor-discard').innerText.includes('Save')")
+        keys("\ue00c")
+        wait("!document.querySelector('.editor-discard') && !!document.querySelector('.editor-buffer')")
         run("document.querySelector('.editor-save').click()")
         wait("document.querySelector('.stage-conflict:enabled') !== null")
         assert result_file.read_bytes() == b"incoming line\n"
         assert other_git("ls-files", "-u")
-        run("document.querySelector('.editor-heading button').click()")
-        wait("!document.querySelector('.file-editor')")
+        if os.environ.get("VERSIT_SCREENSHOTS"):
+            Path(os.environ["VERSIT_SCREENSHOTS"], "conflict-resolver.png").write_bytes(base64.b64decode(request("GET", session + "/screenshot")))
+        close_resolver(merge_main)
         restart_project(other, "merge")
+        merge_main = request("GET", session + "/window")
         wait("document.querySelector('.merge-resolve:enabled') !== null")
         run("document.querySelector('.merge-resolve').click()")
+        enter_resolver(merge_main)
         wait("document.querySelector('.stage-conflict:enabled') !== null")
         assert "incoming line" in run("return document.querySelector('.editor-buffer .cm-content').innerText")
         run("document.querySelector('.stage-conflict').click()")
-        wait("document.querySelector('.merge-continue:enabled') !== null && !document.querySelector('.file-editor')")
+        wait("!document.querySelector('.editor-buffer') && !!document.querySelector('.conflict-operation-actions')")
+        close_resolver(merge_main)
+        wait("document.querySelector('.merge-continue:enabled') !== null")
         assert not other_git("ls-files", "-u")
         assert other_git("show", ":nested.txt") == b"incoming line\n"
         assert other_git("rev-parse","HEAD").strip() == original
         run("document.querySelector('.merge-continue').click()")
         wait("document.querySelector('.merge-confirm:enabled') !== null")
         run("document.querySelector('.merge-confirm').click()")
-        wait("document.querySelector('.merge-source:enabled') !== null")
+        wait("document.querySelector('.integration-branches[aria-label=\"Merge from\"] [data-ref=\"refs/heads/incoming\"]') !== null")
         assert other_git("show","-s","--format=%P","HEAD").split() == [original,incoming]
         assert not other_git("status","--porcelain")
         assert not (other/".git/MERGE_HEAD").exists()
@@ -2487,10 +3048,14 @@ impl Cache {{
         other_git("commit","-qam","change after stash")
         applied = subprocess.run(["git","stash","apply"], cwd=other, env=git_env, capture_output=True)
         assert applied.returncode != 0 and other_git("ls-files","-u")
-        run("document.querySelector('.merge-refresh').click()")
+        run("document.querySelector('.integration-toolbar [aria-label=\"Refresh branches\"]').click()")
         wait("document.querySelector('.open-merge')?.dataset.operation==='unmerged' && !!document.querySelector('.merge-resolve')")
         assert not run("return !!document.querySelector('.merge-continue,.merge-abort')")
         assert other_git("rev-parse","refs/stash") == stash_hash
+        enter_resolver(merge_main)
+        wait("!!document.querySelector('.accept-theirs')")
+        assert not run("return [...document.querySelectorAll('.conflict-operation-actions button')].some(button=>/Continue|Abort|Skip/.test(button.textContent))")
+        close_resolver(merge_main)
 
         print("Testing Sync with two worktrees and a local bare remote", flush=True)
         bare = Path(profile) / "shared remote.git"
@@ -2498,6 +3063,15 @@ impl Cache {{
 
         def local(repo, *args):
             return subprocess.check_output(["git", *args], cwd=repo, env=git_env)
+
+        from replay_smoke import check_replay, check_rebase_conflict
+        check_replay(run, wait, keys, control_key, local, profile, restart_project,
+                     lambda: request("GET", session + "/screenshot"))
+
+        check_rebase_conflict(run, wait, local, profile, restart_project,
+                              lambda: request("GET", session + "/window"),
+                              enter_resolver, close_resolver,
+                              lambda: request("GET", session + "/screenshot"))
 
         local(profile, "init", "-q", "--bare", "-b", "main", str(bare))
         local(profile, "init", "-q", "-b", "main", str(first))
@@ -2616,6 +3190,9 @@ impl Cache {{
         assert local(first, "rev-parse", "@{upstream}") == peer
         open_sync("pull")
         wait("document.querySelector('.sync-pull-tile[open] .outgoing-tree .changes-file') !== null")
+        check_island_limits(".sync-pull-tile[open] .transfer-layout", [300, 240])
+        check_five_rows(".sync-pull-tile[open] .outgoing-list", ".outgoing-row")
+        check_five_rows(".sync-pull-tile[open] .changes-tree-scroll", ".changes-file")
         assert run("""const d=document.querySelector('.sync-pull-tile[open]');
             return getComputedStyle(d.querySelector('h2')).outlineStyle==='none' &&
                 d.innerText.includes('peer update') && d.innerText.includes('1 ahead') && d.innerText.includes('1 behind') &&
@@ -2631,6 +3208,7 @@ impl Cache {{
         pull("ffOnly")
         wait("document.querySelector('.sync-dialog[open] .tile-close:enabled') && document.querySelector('.sync-dialog [role=alert]')")
         assert local(first, "rev-parse", "HEAD") == ours
+        sync_main = request("GET", session + "/window")
         pull("merge")
         wait("document.querySelector('.sync-dialog[open] .tile-close:enabled') && document.querySelector('.open-merge')?.dataset.operation==='merge'")
         run("document.querySelector('.sync-dialog[open] .tile-close').click()")
@@ -2638,13 +3216,16 @@ impl Cache {{
         run("document.querySelector('.open-merge').click()")
         wait("document.querySelector('.merge-resolve:enabled') !== null")
         run("document.querySelector('.merge-resolve').click()")
+        enter_resolver(sync_main)
         wait("document.querySelector('.accept-theirs:enabled') && document.querySelector('.editor-buffer .cm-content')")
         run("document.querySelector('.accept-theirs').click()")
         wait("document.querySelector('.editor-save:enabled') !== null")
         run("document.querySelector('.editor-save').click()")
         wait("document.querySelector('.stage-conflict:enabled') !== null")
         run("document.querySelector('.stage-conflict').click()")
-        wait("document.querySelector('.merge-continue:enabled') && !document.querySelector('.file-editor')")
+        wait("!document.querySelector('.editor-buffer') && !!document.querySelector('.conflict-operation-actions')")
+        close_resolver(sync_main)
+        wait("document.querySelector('.merge-continue:enabled') !== null")
         run("document.querySelector('.merge-continue').click()")
         # A late refresh after staging invalidates the first confirmation.
         # Reopen the preview only, never repeat the merge write.
@@ -2653,7 +3234,7 @@ impl Cache {{
             run("document.querySelector('.merge-continue').click()")
         wait("document.querySelector('.merge-confirm:enabled') !== null")
         run("document.querySelector('.merge-confirm').click()")
-        wait("document.querySelector('.merge-source:enabled') !== null")
+        wait("document.querySelector('.integration-branches[aria-label=\"Merge from\"]') !== null")
         assert local(first,"show","-s","--format=%P","HEAD").split()==[ours.strip(),peer.strip()]
         run("document.querySelector('.side-navigation button[aria-label=\"Git Log\"]').click()")
         wait("document.querySelector('.open-push:enabled') !== null")
@@ -2777,10 +3358,10 @@ impl Cache {{
             set_theme(label)
             run("document.querySelector('.branch-picker').click()")
             wait("document.querySelectorAll('.repository-tracking-row .stop-tracking:enabled').length===2")
-            assert run("return !document.querySelector('.repository-tracking-row input[type=checkbox]')")
+            assert run("return !document.querySelector('.repository-tracking-row input[type=checkbox],.repository-selection-tools')")
             if label == "Light":
-                run("document.querySelector('.repository-selection-tools button').focus()")
-                keys("\ue007")
+                run("document.querySelector('.stop-tracking').closest('.repository-tracking-row').querySelector('.branch-menu-root').focus()")
+                control_key("a")
             else:
                 for index in (0, 1):
                     run(f"document.querySelectorAll('.stop-tracking')[{index}].closest('.repository-tracking-row').querySelector('.branch-menu-root').focus()")
@@ -2788,7 +3369,10 @@ impl Cache {{
             wait("document.querySelectorAll('.repository-tracking-row[data-selected=true]').length===2")
             assert run("""const rows = document.querySelectorAll('.repository-tracking-row[data-selected=true]');
                 const accent = getComputedStyle(document.querySelector('.tracked-heading')).color;
-                return [...rows].every(row => getComputedStyle(row).backgroundColor === accent &&
+                return rows[0].getBoundingClientRect().bottom===rows[1].getBoundingClientRect().top &&
+                    getComputedStyle(rows[0]).borderBottomRightRadius==='0px' &&
+                    getComputedStyle(rows[1]).borderTopLeftRadius==='0px' &&
+                    [...rows].every(row => getComputedStyle(row).backgroundColor === accent &&
                     getComputedStyle(row.querySelector('.branch-menu-root')).color !== accent) &&
                     !document.querySelector('.repository-tracking-row[data-selected=true] .tracking-root-slot')""")
             if os.environ.get("VERSIT_SCREENSHOTS"):
@@ -2824,7 +3408,15 @@ impl Cache {{
             wait("document.querySelectorAll('.batch-main .changes-file').length===1 && document.activeElement.innerText.includes('Configure cache capacity')")
             keys("\ue013")
             wait("document.querySelectorAll('.batch-main .changes-file').length===2")
-            run("document.activeElement.blur()")
+            run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,shiftKey:true}))")
+            wait("document.querySelectorAll('.transfer-left .outgoing-row[aria-pressed=true]').length===2")
+            assert run("""const [first,second]=document.querySelectorAll('.transfer-left .outgoing-row');
+                const a=getComputedStyle(first), b=getComputedStyle(second);
+                return a.borderTopLeftRadius==='10px' && a.borderBottomLeftRadius==='0px' &&
+                    b.borderTopLeftRadius==='0px' && b.borderBottomLeftRadius==='10px' &&
+                    first.getBoundingClientRect().bottom===second.getBoundingClientRect().top""")
+            run("document.querySelector('.transfer-left .outgoing-row').click();document.activeElement.blur()")
+            wait("document.querySelectorAll('.batch-main .changes-file').length===2")
             assert run("""const rect = s => document.querySelector('.global-sync '+s).getBoundingClientRect();
                 const left=rect('.transfer-left'), top=rect('.transfer-target'), bottom=rect('.outgoing-tree');
                 return left.right < top.left && top.bottom < bottom.top && bottom.height > top.height &&
@@ -2933,6 +3525,8 @@ if sys.argv[1] == "prepared":
         for index, name in enumerate(("a-failed", "b-good")):
             batch_target(name)
             wait("document.querySelector('.batch-commit-tree input[aria-label=\"Include notes\"]:enabled') !== null")
+            check_island_limits(".global-sync:not([hidden]) .batch-body", [180, 420])
+            check_island_limits(".global-sync:not([hidden]) .batch-commit-content", [160, 220])
             run("document.querySelector('.batch-commit-tree input[aria-label=\"Include notes\"]').click()")
             run(f"document.querySelectorAll('.batch-messages textarea')[{index}].focus()")
             keys("Shared batch message" if index == 0 else "Override for good")
@@ -3015,8 +3609,10 @@ if sys.argv[1] == "prepared":
         assert not (history_root / "topic-only.txt").exists()
         keys("\ue00c")
         wait("!document.querySelector('dialog[open]') && !!document.querySelector('.log-table .virtual-commit-gap[data-gap=after]')")
+        heading_top = run("return document.querySelector('.log-center .log-column-heading').getBoundingClientRect().top")
         run("const list=document.querySelector('.log-table');list.scrollTop=list.scrollHeight")
         wait("!!document.querySelector('.log-table .virtual-commit-gap[data-gap=before]')")
+        assert heading_top == run("return document.querySelector('.log-center .log-column-heading').getBoundingClientRect().top")
         # Inspect the unloaded area in the same frame as the native jump.
         assert run("""const list=document.querySelector('.log-table');
             list.scrollTop=0;

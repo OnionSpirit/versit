@@ -105,6 +105,7 @@ export function ChangesTree({
   onOpen,
   onHistory,
   showDiff,
+  companion,
   footer,
   onGroupSelect,
 }: {
@@ -115,6 +116,7 @@ export function ChangesTree({
   onHistory?: (file: ChangeFile) => void;
   onGroupSelect?: (file: ChangeFile) => void;
   footer?: ReactNode;
+  companion?: ReactNode;
   showDiff?: (files: ChangeFile[]) => void;
 }) {
   const [picked, setPicked] = useState<string>();
@@ -154,7 +156,7 @@ export function ChangesTree({
                   }}
                   data-hint={item.label}
                 >
-                  {item.label}
+                  <span className="menu-text">{item.label}</span>
                 </button>
               ))}
             </div>
@@ -184,13 +186,16 @@ export function ChangesTree({
       {(showDiff || footer) && (
         <div className="changes-tree-actions">
           {footer}
-          <button
-            className="show-diff"
-            disabled={!showDiff || !groups.some((item) => item.files.length)}
-            onClick={() => showDiff?.(groups.flatMap((item) => item.files))}
-          >
-            <GitCompare aria-hidden="true" size={18} /> Show Diff
-          </button>
+          <div className="tree-action-buttons">
+            <button
+              className="show-diff"
+              disabled={!showDiff || !groups.some((item) => item.files.length)}
+              onClick={() => showDiff?.(groups.flatMap((item) => item.files))}
+            >
+              <GitCompare aria-hidden="true" size={18} /> <span>Show Diff</span>
+            </button>
+            {companion}
+          </div>
         </div>
       )}
     </section>

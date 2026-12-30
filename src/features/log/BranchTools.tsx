@@ -227,7 +227,7 @@ export function BranchTools({
           setFile(undefined);
         }}
       >
-        {compact ? <GitBranchPlus size={16} /> : "Branches…"}
+        {compact ? <GitBranchPlus size={16} /> : <span>Branches…</span>}
       </button>
       {open && (
         <dialog
@@ -376,11 +376,13 @@ export function BranchTools({
             }
             onClick={perform}
           >
-            {busy
-              ? "Running…"
-              : mode === "delete"
-                ? "Confirm deletion"
-                : "Apply"}
+            <span>
+              {busy
+                ? "Running…"
+                : mode === "delete"
+                  ? "Confirm deletion"
+                  : "Apply"}
+            </span>
           </button>
           <hr />
           <h3>Compare branches</h3>
@@ -431,7 +433,7 @@ export function BranchTools({
             disabled={busy || !base || !tip || base === tip}
             onClick={compare}
           >
-            Compare branches
+            <span>Compare branches</span>
           </button>
           {comparison && (
             <section className="branch-comparison">
@@ -448,7 +450,9 @@ export function BranchTools({
                   aria-pressed={file?.id === f.id}
                   onClick={() => setFile(f)}
                 >
-                  {f.status} {f.path}
+                  <span className="menu-text">
+                    {f.status} {f.path}
+                  </span>
                 </button>
               ))}
               {file && (
@@ -466,7 +470,7 @@ export function BranchTools({
             <ErrorNotice message={error} onDismiss={() => setError("")} />
           )}
           <button disabled={busy} onClick={() => setOpen(false)}>
-            Close
+            <span>Close</span>
           </button>
         </dialog>
       )}

@@ -1,10 +1,12 @@
+import { readMetric } from "../theme/metrics";
 import "./callout.css";
 
 // Keep the pointer inside the rounded edge after clamping the text box.
 export function placeCallout(source: HTMLElement, popup: HTMLElement) {
   const target = source.getBoundingClientRect();
-  const margin = 12;
-  const gap = 12;
+  const margin = readMetric("--space-12", popup);
+  const gap = margin;
+  const tipInset = readMetric("--space-20", popup);
   popup.style.maxWidth = Math.max(1, innerWidth - margin * 2) + "px";
   popup.style.maxHeight = Math.max(1, innerHeight - margin * 2) + "px";
   const { width, height } = popup.getBoundingClientRect();
@@ -40,8 +42,8 @@ export function placeCallout(source: HTMLElement, popup: HTMLElement) {
     popup.dataset.side = candidate.side;
     popup.style.left = left + "px";
     popup.style.top = top + "px";
-    const inset = Math.min(20, width / 2);
-    const insetY = Math.min(20, height / 2);
+    const inset = Math.min(tipInset, width / 2);
+    const insetY = Math.min(tipInset, height / 2);
     popup.style.setProperty(
       "--callout-x",
       Math.max(inset, Math.min(width - inset, centerX - left)) + "px",

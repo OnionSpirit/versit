@@ -78,8 +78,8 @@ it.each([
   const row = list.querySelector<HTMLElement>(".changes-file")!;
   row.style.fontSize = fontSize + "px";
   Object.defineProperty(row, "offsetHeight", { value: 30 });
-  Object.defineProperty(list, "clientHeight", { value: 150 });
-  let height = 200;
+  Object.defineProperty(list, "clientHeight", { value: 400 });
+  let height = 600;
   Object.defineProperty(list, "scrollHeight", { get: () => height });
   measureEdges(list);
   expect(list.style.getPropertyValue("--scroll-edge")).toBe(depth + "px");

@@ -67,7 +67,7 @@ it("scopes history and synchronization to the repository of the tab", async () =
         ".side-operations button[data-operation-kind]",
       ),
     ).map((button) => button.dataset.operationKind),
-  ).toEqual(["push", "update", "commit", "fetch", "pull"]);
+  ).toEqual(["push", "update", "commit", "rebase", "merge", "fetch", "pull"]);
   expect(screen.queryByRole("button", { name: "Remotes" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Pull" }));
   fireEvent.click(await screen.findByRole("dialog"));

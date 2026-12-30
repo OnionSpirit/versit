@@ -1,6 +1,7 @@
 /* Catppuccin Latte */
 :root {
   color-scheme: light;
+  --confirmation-backdrop: color-mix(in srgb, var(--ctp-text) 48%, transparent);
   --viewed-branch-label: var(--accent);
   --window-header: color-mix(in srgb, var(--ctp-base) 22%, var(--ctp-mantle));
   --brand-surface: color-mix(in srgb, var(--ctp-base) 78%, var(--ctp-mantle));
@@ -29,6 +30,11 @@
 /* Catppuccin Mocha */
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --confirmation-backdrop: color-mix(
+    in srgb,
+    var(--ctp-crust) 76%,
+    transparent
+  );
   --viewed-branch-label: var(--frame);
   --window-header: color-mix(in srgb, var(--ctp-surface0) 30%, var(--ctp-base));
   --brand-surface: color-mix(in srgb, var(--ctp-surface0) 90%, var(--ctp-base));

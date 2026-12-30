@@ -221,12 +221,12 @@ it("uses a named workspace with icon operations and hides without a dialog", asy
   const dialog = screen.getByRole("region", { name: "Sync" });
   expect(dialog.querySelector(".sync-heading h2")).toBeNull();
   const operations = dialog.querySelector(".sync-heading.batch-actions");
-  expect(operations?.querySelectorAll("button")).toHaveLength(5);
+  expect(operations?.querySelectorAll("button")).toHaveLength(7);
   expect(
     Array.from(operations!.querySelectorAll("button")).map(
       (button) => button.dataset.operationKind,
     ),
-  ).toEqual(["push", "update", "commit", "fetch", "pull"]);
+  ).toEqual(["push", "update", "commit", "fetch", "pull", "rebase", "merge"]);
   expect(operations?.querySelector(".attached-tab,.attached-join")).toBeNull();
   click("Fetch");
   expect(

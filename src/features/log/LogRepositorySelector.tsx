@@ -1,13 +1,13 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import { Check, Folders, RefreshCw } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Eye, EyeOff, RefreshCw } from "lucide-react";
 import type { Snapshot } from "../../ipc/repository";
 import { repositoryName } from "../../repositoryView";
 import { Tooltip } from "../../shared/Tooltip";
-import { useAttachedDropdown } from "../../shared/useAttachedDropdown";
-import { repositoryColor } from "./globalGraph";
+import { LogVisibilityMenu } from "./LogVisibilityMenu";
 
 type Props = {
   roots: Snapshot[];
+  colors: ReadonlyMap<string, string>;
   hidden: string[];
   onChange: (hidden: string[]) => void;
   onRefresh: () => void;
@@ -15,35 +15,30 @@ type Props = {
 
 export function LogRepositorySelector({
   roots,
+  colors,
   hidden,
   onChange,
   onRefresh,
 }: Props) {
   const space = useRef<HTMLDivElement>(null);
   const items = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const menuId = useId();
   const [overflow, setOverflow] = useState(false);
-  const [open, setOpen] = useState(false);
+  const restore = useRef<string | null>(null);
 
   useLayoutEffect(() => {
     const area = space.current!;
     const row = items.current!;
     const measure = () => {
-      // The available width includes the menu button, so showing it never
-      // changes the threshold for hiding it again.
+      // The invisible inline strip keeps its intrinsic width in menu mode.
       const exceeds =
         row.getBoundingClientRect().width > area.getBoundingClientRect().width;
-      if (!exceeds) {
-        const active = document.activeElement;
-        if (menu.current?.contains(active) || trigger.current === active) {
-          const index = menuItems().findIndex((item) => item === active);
-          (
-            row.children[Math.max(0, index)] as HTMLElement | undefined
-          )?.focus();
-        }
-        setOpen(false);
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        area.contains(active) &&
+        row.contains(active) === exceeds
+      ) {
+        restore.current = active.dataset.repoId ?? "";
       }
       setOverflow(exceeds);
     };
@@ -61,29 +56,24 @@ export function LogRepositorySelector({
     };
   }, []);
 
-  function menuItems() {
-    return Array.from(
-      menu.current?.querySelectorAll<HTMLButtonElement>(
-        '[role="menuitemcheckbox"]',
-      ) ?? [],
-    );
-  }
-
-  useAttachedDropdown(open, trigger, menu, "right");
   useLayoutEffect(() => {
-    if (!open) return;
-    menuItems()[0]?.focus();
-    function outside(event: PointerEvent) {
-      const target = event.target as Node;
-      if (!menu.current?.contains(target) && !trigger.current?.contains(target))
-        setOpen(false);
+    const id = restore.current;
+    if (id === null) return;
+    restore.current = null;
+    const buttons = Array.from(items.current!.querySelectorAll("button"));
+    const target = buttons.find((button) => button.dataset.repoId === id);
+    if (overflow) {
+      space
+        .current!.querySelector<HTMLButtonElement>(".log-repo-trigger")
+        ?.focus();
+    } else {
+      (target ?? buttons[0])?.focus();
     }
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
+  }, [overflow]);
 
   const excluded = new Set(hidden);
   const visible = roots.filter((root) => !excluded.has(root.repoId));
+
   function choice(root: Snapshot, inMenu: boolean) {
     const { repoId, path } = root;
     const name = repositoryName(path);
@@ -92,6 +82,7 @@ export function LogRepositorySelector({
     const hint = only
       ? "Click to toggle visibility. Ctrl+click to show all repositories."
       : "Click to toggle visibility. Ctrl+click to show only this repository.";
+    const Icon = checked ? Eye : EyeOff;
     function select(ctrl: boolean) {
       if (ctrl) {
         onChange(
@@ -110,6 +101,8 @@ export function LogRepositorySelector({
     return (
       <button
         key={repoId}
+        type="button"
+        data-repo-id={repoId}
         className={inMenu ? "menu-row" : undefined}
         role={inMenu ? "menuitemcheckbox" : undefined}
         tabIndex={inMenu ? -1 : undefined}
@@ -118,7 +111,7 @@ export function LogRepositorySelector({
         aria-pressed={inMenu ? undefined : checked}
         aria-description={path + ". " + hint}
         data-hint={path + "\n" + hint}
-        style={{ color: repositoryColor(repoId) }}
+        style={{ color: colors.get(repoId) }}
         onClick={(event) => select(event.ctrlKey)}
         onKeyDown={(event) => {
           if (event.ctrlKey && (event.key === "Enter" || event.key === " ")) {
@@ -127,9 +120,7 @@ export function LogRepositorySelector({
           }
         }}
       >
-        {inMenu && (
-          <span aria-hidden="true">{checked && <Check size={16} />}</span>
-        )}
+        {inMenu && <Icon size={16} aria-hidden="true" />}
         <span className="menu-text">
           {name}
           {inMenu && <small className="menu-text">{path}</small>}
@@ -146,79 +137,24 @@ export function LogRepositorySelector({
         </button>
       </Tooltip>
       <div className="log-repo-space" ref={space}>
-        <div className="log-repo-scroll">
+        <div
+          className="log-repo-scroll"
+          aria-hidden={overflow}
+          inert={overflow}
+        >
           <div className="log-repo-items" ref={items}>
             {roots.map((root) => choice(root, false))}
           </div>
         </div>
         {overflow && (
-          <button
-            ref={trigger}
-            className="log-repo-trigger attached-trigger"
-            aria-haspopup="menu"
-            aria-controls={open ? menuId : undefined}
-            aria-expanded={open}
-            aria-description="Choose which repositories appear in the graph"
-            onClick={() => setOpen(!open)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown") {
-                event.preventDefault();
-                setOpen(true);
-              }
-            }}
+          <LogVisibilityMenu
+            variant="repositories"
+            label="Visibility"
+            icon={Eye}
+            menuLabel="Repository visibility"
           >
-            <Folders size={17} aria-hidden="true" /> Repos
-          </button>
-        )}
-        {open && (
-          <div
-            className="log-repo-menu attached-dropdown"
-            role="menu"
-            aria-label="Repositories"
-            ref={menu}
-            id={menuId}
-            onBlur={(event) => {
-              if (
-                event.relatedTarget &&
-                !event.currentTarget.contains(event.relatedTarget) &&
-                event.relatedTarget !== trigger.current
-              )
-                setOpen(false);
-            }}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Escape" ||
-                (event.key === "Tab" && event.shiftKey)
-              ) {
-                event.preventDefault();
-                event.stopPropagation();
-                setOpen(false);
-                trigger.current?.focus();
-              }
-              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
-                return;
-              event.preventDefault();
-              const list = menuItems();
-              const index = list.findIndex(
-                (el) => el === document.activeElement,
-              );
-              const next =
-                event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? list.length - 1
-                    : (index +
-                        (event.key === "ArrowDown" ? 1 : -1) +
-                        list.length) %
-                      list.length;
-              list[next]?.focus();
-            }}
-          >
-            <span className="attached-join" aria-hidden="true" />
-            <div className="log-repo-list" data-scroll-list="">
-              {roots.map((root) => choice(root, true))}
-            </div>
-          </div>
+            {roots.map((root) => choice(root, true))}
+          </LogVisibilityMenu>
         )}
       </div>
     </div>

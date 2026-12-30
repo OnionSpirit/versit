@@ -10,16 +10,16 @@ dialog.settings-tile {
   margin: auto;
 }
 .settings-tile .appearance {
-  margin-top: 14px;
-  padding: 18px 14px;
+  margin-top: var(--space-14);
+  padding: var(--space-18) var(--space-14);
   background: var(--workspace);
   border-radius: var(--island-radius);
 }
 .appearance h3 {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 4px 16px;
+  gap: var(--space-8);
+  margin: 0 var(--space-4) var(--space-16);
   font-weight: 500;
 }
 .appearance h3 svg {
@@ -29,7 +29,7 @@ dialog.settings-tile {
   background: var(--base);
   border: 1px solid var(--surface);
   border-radius: var(--radius-medium);
-  padding: 3px;
+  padding: var(--space-3);
   position: relative;
   gap: 0;
 }
@@ -68,8 +68,8 @@ dialog.settings-tile {
 .theme-descriptions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 0 4px;
-  margin-top: 10px;
+  padding: 0 var(--space-4);
+  margin-top: var(--space-10);
   text-align: center;
 }
 .theme-descriptions label {
@@ -86,7 +86,7 @@ dialog.settings-tile {
 .theme-descriptions small {
   display: block;
   color: var(--muted);
-  margin: 4px auto 0;
+  margin: var(--space-4) auto 0;
   max-width: 17ch;
   text-wrap: balance;
 }

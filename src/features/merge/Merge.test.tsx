@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { Merge } from "./Merge";
+import { Integration as Merge } from "../replay/Integration";
 import { history } from "../../ipc/history";
 import { merge, type MergeState } from "../../ipc/merge";
 const operation: MergeState = {
@@ -28,9 +28,20 @@ const root = {
   files: [{ id: "file", path: "work.rs", oldPath: null, xy: "M." }],
   operation,
 };
-const props = { close: () => {}, refresh: async () => {}, resolve: () => {} };
+const props = {
+  kind: "merge" as const,
+  refresh: async () => {},
+  resolve: () => {},
+};
 beforeEach(() => {
   vi.spyOn(history, "branches").mockResolvedValue([
+    {
+      name: "main",
+      refName: "refs/heads/main",
+      oid: operation.head!,
+      kind: "local",
+      current: true,
+    },
     {
       name: "topic",
       refName: "refs/heads/topic",
@@ -99,6 +110,7 @@ it("invalidates an open confirmation when operation token changes", () => {
 it("starts only after showing the exact preview", async () => {
   const idleRoot = {
     ...root,
+    files: [],
     operation: {
       ...operation,
       kind: "idle" as const,
@@ -116,10 +128,9 @@ it("starts only after showing the exact preview", async () => {
   });
   const change = vi.spyOn(merge, "change").mockResolvedValue();
   render(<Merge {...props} root={idleRoot} />);
-  await screen.findByRole("option", { name: "refs/heads/topic" });
-  fireEvent.change(screen.getByRole("combobox"), {
-    target: { value: "refs/heads/topic" },
-  });
+  const source = await screen.findByRole("region", { name: "Merge from" });
+  await screen.findAllByRole("button", { name: "topic" });
+  fireEvent.click(source.querySelector('[data-ref="refs/heads/topic"]')!);
   fireEvent.click(screen.getByText("Preview merge"));
   await screen.findByText("Start merge");
   expect(change).not.toHaveBeenCalled();
